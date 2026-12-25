@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { api, type ContactInquiry } from '../api/client';
 import { INITIAL_STORE_DATA } from '../data/seedData';
 import { FESTIVE_THEMES } from '../styles/themes';
 import type {
@@ -10,6 +11,7 @@ import type {
   Order,
   OrderStatus,
   PackagingOption,
+  PaymentMethod,
   PaymentStatus,
   Product,
   StoreData,
@@ -17,12 +19,24 @@ import type {
   Subcategory,
 } from '../types';
 
-const STORAGE_KEY = 'peyrano_v15_cloudflare_ready';
-const CART_KEY = 'peyrano_v12_cart';
-const LANG_KEY = 'peyrano_v12_lang';
+const CART_KEY = 'peyrano_prod_cart_v1';
+const LANG_KEY = 'peyrano_prod_lang_v1';
+
+interface SubmitOrderInput {
+  fulfillmentMethod: 'delivery' | 'pickup';
+  paymentMethod: PaymentMethod;
+  whishAlreadySent: boolean;
+  whishReference?: string;
+  whishReceiptUrl?: string;
+  deliveryZoneId?: string;
+  customer: Order['customer'];
+}
 
 interface StoreContextValue {
   data: StoreData;
+  inquiries: ContactInquiry[];
+  loadingStore: boolean;
+  dbConnected: boolean;
   lang: Language;
   setLang: (lang: Language) => void;
   toggleLang: () => void;
@@ -31,7 +45,10 @@ interface StoreContextValue {
   updateUnitBarQuantity: (product: Product, delta: number, variant?: string) => void;
   removeCartItem: (index: number) => void;
   clearCart: () => void;
-  // Admin CRUD & settings
+  submitCheckoutOrder: (input: SubmitOrderInput) => Promise<Order>;
+  refreshPublicStore: () => Promise<void>;
+  loadAdminBootstrap: () => Promise<void>;
+  // Admin mutations (persisted to Cloudflare D1)
   updateSettings: (patch: Partial<StoreSettings>) => void;
   updateSiteMedia: (patch: Partial<StoreSettings['siteMedia']>) => void;
   upsertCategory: (cat: Category) => void;
@@ -43,45 +60,30 @@ interface StoreContextValue {
   upsertPackaging: (pkg: PackagingOption) => void;
   deletePackaging: (id: string) => void;
   updateDeliveryZones: (zones: DeliveryZone[]) => void;
-  placeOrder: (order: Order) => void;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   updateOrderPaymentStatus: (orderId: string, paymentStatus: PaymentStatus) => void;
-  resetStoreData: () => void;
+  updateInquiryStatus: (id: string, status: 'new' | 'replied') => void;
+  resetStoreData: () => Promise<void>;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-function loadInitialData(): StoreData {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_STORE_DATA;
-    const parsed = JSON.parse(raw) as StoreData;
-    if (!parsed || !Array.isArray(parsed.products) || parsed.products.length === 0) {
-      return INITIAL_STORE_DATA;
-    }
-    return {
-      ...INITIAL_STORE_DATA,
-      ...parsed,
-      settings: {
-        ...INITIAL_STORE_DATA.settings,
-        ...(parsed.settings || {}),
-        siteMedia: {
-          ...INITIAL_STORE_DATA.settings.siteMedia,
-          ...(parsed.settings?.siteMedia || {}),
-        },
-      },
-    };
-  } catch {
-    return INITIAL_STORE_DATA;
-  }
-}
+const EMPTY_ORDERS_FALLBACK: StoreData = {
+  ...INITIAL_STORE_DATA,
+  orders: [],
+};
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<StoreData>(loadInitialData);
+  const [data, setData] = useState<StoreData>(EMPTY_ORDERS_FALLBACK);
+  const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [loadingStore, setLoadingStore] = useState(true);
+  const [dbConnected, setDbConnected] = useState(false);
+
   const [lang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_KEY);
     return saved === 'ar' ? 'ar' : 'en';
   });
+
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const raw = localStorage.getItem(CART_KEY);
@@ -91,16 +93,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   });
 
-  // Persist store data
-  useEffect(() => {
+  const refreshPublicStore = useCallback(async () => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      const remote = await api.fetchPublicStore();
+      setData((prev) => ({
+        ...prev,
+        ...remote,
+      }));
+      setDbConnected(true);
     } catch {
-      // Ignore quota errors on very large base64 uploads
+      setDbConnected(false);
+    } finally {
+      setLoadingStore(false);
     }
-  }, [data]);
+  }, []);
 
-  // Persist cart
+  const loadAdminBootstrap = useCallback(async () => {
+    const full = await api.fetchAdminBootstrap();
+    setData({
+      categories: full.categories,
+      subcategories: full.subcategories,
+      products: full.products,
+      packagingOptions: full.packagingOptions,
+      deliveryZones: full.deliveryZones,
+      settings: full.settings,
+      orders: full.orders,
+    });
+    setInquiries(full.inquiries || []);
+    setDbConnected(true);
+  }, []);
+
+  // Hydrate storefront from live D1 database on mount
+  useEffect(() => {
+    refreshPublicStore();
+  }, [refreshPublicStore]);
+
+  // Persist customer shopping cart locally across reloads
   useEffect(() => {
     try {
       localStorage.setItem(CART_KEY, JSON.stringify(cart));
@@ -109,7 +137,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [cart]);
 
-  // Sync HTML dir & lang for full RTL parity
+  // Sync HTML dir & lang for RTL parity
   useEffect(() => {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = lang;
@@ -182,21 +210,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const clearCart = () => setCart([]);
 
+  const submitCheckoutOrder = async (input: SubmitOrderInput): Promise<Order> => {
+    const { order } = await api.submitOrder({
+      ...input,
+      items: cart,
+    });
+    setData((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
+    clearCart();
+    return order;
+  };
+
   const updateSettings = (patch: Partial<StoreSettings>) => {
-    setData((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
+    setData((prev) => {
+      const nextSettings = { ...prev.settings, ...patch };
+      api.saveSettings(nextSettings).catch((err) => console.error('Failed to save settings', err));
+      return { ...prev, settings: nextSettings };
+    });
   };
 
   const updateSiteMedia = (patch: Partial<StoreSettings['siteMedia']>) => {
-    setData((prev) => ({
-      ...prev,
-      settings: {
+    setData((prev) => {
+      const nextSettings: StoreSettings = {
         ...prev.settings,
         siteMedia: { ...prev.settings.siteMedia, ...patch },
-      },
-    }));
+      };
+      api.saveSettings(nextSettings).catch((err) => console.error('Failed to save site media', err));
+      return { ...prev, settings: nextSettings };
+    });
   };
 
   const upsertCategory = (cat: Category) => {
@@ -209,6 +249,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : [...prev.categories, cat],
       };
     });
+    api.upsertCategory(cat).catch((err) => console.error('Failed to save category', err));
   };
 
   const deleteCategory = (id: string) => {
@@ -216,6 +257,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       categories: prev.categories.filter((c) => c.id !== id),
     }));
+    api.deleteCategory(id).catch((err) => console.error('Failed to delete category', err));
   };
 
   const upsertSubcategory = (sub: Subcategory) => {
@@ -228,6 +270,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : [...prev.subcategories, sub],
       };
     });
+    api.upsertSubcategory(sub).catch((err) => console.error('Failed to save subcategory', err));
   };
 
   const deleteSubcategory = (id: string) => {
@@ -235,6 +278,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       subcategories: prev.subcategories.filter((s) => s.id !== id),
     }));
+    api.deleteSubcategory(id).catch((err) => console.error('Failed to delete subcategory', err));
   };
 
   const upsertProduct = (prod: Product) => {
@@ -247,6 +291,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : [prod, ...prev.products],
       };
     });
+    api.upsertProduct(prod).catch((err) => console.error('Failed to save product', err));
   };
 
   const deleteProduct = (id: string) => {
@@ -254,6 +299,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       products: prev.products.filter((p) => p.id !== id),
     }));
+    api.deleteProduct(id).catch((err) => console.error('Failed to delete product', err));
   };
 
   const upsertPackaging = (pkg: PackagingOption) => {
@@ -266,6 +312,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : [...prev.packagingOptions, pkg],
       };
     });
+    api.upsertPackaging(pkg).catch((err) => console.error('Failed to save packaging', err));
   };
 
   const deletePackaging = (id: string) => {
@@ -273,18 +320,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       packagingOptions: prev.packagingOptions.filter((p) => p.id !== id),
     }));
+    api.deletePackaging(id).catch((err) => console.error('Failed to delete packaging', err));
   };
 
   const updateDeliveryZones = (zones: DeliveryZone[]) => {
     setData((prev) => ({ ...prev, deliveryZones: zones }));
-  };
-
-  const placeOrder = (order: Order) => {
-    setData((prev) => ({
-      ...prev,
-      orders: [order, ...prev.orders],
-    }));
-    clearCart();
+    api.saveDeliveryZones(zones).catch((err) => console.error('Failed to save zones', err));
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
@@ -292,6 +333,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
     }));
+    api.updateOrderStatus(orderId, status).catch((err) => console.error('Failed to update status', err));
   };
 
   const updateOrderPaymentStatus = (orderId: string, paymentStatus: PaymentStatus) => {
@@ -299,16 +341,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...prev,
       orders: prev.orders.map((o) => (o.id === orderId ? { ...o, paymentStatus } : o)),
     }));
+    api
+      .updateOrderPaymentStatus(orderId, paymentStatus)
+      .catch((err) => console.error('Failed to update payment status', err));
   };
 
-  const resetStoreData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setData(INITIAL_STORE_DATA);
+  const updateInquiryStatus = (id: string, status: 'new' | 'replied') => {
+    setInquiries((prev) => prev.map((q) => (q.id === id ? { ...q, status } : q)));
+    api.markInquiryReplied(id, status).catch((err) => console.error('Failed to update inquiry', err));
+  };
+
+  const resetStoreData = async () => {
+    await api.resetCatalog();
+    await loadAdminBootstrap();
   };
 
   const value = useMemo<StoreContextValue>(
     () => ({
       data,
+      inquiries,
+      loadingStore,
+      dbConnected,
       lang,
       setLang,
       toggleLang,
@@ -317,6 +370,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateUnitBarQuantity,
       removeCartItem,
       clearCart,
+      submitCheckoutOrder,
+      refreshPublicStore,
+      loadAdminBootstrap,
       updateSettings,
       updateSiteMedia,
       upsertCategory,
@@ -328,12 +384,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       upsertPackaging,
       deletePackaging,
       updateDeliveryZones,
-      placeOrder,
       updateOrderStatus,
       updateOrderPaymentStatus,
+      updateInquiryStatus,
       resetStoreData,
     }),
-    [data, lang, cart],
+    [data, inquiries, loadingStore, dbConnected, lang, cart, refreshPublicStore, loadAdminBootstrap],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

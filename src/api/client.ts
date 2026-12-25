@@ -1,0 +1,169 @@
+import type {
+  CartItem,
+  Category,
+  DeliveryZone,
+  Order,
+  OrderStatus,
+  PackagingOption,
+  PaymentMethod,
+  PaymentStatus,
+  Product,
+  StoreData,
+  StoreSettings,
+  Subcategory,
+} from '../types';
+
+export interface ContactInquiry {
+  id: string;
+  createdAt: string;
+  topic: string;
+  name: string;
+  phone: string;
+  email: string;
+  message: string;
+  status: 'new' | 'replied';
+}
+
+export interface AdminStatusResponse {
+  configured: boolean;
+  authenticated: boolean;
+  email: string;
+  database: string;
+  emailConfigured: boolean;
+}
+
+export interface AdminBootstrapResponse extends StoreData {
+  inquiries: ContactInquiry[];
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+    ...init,
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  fetchPublicStore: () => apiJson<Omit<StoreData, 'orders'>>('/api/store'),
+
+  uploadImageDataUrl: (dataUrl: string) =>
+    apiJson<{ url: string }>('/api/uploads', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    }),
+
+  submitOrder: (payload: {
+    fulfillmentMethod: 'delivery' | 'pickup';
+    paymentMethod: PaymentMethod;
+    whishAlreadySent: boolean;
+    whishReference?: string;
+    whishReceiptUrl?: string;
+    deliveryZoneId?: string;
+    items: CartItem[];
+    customer: Order['customer'];
+  }) =>
+    apiJson<{ order: Order }>('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  submitContactInquiry: (payload: {
+    topic: string;
+    name: string;
+    phone: string;
+    email?: string;
+    message: string;
+  }) =>
+    apiJson<{ ok: boolean; id: string }>('/api/contact', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Admin auth
+  fetchAdminStatus: () => apiJson<AdminStatusResponse>('/api/admin/status'),
+  adminSetup: (email: string, password: string) =>
+    apiJson<{ ok: boolean; email: string }>('/api/admin/setup', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  adminLogin: (email: string, password: string) =>
+    apiJson<{ ok: boolean; email: string }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  adminLogout: () => apiJson<{ ok: boolean }>('/api/admin/logout', { method: 'POST' }),
+
+  // Protected Admin CRUD
+  fetchAdminBootstrap: () => apiJson<AdminBootstrapResponse>('/api/admin/bootstrap'),
+  saveSettings: (settings: StoreSettings) =>
+    apiJson<{ ok: boolean }>('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  saveDeliveryZones: (zones: DeliveryZone[]) =>
+    apiJson<{ ok: boolean }>('/api/admin/delivery-zones', {
+      method: 'PUT',
+      body: JSON.stringify(zones),
+    }),
+  upsertCategory: (cat: Category) =>
+    apiJson<{ ok: boolean }>('/api/admin/categories', {
+      method: 'PUT',
+      body: JSON.stringify(cat),
+    }),
+  deleteCategory: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/categories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  upsertSubcategory: (sub: Subcategory) =>
+    apiJson<{ ok: boolean }>('/api/admin/subcategories', {
+      method: 'PUT',
+      body: JSON.stringify(sub),
+    }),
+  deleteSubcategory: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/subcategories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  upsertProduct: (prod: Product) =>
+    apiJson<{ ok: boolean }>('/api/admin/products', {
+      method: 'PUT',
+      body: JSON.stringify(prod),
+    }),
+  deleteProduct: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/products/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  upsertPackaging: (pkg: PackagingOption) =>
+    apiJson<{ ok: boolean }>('/api/admin/packaging', {
+      method: 'PUT',
+      body: JSON.stringify(pkg),
+    }),
+  deletePackaging: (id: string) =>
+    apiJson<{ ok: boolean }>(`/api/admin/packaging/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  updateOrderStatus: (orderId: string, status: OrderStatus) =>
+    apiJson<{ ok: boolean }>(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  updateOrderPaymentStatus: (orderId: string, paymentStatus: PaymentStatus) =>
+    apiJson<{ ok: boolean }>(`/api/admin/orders/${encodeURIComponent(orderId)}/payment`, {
+      method: 'PATCH',
+      body: JSON.stringify({ paymentStatus }),
+    }),
+  markInquiryReplied: (id: string, status: 'new' | 'replied') =>
+    apiJson<{ ok: boolean }>(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+  resetCatalog: () => apiJson<{ ok: boolean }>('/api/admin/reset', { method: 'POST' }),
+};

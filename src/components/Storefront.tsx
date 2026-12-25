@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -993,6 +994,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
             >
               TikTok
             </a>
+            <span className="opacity-30">·</span>
+            <Link
+              to="/admin"
+              className="text-[var(--ink-muted)]/75 hover:text-[var(--accent)] transition"
+            >
+              {lang === 'ar' ? 'بوابة الإدارة' : 'Admin'}
+            </Link>
           </div>
         </div>
       </footer>

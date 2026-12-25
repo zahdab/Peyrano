@@ -21,8 +21,9 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
-import type { Order, PaymentMethod, PaymentStatus } from '../types';
+import type { Order, PaymentMethod } from '../types';
 import {
   buildWhatsappUrl,
   compressImageFile,
@@ -45,8 +46,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   onClose,
   onStartBuilding,
 }) => {
-  const { data, lang, cart, removeCartItem, updateUnitBarQuantity, placeOrder } = useStore();
+  const { data, lang, cart, removeCartItem, updateUnitBarQuantity, submitCheckoutOrder } = useStore();
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
+  const [submittingOrder, setSubmittingOrder] = useState(false);
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>('delivery');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     data.settings.whishEnabled ? 'whish' : 'cod',
@@ -120,9 +122,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingReceipt(true);
+    setErrorMsg('');
     try {
       const compressed = await compressImageFile(file, 800, 0.8);
-      setWhishReceiptUrl(compressed);
+      const { url } = await api.uploadImageDataUrl(compressed);
+      setWhishReceiptUrl(url);
+    } catch {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'تعذر رفع صورة الإيصال، يرجى المحاولة مرة أخرى.'
+          : 'Could not upload receipt image. Please try again.',
+      );
     } finally {
       setUploadingReceipt(false);
       if (receiptInputRef.current) receiptInputRef.current.value = '';
@@ -184,7 +194,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     return lines.join('\n');
   };
 
-  const handleSubmitOrder = (e: React.FormEvent) => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     if (!name.trim() || !phone.trim() || !email.trim()) {
@@ -212,47 +222,43 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       return;
     }
 
-    const paymentStatus: PaymentStatus =
-      paymentMethod === 'whish'
-        ? whishAlreadySent && (whishRef.trim() || whishReceiptUrl)
-          ? 'whish_pending_verification'
-          : 'unpaid'
-        : 'unpaid';
-
-    const order: Order = {
-      id: `PEY-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      createdAt: new Date().toISOString(),
-      status: 'new',
-      placedWithPricesHidden: !showPrices,
-      fulfillmentMethod: deliveryLockedToPickup ? 'pickup' : fulfillment,
-      paymentMethod,
-      paymentStatus,
-      whishReference: paymentMethod === 'whish' && whishRef.trim() ? whishRef.trim() : undefined,
-      whishReceiptUrl: paymentMethod === 'whish' && whishReceiptUrl ? whishReceiptUrl : undefined,
-      totalWeightGrams: totalGrams,
-      items: cart,
-      deliveryZoneId: fulfillment === 'delivery' ? selectedZone?.id : undefined,
-      deliveryFeeUsd,
-      internalEstimateTotalUsd: grandTotalUsd,
-      customer: {
-        name: name.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        area: area.trim() || undefined,
-        building: building.trim() || undefined,
-        floor: floor.trim() || undefined,
-        landmark: landmark.trim() || undefined,
-        mapsLink: mapsLink.trim() || undefined,
-        preferredDate: preferredDate || undefined,
-        notes: notes.trim() || undefined,
-      },
-    };
-
-    placeOrder(order);
-    setConfirmedOrder(order);
-    setWhishRef('');
-    setWhishReceiptUrl('');
-    setStep('confirmed');
+    setSubmittingOrder(true);
+    try {
+      const savedOrder = await submitCheckoutOrder({
+        fulfillmentMethod: deliveryLockedToPickup ? 'pickup' : fulfillment,
+        paymentMethod,
+        whishAlreadySent,
+        whishReference: paymentMethod === 'whish' && whishRef.trim() ? whishRef.trim() : undefined,
+        whishReceiptUrl: paymentMethod === 'whish' && whishReceiptUrl ? whishReceiptUrl : undefined,
+        deliveryZoneId: fulfillment === 'delivery' ? selectedZone?.id : undefined,
+        customer: {
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          area: area.trim() || undefined,
+          building: building.trim() || undefined,
+          floor: floor.trim() || undefined,
+          landmark: landmark.trim() || undefined,
+          mapsLink: mapsLink.trim() || undefined,
+          preferredDate: preferredDate || undefined,
+          notes: notes.trim() || undefined,
+        },
+      });
+      setConfirmedOrder(savedOrder);
+      setWhishRef('');
+      setWhishReceiptUrl('');
+      setStep('confirmed');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : lang === 'ar'
+            ? 'تعذر حفظ الطلب الآن، يرجى المحاولة مرة أخرى.'
+            : 'Unable to submit your order right now. Please try again.',
+      );
+    } finally {
+      setSubmittingOrder(false);
+    }
   };
 
   return (
@@ -1119,23 +1125,28 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               <button
                 type="submit"
                 form="checkout-form"
-                className={`w-full py-3.5 rounded-full text-sm font-semibold transition shadow-md cursor-pointer ${
+                disabled={submittingOrder || uploadingReceipt}
+                className={`w-full py-3.5 rounded-full text-sm font-semibold transition shadow-md cursor-pointer disabled:opacity-60 ${
                   paymentMethod === 'whish'
                     ? 'bg-[#D61F4B] hover:bg-[#B8183F] text-white'
                     : 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0]'
                 }`}
               >
-                {showPrices
-                  ? paymentMethod === 'whish'
-                    ? lang === 'ar'
-                      ? `تأكيد الطلب عبر ويش موني · ${formatUsd(grandTotalUsd)}`
-                      : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
+                {submittingOrder
+                  ? lang === 'ar'
+                    ? 'جاري تسجيل الطلب...'
+                    : 'Saving Order...'
+                  : showPrices
+                    ? paymentMethod === 'whish'
+                      ? lang === 'ar'
+                        ? `تأكيد الطلب عبر ويش موني · ${formatUsd(grandTotalUsd)}`
+                        : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
+                      : lang === 'ar'
+                        ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
+                        : `Place COD Order · ${formatUsd(grandTotalUsd)}`
                     : lang === 'ar'
-                      ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
-                      : `Place COD Order · ${formatUsd(grandTotalUsd)}`
-                  : lang === 'ar'
-                    ? 'إرسال الطلب للتأكيد عبر واتساب'
-                    : 'Submit Order for WhatsApp Confirmation'}
+                      ? 'إرسال الطلب للتأكيد عبر واتساب'
+                      : 'Submit Order for WhatsApp Confirmation'}
               </button>
             )}
           </div>

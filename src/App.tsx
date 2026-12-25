@@ -1,84 +1,176 @@
-import React, { useState } from 'react';
-import { AboutPage } from './components/AboutPage';
-import { AdminPortal } from './components/AdminPortal';
-import { BoxBuilder } from './components/BoxBuilder';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
-import { CatalogBrowser } from './components/CatalogBrowser';
-import { ContactPage } from './components/ContactPage';
 import { FestiveBanner } from './components/FestiveBanner';
-import { Navbar, type ActivePage } from './components/Navbar';
+import { Navbar } from './components/Navbar';
 import { Storefront } from './components/Storefront';
-import { StoreProvider } from './context/StoreContext';
+import { StoreProvider, useStore } from './context/StoreContext';
+
+const AboutPage = lazy(() =>
+  import('./components/AboutPage').then((m) => ({ default: m.AboutPage })),
+);
+const AdminAuthGate = lazy(() =>
+  import('./components/AdminAuthGate').then((m) => ({ default: m.AdminAuthGate })),
+);
+const AdminPortal = lazy(() =>
+  import('./components/AdminPortal').then((m) => ({ default: m.AdminPortal })),
+);
+const BoxBuilder = lazy(() =>
+  import('./components/BoxBuilder').then((m) => ({ default: m.BoxBuilder })),
+);
+const CatalogBrowser = lazy(() =>
+  import('./components/CatalogBrowser').then((m) => ({ default: m.CatalogBrowser })),
+);
+const ContactPage = lazy(() =>
+  import('./components/ContactPage').then((m) => ({ default: m.ContactPage })),
+);
+
+const PageLoader: React.FC = () => (
+  <div className="min-h-[55vh] flex items-center justify-center p-8">
+    <div className="w-8 h-8 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin" />
+  </div>
+);
+
+const BuildBoxRoute: React.FC<{ onBoxAdded: () => void }> = ({ onBoxAdded }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const collection = searchParams.get('collection') || undefined;
+
+  return (
+    <BoxBuilder
+      initialSubcategoryId={collection}
+      onSubcategoryChange={(subId) => {
+        if (!subId || subId === 'all') {
+          setSearchParams({}, { replace: true });
+        } else {
+          setSearchParams({ collection: subId }, { replace: true });
+        }
+      }}
+      onBoxAdded={onBoxAdded}
+    />
+  );
+};
+
+const CatalogRoute: React.FC<{ onStartBoxWithSubcategory: (subId: string) => void }> = ({
+  onStartBoxWithSubcategory,
+}) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const collection = searchParams.get('collection') || undefined;
+
+  return (
+    <CatalogBrowser
+      initialSubcategoryId={collection}
+      onSubcategoryChange={(subId) => {
+        if (!subId || subId === 'all') {
+          setSearchParams({}, { replace: true });
+        } else {
+          setSearchParams({ collection: subId }, { replace: true });
+        }
+      }}
+      onStartBoxWithSubcategory={onStartBoxWithSubcategory}
+    />
+  );
+};
 
 const AppShell: React.FC = () => {
-  const [activePage, setActivePage] = useState<ActivePage>('home');
-  const [builderSubId, setBuilderSubId] = useState<string | undefined>(undefined);
-  const [catalogSubId, setCatalogSubId] = useState<string | undefined>(undefined);
+  const { lang } = useStore();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [cartOpen, setCartOpen] = useState(false);
 
-  const handleStartBoxBuilder = (subId?: string) => {
-    setBuilderSubId(subId);
-    setActivePage('builder');
+  // Scroll to top & update browser tab title per route
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    const titles: Record<string, { en: string; ar: string }> = {
+      '/': {
+        en: 'Peyrano Chocolate Factory — Beirut Boutique (Est. 1996)',
+        ar: 'مصنع بيرانو للشوكولا — بيروت منذ 1996',
+      },
+      '/build-box': {
+        en: 'Build Your Custom Box | Peyrano Chocolate Factory',
+        ar: 'صمّم علبتك الخاصة | مصنع بيرانو للشوكولا',
+      },
+      '/catalog': {
+        en: 'Complete Chocolate Catalog | Peyrano Chocolate Factory',
+        ar: 'الكتالوج الكامل | مصنع بيرانو للشوكولا',
+      },
+      '/about': {
+        en: 'Our Story Since 1996 | Peyrano Chocolate Factory',
+        ar: 'قصتنا منذ 1996 | مصنع بيرانو للشوكولا',
+      },
+      '/contact': {
+        en: 'Contact & Tayyouneh Showroom | Peyrano Chocolate Factory',
+        ar: 'اتصل بنا وصالة العرض | مصنع بيرانو للشوكولا',
+      },
+      '/admin': {
+        en: 'Admin Portal | Peyrano Chocolate Factory',
+        ar: 'بوابة الإدارة | مصنع بيرانو للشوكولا',
+      },
+    };
+    const match = titles[location.pathname] || titles['/'];
+    document.title = lang === 'ar' ? match.ar : match.en;
+  }, [location.pathname, lang]);
+
+  const goToBoxBuilder = (subId?: string) => {
+    navigate(subId ? `/build-box?collection=${encodeURIComponent(subId)}` : '/build-box');
   };
 
-  const handleOpenCatalog = (subId?: string) => {
-    setCatalogSubId(subId);
-    setActivePage('catalog');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleNavigate = (page: ActivePage) => {
-    if (page === 'builder') setBuilderSubId(undefined);
-    if (page === 'catalog') setCatalogSubId(undefined);
-    setActivePage(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const goToCatalog = (subId?: string) => {
+    navigate(subId ? `/catalog?collection=${encodeURIComponent(subId)}` : '/catalog');
   };
 
   return (
     <div className="min-h-screen bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors duration-300">
       <FestiveBanner />
-      <Navbar
-        activePage={activePage}
-        onNavigate={handleNavigate}
-        onOpenCart={() => setCartOpen(true)}
-      />
+      <Navbar onOpenCart={() => setCartOpen(true)} />
 
       <main>
-        {activePage === 'home' && (
-          <Storefront
-            onStartBoxBuilder={handleStartBoxBuilder}
-            onOpenFullCatalog={handleOpenCatalog}
-            onOpenAbout={() => handleNavigate('about')}
-            onOpenContact={() => handleNavigate('contact')}
-          />
-        )}
-        {activePage === 'builder' && (
-          <BoxBuilder
-            initialSubcategoryId={builderSubId}
-            onBoxAdded={() => setCartOpen(true)}
-          />
-        )}
-        {activePage === 'catalog' && (
-          <CatalogBrowser
-            initialSubcategoryId={catalogSubId}
-            onStartBoxWithSubcategory={(subId) => handleStartBoxBuilder(subId)}
-          />
-        )}
-        {activePage === 'about' && (
-          <AboutPage
-            onStartBoxBuilder={() => handleStartBoxBuilder()}
-            onOpenContact={() => handleNavigate('contact')}
-          />
-        )}
-        {activePage === 'contact' && <ContactPage />}
-        {activePage === 'admin' && <AdminPortal />}
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <Storefront
+                  onStartBoxBuilder={goToBoxBuilder}
+                  onOpenFullCatalog={goToCatalog}
+                  onOpenAbout={() => navigate('/about')}
+                  onOpenContact={() => navigate('/contact')}
+                />
+              }
+            />
+            <Route path="/build-box" element={<BuildBoxRoute onBoxAdded={() => setCartOpen(true)} />} />
+            <Route
+              path="/catalog"
+              element={<CatalogRoute onStartBoxWithSubcategory={(subId) => goToBoxBuilder(subId)} />}
+            />
+            <Route
+              path="/about"
+              element={
+                <AboutPage
+                  onStartBoxBuilder={() => goToBoxBuilder()}
+                  onOpenContact={() => navigate('/contact')}
+                />
+              }
+            />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route
+              path="/admin"
+              element={
+                <AdminAuthGate>
+                  {({ adminEmail, onLogout }) => (
+                    <AdminPortal adminEmail={adminEmail} onLogout={onLogout} />
+                  )}
+                </AdminAuthGate>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </main>
 
       <CartCheckoutDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
-        onStartBuilding={() => handleStartBoxBuilder()}
+        onStartBuilding={() => goToBoxBuilder()}
       />
     </div>
   );

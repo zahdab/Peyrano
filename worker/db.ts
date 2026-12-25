@@ -1,0 +1,432 @@
+import {
+  INITIAL_CATEGORIES,
+  INITIAL_DELIVERY_ZONES,
+  INITIAL_PACKAGING_OPTIONS,
+  INITIAL_PRODUCTS,
+  INITIAL_SETTINGS,
+  INITIAL_SUBCATEGORIES,
+} from '../src/data/seedData';
+import type {
+  Category,
+  DeliveryZone,
+  Order,
+  OrderStatus,
+  PackagingOption,
+  PaymentStatus,
+  Product,
+  StoreData,
+  StoreSettings,
+  Subcategory,
+} from '../src/types';
+
+export interface ContactInquiry {
+  id: string;
+  createdAt: string;
+  topic: string;
+  name: string;
+  phone: string;
+  email: string;
+  message: string;
+  status: 'new' | 'replied';
+}
+
+export interface AdminAuthRecord {
+  email: string;
+  passwordHash: string;
+  passwordSalt: string;
+  sessionSecret: string;
+}
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS categories (
+    id TEXT PRIMARY KEY,
+    name_en TEXT NOT NULL,
+    name_ar TEXT NOT NULL,
+    desc_en TEXT DEFAULT '',
+    desc_ar TEXT DEFAULT '',
+    image_url TEXT DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS subcategories (
+    id TEXT PRIMARY KEY,
+    category_id TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    name_ar TEXT NOT NULL,
+    desc_en TEXT DEFAULT '',
+    desc_ar TEXT DEFAULT '',
+    default_selling_mode TEXT NOT NULL DEFAULT 'box_filling',
+    image_url TEXT DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS products (
+    id TEXT PRIMARY KEY,
+    category_id TEXT NOT NULL,
+    subcategory_id TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    name_ar TEXT NOT NULL,
+    desc_en TEXT DEFAULT '',
+    desc_ar TEXT DEFAULT '',
+    selling_mode TEXT NOT NULL DEFAULT 'box_filling',
+    price_per_kg REAL,
+    price_per_unit REAL,
+    unit_weight_grams INTEGER,
+    in_stock INTEGER NOT NULL DEFAULT 1,
+    image_url TEXT DEFAULT '',
+    gallery_json TEXT,
+    variants_json TEXT,
+    sku_code TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_products_subcategory ON products(subcategory_id)`,
+  `CREATE TABLE IF NOT EXISTS packaging_options (
+    id TEXT PRIMARY KEY,
+    name_en TEXT NOT NULL,
+    name_ar TEXT NOT NULL,
+    desc_en TEXT DEFAULT '',
+    desc_ar TEXT DEFAULT '',
+    surcharge_usd REAL NOT NULL DEFAULT 0,
+    image_url TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS delivery_zones (
+    id TEXT PRIMARY KEY,
+    name_en TEXT NOT NULL,
+    name_ar TEXT NOT NULL,
+    areas_en TEXT DEFAULT '',
+    areas_ar TEXT DEFAULT '',
+    fee_usd REAL NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS store_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    settings_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new',
+    placed_with_prices_hidden INTEGER NOT NULL DEFAULT 0,
+    fulfillment_method TEXT NOT NULL,
+    payment_method TEXT NOT NULL DEFAULT 'cod',
+    payment_status TEXT NOT NULL DEFAULT 'unpaid',
+    whish_reference TEXT,
+    whish_receipt_url TEXT,
+    total_weight_grams INTEGER NOT NULL,
+    items_json TEXT NOT NULL,
+    delivery_zone_id TEXT,
+    delivery_fee_usd REAL NOT NULL DEFAULT 0,
+    internal_estimate_total_usd REAL NOT NULL DEFAULT 0,
+    customer_json TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS contact_inquiries (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new'
+  )`,
+  `CREATE TABLE IF NOT EXISTS media_blobs (
+    id TEXT PRIMARY KEY,
+    content_type TEXT NOT NULL,
+    data_base64 TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_auth (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL,
+    session_secret TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+];
+
+let readyPromise: Promise<void> | null = null;
+
+export async function ensureDatabaseReady(db: D1Database): Promise<void> {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      // Execute schema DDL idempotently
+      await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+
+      const settingsRow = await db
+        .prepare('SELECT id FROM store_settings WHERE id = 1')
+        .first<{ id: number }>();
+
+      if (!settingsRow) {
+        await seedCatalogToDatabase(db, false);
+      }
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+export async function seedCatalogToDatabase(
+  db: D1Database,
+  wipeExisting = true,
+): Promise<void> {
+  if (wipeExisting) {
+    await db.batch([
+      db.prepare('DELETE FROM products'),
+      db.prepare('DELETE FROM subcategories'),
+      db.prepare('DELETE FROM categories'),
+      db.prepare('DELETE FROM packaging_options'),
+      db.prepare('DELETE FROM delivery_zones'),
+      db.prepare('DELETE FROM store_settings'),
+    ]);
+  }
+
+  const now = new Date().toISOString();
+  const stmts: D1PreparedStatement[] = [];
+
+  for (const c of INITIAL_CATEGORIES) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO categories (id, name_en, name_ar, desc_en, desc_ar, image_url, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          c.id,
+          c.name.en,
+          c.name.ar,
+          c.description?.en || '',
+          c.description?.ar || '',
+          c.imageUrl,
+          c.sortOrder,
+        ),
+    );
+  }
+
+  for (const s of INITIAL_SUBCATEGORIES) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO subcategories (id, category_id, name_en, name_ar, desc_en, desc_ar, default_selling_mode, image_url, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          s.id,
+          s.categoryId,
+          s.name.en,
+          s.name.ar,
+          s.description.en,
+          s.description.ar,
+          s.defaultSellingMode,
+          s.imageUrl,
+          s.sortOrder,
+        ),
+    );
+  }
+
+  for (const p of INITIAL_PACKAGING_OPTIONS) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO packaging_options (id, name_en, name_ar, desc_en, desc_ar, surcharge_usd, image_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          p.id,
+          p.name.en,
+          p.name.ar,
+          p.description.en,
+          p.description.ar,
+          p.surchargeUsd,
+          p.imageUrl,
+        ),
+    );
+  }
+
+  INITIAL_DELIVERY_ZONES.forEach((z, idx) => {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO delivery_zones (id, name_en, name_ar, areas_en, areas_ar, fee_usd, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(z.id, z.name.en, z.name.ar, z.areas.en, z.areas.ar, z.feeUsd, idx + 1),
+    );
+  });
+
+  stmts.push(
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO store_settings (id, settings_json, updated_at) VALUES (1, ?, ?)`,
+      )
+      .bind(JSON.stringify(INITIAL_SETTINGS), now),
+  );
+
+  await db.batch(stmts);
+
+  // Batch products in chunks of 50 to stay well within D1 batch limits
+  const chunkSize = 50;
+  for (let i = 0; i < INITIAL_PRODUCTS.length; i += chunkSize) {
+    const chunk = INITIAL_PRODUCTS.slice(i, i + chunkSize);
+    await db.batch(
+      chunk.map((p) =>
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO products (
+              id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
+              selling_mode, price_per_kg, price_per_unit, unit_weight_grams,
+              in_stock, image_url, gallery_json, variants_json, sku_code
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            p.id,
+            p.categoryId,
+            p.subcategoryId,
+            p.name.en,
+            p.name.ar,
+            p.description.en,
+            p.description.ar,
+            p.sellingMode,
+            p.pricePerKg ?? null,
+            p.pricePerUnit ?? null,
+            p.unitWeightGrams ?? null,
+            p.inStock ? 1 : 0,
+            p.imageUrl,
+            p.gallery ? JSON.stringify(p.gallery) : null,
+            p.variants ? JSON.stringify(p.variants) : null,
+            p.skuCode ?? null,
+          ),
+      ),
+    );
+  }
+}
+
+export async function loadPublicStoreData(db: D1Database): Promise<Omit<StoreData, 'orders'>> {
+  const [cats, subs, prods, pkgs, zones, settingsRow] = await Promise.all([
+    db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM subcategories ORDER BY sort_order ASC').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM products').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM packaging_options').all<Record<string, unknown>>(),
+    db.prepare('SELECT * FROM delivery_zones ORDER BY sort_order ASC').all<Record<string, unknown>>(),
+    db.prepare('SELECT settings_json FROM store_settings WHERE id = 1').first<{ settings_json: string }>(),
+  ]);
+
+  const categories: Category[] = (cats.results || []).map((r) => ({
+    id: String(r.id),
+    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+    description:
+      r.desc_en || r.desc_ar
+        ? { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') }
+        : undefined,
+    imageUrl: String(r.image_url || ''),
+    sortOrder: Number(r.sort_order || 0),
+  }));
+
+  const subcategories: Subcategory[] = (subs.results || []).map((r) => ({
+    id: String(r.id),
+    categoryId: String(r.category_id),
+    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+    description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+    defaultSellingMode: (r.default_selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling'),
+    imageUrl: String(r.image_url || ''),
+    sortOrder: Number(r.sort_order || 0),
+  }));
+
+  const products: Product[] = (prods.results || []).map((r) => ({
+    id: String(r.id),
+    categoryId: String(r.category_id),
+    subcategoryId: String(r.subcategory_id),
+    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+    description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+    sellingMode: r.selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling',
+    pricePerKg: r.price_per_kg != null ? Number(r.price_per_kg) : undefined,
+    pricePerUnit: r.price_per_unit != null ? Number(r.price_per_unit) : undefined,
+    unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
+    inStock: Number(r.in_stock) === 1,
+    imageUrl: String(r.image_url || ''),
+    gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
+    variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
+    skuCode: r.sku_code ? String(r.sku_code) : undefined,
+  }));
+
+  const packagingOptions: PackagingOption[] = (pkgs.results || []).map((r) => ({
+    id: String(r.id),
+    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+    description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+    surchargeUsd: Number(r.surcharge_usd || 0),
+    imageUrl: String(r.image_url || ''),
+  }));
+
+  const deliveryZones: DeliveryZone[] = (zones.results || []).map((r) => ({
+    id: String(r.id),
+    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+    areas: { en: String(r.areas_en || ''), ar: String(r.areas_ar || '') },
+    feeUsd: Number(r.fee_usd || 0),
+  }));
+
+  const settings: StoreSettings = settingsRow
+    ? {
+        ...INITIAL_SETTINGS,
+        ...(JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>),
+        siteMedia: {
+          ...INITIAL_SETTINGS.siteMedia,
+          ...((JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>).siteMedia || {}),
+        },
+      }
+    : INITIAL_SETTINGS;
+
+  return { categories, subcategories, products, packagingOptions, deliveryZones, settings };
+}
+
+export async function loadAllOrders(db: D1Database): Promise<Order[]> {
+  const res = await db
+    .prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 500')
+    .all<Record<string, unknown>>();
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    createdAt: String(r.created_at),
+    status: String(r.status) as OrderStatus,
+    placedWithPricesHidden: Number(r.placed_with_prices_hidden) === 1,
+    fulfillmentMethod: r.fulfillment_method === 'pickup' ? 'pickup' : 'delivery',
+    paymentMethod: r.payment_method === 'whish' ? 'whish' : 'cod',
+    paymentStatus: String(r.payment_status) as PaymentStatus,
+    whishReference: r.whish_reference ? String(r.whish_reference) : undefined,
+    whishReceiptUrl: r.whish_receipt_url ? String(r.whish_receipt_url) : undefined,
+    totalWeightGrams: Number(r.total_weight_grams || 0),
+    items: JSON.parse(String(r.items_json || '[]')),
+    deliveryZoneId: r.delivery_zone_id ? String(r.delivery_zone_id) : undefined,
+    deliveryFeeUsd: Number(r.delivery_fee_usd || 0),
+    internalEstimateTotalUsd: Number(r.internal_estimate_total_usd || 0),
+    customer: JSON.parse(String(r.customer_json || '{}')),
+  }));
+}
+
+export async function loadAllInquiries(db: D1Database): Promise<ContactInquiry[]> {
+  const res = await db
+    .prepare('SELECT * FROM contact_inquiries ORDER BY created_at DESC LIMIT 200')
+    .all<Record<string, unknown>>();
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    createdAt: String(r.created_at),
+    topic: String(r.topic),
+    name: String(r.name),
+    phone: String(r.phone),
+    email: String(r.email || ''),
+    message: String(r.message),
+    status: r.status === 'replied' ? 'replied' : 'new',
+  }));
+}
+
+export async function getAdminAuthRecord(db: D1Database): Promise<AdminAuthRecord | null> {
+  const row = await db
+    .prepare('SELECT email, password_hash, password_salt, session_secret FROM admin_auth WHERE id = 1')
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  return {
+    email: String(row.email),
+    passwordHash: String(row.password_hash),
+    passwordSalt: String(row.password_salt),
+    sessionSecret: String(row.session_secret),
+  };
+}

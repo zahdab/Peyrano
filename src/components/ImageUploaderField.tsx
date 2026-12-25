@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Link2, RotateCcw, Upload } from 'lucide-react';
+import { api } from '../api/client';
 import { compressImageFile } from '../utils/calculations';
 import { SmartImage } from './SmartImage';
 
@@ -21,14 +22,20 @@ export const ImageUploaderField: React.FC<ImageUploaderFieldProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [showUrl, setShowUrl] = useState(false);
+  const [error, setError] = useState('');
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setBusy(true);
+    setError('');
     try {
       const compressed = await compressImageFile(file, 800, 0.82);
-      onChange(compressed);
+      // Persist uploaded photo to Cloudflare D1 /uploads/:id so it works across all devices
+      const uploaded = await api.uploadImageDataUrl(compressed);
+      onChange(uploaded.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -55,8 +62,8 @@ export const ImageUploaderField: React.FC<ImageUploaderFieldProps> = ({
               <Upload className="w-3.5 h-3.5" />
               {busy
                 ? lang === 'ar'
-                  ? 'جاري الضغط...'
-                  : 'Compressing...'
+                  ? 'جاري الرفع...'
+                  : 'Uploading...'
                 : lang === 'ar'
                   ? 'رفع صورة'
                   : 'Upload Photo'}
@@ -92,10 +99,11 @@ export const ImageUploaderField: React.FC<ImageUploaderFieldProps> = ({
               type="url"
               value={value}
               onChange={(e) => onChange(e.target.value)}
-              placeholder="https://..."
+              placeholder="/media/... or https://..."
               className="w-full px-3 py-2 rounded-lg text-xs bg-[var(--bg-elevated)] border border-[var(--border-subtle)] focus:outline-none focus:border-[var(--accent)]"
             />
           )}
+          {error && <p className="text-[11px] text-red-700 font-semibold">{error}</p>}
         </div>
       </div>
     </div>

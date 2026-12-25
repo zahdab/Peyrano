@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { api } from '../api/client';
 import { buildWhatsappUrl } from '../utils/calculations';
 import { Reveal } from './Reveal';
 
@@ -63,15 +64,38 @@ export const ContactPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const selectedTopicObj = TOPICS.find((t) => t.id === topic) || TOPICS[0];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim() || !message.trim()) return;
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      await api.submitContactInquiry({
+        topic,
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim() || undefined,
+        message: message.trim(),
+      });
+      setSubmitted(true);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : lang === 'ar'
+            ? 'تعذر إرسال الرسالة، يرجى المحاولة مجدداً أو التواصل عبر واتساب.'
+            : 'Unable to send message right now. Please try again or reach us on WhatsApp.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const whatsappDirect = buildWhatsappUrl(
@@ -299,13 +323,28 @@ export const ContactPage: React.FC = () => {
                   className="w-full px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
                 />
 
+                {submitError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+                    {submitError}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-sm font-semibold shadow-md transition cursor-pointer"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] disabled:opacity-60 text-[#FAF6F0] text-sm font-semibold shadow-md transition cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'إرسال الرسالة' : 'Send Message'}</span>
+                    <span>
+                      {submitting
+                        ? lang === 'ar'
+                          ? 'جاري الإرسال...'
+                          : 'Sending...'
+                        : lang === 'ar'
+                          ? 'إرسال الرسالة'
+                          : 'Send Message'}
+                    </span>
                   </button>
 
                   <a

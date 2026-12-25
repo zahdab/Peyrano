@@ -8,6 +8,7 @@ import { SmartImage } from './SmartImage';
 
 interface CatalogBrowserProps {
   initialSubcategoryId?: string;
+  onSubcategoryChange?: (subId: string) => void;
   onStartBoxWithSubcategory: (subId: string) => void;
 }
 
@@ -15,10 +16,20 @@ const CATALOG_BATCH_SIZE = 20;
 
 export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
   initialSubcategoryId,
+  onSubcategoryChange,
   onStartBoxWithSubcategory,
 }) => {
   const { data, lang, updateUnitBarQuantity } = useStore();
   const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
+
+  useEffect(() => {
+    setSelectedSub(initialSubcategoryId || 'all');
+  }, [initialSubcategoryId]);
+
+  const handleSelectSub = (subId: string) => {
+    setSelectedSub(subId);
+    onSubcategoryChange?.(subId);
+  };
   const [query, setQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(CATALOG_BATCH_SIZE);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -109,7 +120,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => setSelectedSub('all')}
+          onClick={() => handleSelectSub('all')}
           className={`px-3.5 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
             selectedSub === 'all'
               ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
@@ -122,7 +133,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
           <button
             key={sub.id}
             type="button"
-            onClick={() => setSelectedSub(sub.id)}
+            onClick={() => handleSelectSub(sub.id)}
             className={`px-3.5 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
               selectedSub === sub.id
                 ? 'bg-[var(--accent)] text-white'

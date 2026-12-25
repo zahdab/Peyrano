@@ -20,6 +20,7 @@ import { SmartImage } from './SmartImage';
 
 interface BoxBuilderProps {
   initialSubcategoryId?: string;
+  onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
 }
 
@@ -34,7 +35,11 @@ const WEIGHT_PRESETS: Array<{ kg: number; hintEn: string; hintAr: string }> = [
 
 const FLAVOR_BATCH_SIZE = 16;
 
-export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, onBoxAdded }) => {
+export const BoxBuilder: React.FC<BoxBuilderProps> = ({
+  initialSubcategoryId,
+  onSubcategoryChange,
+  onBoxAdded,
+}) => {
   const { data, lang, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
 
@@ -55,10 +60,13 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
   const [justAddedToast, setJustAddedToast] = useState(false);
 
   useEffect(() => {
-    if (initialSubcategoryId) {
-      setSelectedSub(initialSubcategoryId);
-    }
+    setSelectedSub(initialSubcategoryId || 'all');
   }, [initialSubcategoryId]);
+
+  const handleSelectSub = (subId: string) => {
+    setSelectedSub(subId);
+    onSubcategoryChange?.(subId);
+  };
 
   const boxSubcategories = useMemo(
     () =>
@@ -633,7 +641,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
         <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
           <button
             type="button"
-            onClick={() => setSelectedSub('all')}
+            onClick={() => handleSelectSub('all')}
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               selectedSub === 'all'
                 ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
@@ -648,7 +656,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
             <button
               key={sub.id}
               type="button"
-              onClick={() => setSelectedSub(sub.id)}
+              onClick={() => handleSelectSub(sub.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 selectedSub === sub.id
                   ? 'bg-[var(--accent)] text-white shadow-xs'
