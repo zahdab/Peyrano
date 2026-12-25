@@ -7,6 +7,7 @@ import {
   Package,
   Plus,
   RotateCcw,
+  Scale,
   Search,
   ShoppingBag,
   Sparkles,
@@ -22,7 +23,15 @@ interface BoxBuilderProps {
   onBoxAdded: () => void;
 }
 
-const WEIGHT_PRESETS_KG = [0.5, 1, 1.5, 2, 5, 10];
+const WEIGHT_PRESETS: Array<{ kg: number; hintEn: string; hintAr: string }> = [
+  { kg: 0.5, hintEn: 'Tasting · 500g', hintAr: 'تذوّق · 500غ' },
+  { kg: 1, hintEn: 'Classic · 1000g', hintAr: 'كلاسيك · 1000غ' },
+  { kg: 1.5, hintEn: 'Sharing · 1500g', hintAr: 'عائلي · 1500غ' },
+  { kg: 2, hintEn: 'Hosting · 2000g', hintAr: 'ضيافة · 2000غ' },
+  { kg: 5, hintEn: 'Events · 5000g', hintAr: 'مناسبات · 5000غ' },
+  { kg: 10, hintEn: 'Bulk · 10000g', hintAr: 'كميات · 10000غ' },
+];
+
 const FLAVOR_BATCH_SIZE = 16;
 
 export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, onBoxAdded }) => {
@@ -79,7 +88,6 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
     });
   }, [eligibleProducts, selectedSub, searchQuery]);
 
-  // Reset progressive batch on filter/search change for silky staggered reveal
   useEffect(() => {
     setVisibleCount(FLAVOR_BATCH_SIZE);
   }, [selectedSub, searchQuery]);
@@ -147,8 +155,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
   const totalBoxCost = Math.round((contentsCost + packagingSurcharge) * 100) / 100;
 
   const handleWeightPreset = (kg: number) => {
-    setTargetKg(kg);
-    setCustomKgInput(String(kg));
+    const clamped = Math.min(10000, Math.max(0.5, Math.round(kg * 10) / 10));
+    setTargetKg(clamped);
+    setCustomKgInput(String(clamped));
   };
 
   const handleCustomKgChange = (val: string) => {
@@ -224,159 +233,115 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
     onBoxAdded();
   };
 
+  const scrollToStep = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-card-in">
-        <div className="space-y-1.5">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-            <Sparkles className="w-3.5 h-3.5" />
-            {lang === 'ar' ? 'مصمم العلب بالـ 100 غرام' : '100g-Precision Custom Box Builder'}
-          </span>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
-            {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
-            {lang === 'ar'
-              ? 'اختر الوزن المطلوب (من 0.5 كغ حتى 10,000 كغ)، ثم وزّع نكهاتك المفضلة بوحدات 100غ من أي تشكيلة، واختر علبة التقديم.'
-              : 'Pick your target weight (0.5 kg up to 10,000 kg), mix flavors in 100g increments across any Peyrano collection, and choose your presentation box.'}
-          </p>
-        </div>
-
-        {filledGrams > 0 && (
-          <button
-            type="button"
-            onClick={() => setAllocations({})}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-red-700 transition self-start cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            {lang === 'ar' ? 'إفراغ العلبة' : 'Clear Selection'}
-          </button>
-        )}
-      </div>
-
-      {/* STICKY BOX FILL PROGRESS BAR */}
-      <div className="sticky top-[56px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-md shadow-[#241610]/8 p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
-              {formatWeight(filledGrams, lang)}{' '}
-              <span className="text-[var(--ink-muted)] font-normal">
-                / {formatWeight(targetGrams, lang)}
-              </span>
+      {/* Page Header + Visual 3-Step Roadmap */}
+      <div className="space-y-4 animate-card-in">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+              <Sparkles className="w-3.5 h-3.5" />
+              {lang === 'ar' ? 'مصمم العلب بالـ 100 غرام' : '100g-Precision Custom Box Builder'}
             </span>
-
-            {isOverfilled ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {lang === 'ar'
-                  ? `زيادة بمقدار ${formatWeight(filledGrams - targetGrams, lang)}`
-                  : `Overfilled by ${formatWeight(filledGrams - targetGrams, lang)}`}
-              </span>
-            ) : isExact ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                <Check className="w-3.5 h-3.5" />
-                {lang === 'ar' ? 'العلبة مكتملة وجاهزة!' : 'Box Complete & Ready'}
-              </span>
-            ) : (
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-soft)] text-[var(--ink-secondary)]">
-                {lang === 'ar'
-                  ? `متبقي ${formatWeight(remainingGrams, lang)}`
-                  : `${formatWeight(remainingGrams, lang)} remaining`}
-              </span>
-            )}
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
+              {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
+            </h1>
+            <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
+              {lang === 'ar'
+                ? 'اتبع الخطوات الثلاث البسيطة: اختر وزن العلبة، املأها بنكهاتك المفضلة بوحدات 100غ، ثم اختر التغليف.'
+                : 'Three simple steps: choose your box weight, fill it in 100g increments across any collection, then choose your presentation box.'}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="text-end">
-              {showPrices ? (
-                <>
-                  <span className="block text-[11px] text-[var(--ink-muted)]">
-                    {lang === 'ar' ? 'تقدير العلبة' : 'Box Total'}
-                  </span>
-                  <span className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">
-                    {formatUsd(totalBoxCost)}
-                  </span>
-                </>
-              ) : (
-                <span className="text-xs font-semibold text-[var(--accent)]">
-                  {lang === 'ar' ? 'التسعير عند التأكيد عبر واتساب' : 'Custom Quote via WhatsApp'}
-                </span>
-              )}
-            </div>
-
+          {filledGrams > 0 && (
             <button
               type="button"
-              disabled={!isExact}
-              onClick={handleAddBoxToCart}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition ${
+              onClick={() => setAllocations({})}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-red-700 transition self-start cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {lang === 'ar' ? 'إفراغ النكهات' : 'Clear Flavors'}
+            </button>
+          )}
+        </div>
+
+        {/* Visual 3-Step Guide Strip */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => scrollToStep('builder-step-1')}
+            className="flex items-center gap-2.5 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--accent)]/45 text-start hover:border-[var(--accent)] transition cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-xs font-bold flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                {lang === 'ar' ? 'اختر وزن العلبة' : 'Choose Weight'}
+              </span>
+              <span className="block text-[11px] font-semibold text-[var(--accent)] truncate">
+                {formatWeight(targetGrams, lang)}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => scrollToStep('builder-step-2')}
+            className={`flex items-center gap-2.5 p-3 rounded-2xl border text-start transition cursor-pointer ${
+              isExact
+                ? 'bg-emerald-50/70 border-emerald-300'
+                : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+            }`}
+          >
+            <span
+              className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
                 isExact
-                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
-                  : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
+                  ? 'bg-emerald-600 text-white'
+                  : filledGrams > 0
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)]'
               }`}
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'أضف العلبة للسلة' : 'Add Box to Cart'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="w-full h-2.5 rounded-full bg-[var(--bg-soft)] overflow-hidden">
-          <div
-            style={{ width: `${fillPercent}%` }}
-            className={`h-full rounded-full transition-all duration-300 ${
-              isOverfilled ? 'bg-red-600' : isExact ? 'bg-emerald-600' : 'bg-[var(--accent)]'
-            }`}
-          />
-        </div>
-
-        {isOverfilled && (
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-              <span>
-                {lang === 'ar'
-                  ? 'الوزن المختار من النكهات يتجاوز سعة العلبة. يرجى تقليل النكهات أو زيادة حجم العلبة للمتابعة.'
-                  : 'Selected flavors exceed your box weight. Reduce flavors or increase box size before adding to cart.'}
+              {isExact ? <Check className="w-4 h-4" /> : '2'}
+            </span>
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                {lang === 'ar' ? 'املأ النكهات' : 'Fill Flavors'}
+              </span>
+              <span className="block text-[11px] text-[var(--ink-muted)] truncate">
+                {formatWeight(filledGrams, lang)} / {formatWeight(targetGrams, lang)}
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleTrimOverfill}
-                className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800 cursor-pointer"
-              >
-                {lang === 'ar' ? 'ضبط تلقائي للوزن' : 'Auto-Trim to Fit'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleWeightPreset(Math.ceil(filledGrams / 100) / 10)}
-                className="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-800 font-semibold hover:bg-red-100 cursor-pointer"
-              >
-                {lang === 'ar' ? 'رفع حجم العلبة' : 'Match Box Weight'}
-              </button>
-            </div>
-          </div>
-        )}
+          </button>
 
-        {selectedFlavors.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {selectedFlavors.map((f) => (
-              <span
-                key={f.productId}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
-              >
-                <span className="font-bold text-[var(--accent)]">{formatWeight(f.grams, lang)}</span>
-                <span className="truncate max-w-[160px]">{tLoc(f.nameSnapshot, lang)}</span>
+          <button
+            type="button"
+            onClick={() => scrollToStep('builder-step-3')}
+            className="flex items-center gap-2.5 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-start hover:border-[var(--accent)] transition cursor-pointer"
+          >
+            <span className="w-7 h-7 rounded-full bg-[var(--bg-soft)] text-[var(--ink-secondary)] text-xs font-bold flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div className="min-w-0">
+              <span className="block text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                {lang === 'ar' ? 'العلبة والهدية' : 'Box & Gift'}
               </span>
-            ))}
-          </div>
-        )}
+              <span className="block text-[11px] text-[var(--ink-muted)] truncate">
+                {tLoc(selectedPackaging?.name, lang)}
+              </span>
+            </div>
+          </button>
+        </div>
       </div>
 
       {justAddedToast && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-medium flex items-center gap-2 animate-card-in">
-          <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-medium flex items-center gap-2 animate-card-in">
+          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>
             {lang === 'ar'
               ? 'تمت إضافة علبتك الخاصة إلى السلة بنجاح! يمكنك تصميم علبة إضافية أو إتمام الطلب.'
@@ -385,23 +350,83 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
         </div>
       )}
 
-      {/* STEP 1: WEIGHT SELECTION */}
-      <Reveal>
-        <section className="atelier-card rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* ===================================================================== */}
+      {/* STEP 1: SELECT BOX WEIGHT (FIRST & PROMINENT)                         */}
+      {/* ===================================================================== */}
+      <section
+        id="builder-step-1"
+        className="scroll-mt-20 atelier-card rounded-2xl p-5 sm:p-6 border-2 border-[var(--accent)]/35 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
+              1
+            </span>
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
-                {lang === 'ar' ? 'الخطوة 1' : 'Step 1'}
+              <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+                {lang === 'ar' ? 'الخطوة الأولى · اختر حجم العلبة' : 'Step 1 of 3 · Box Size'}
               </span>
-              <h2 className="font-display text-xl font-semibold text-[var(--ink-primary)]">
-                {lang === 'ar' ? 'اختر وزن العلبة' : 'Select Box Weight'}
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] leading-tight">
+                {lang === 'ar' ? 'كم وزن العلبة التي ترغب بتصميمها؟' : 'Select Your Box Weight'}
               </h2>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 bg-[var(--bg-soft)] px-3 py-2 rounded-xl border border-[var(--border-subtle)]">
-              <label htmlFor="custom-kg" className="text-xs font-semibold text-[var(--ink-secondary)]">
-                {lang === 'ar' ? 'وزن مخصص (كغ):' : 'Custom (kg):'}
-              </label>
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-bold border border-[var(--accent)]/30">
+            <Scale className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>
+              {lang === 'ar'
+                ? `الوزن المختار: ${formatWeight(targetGrams, lang)}`
+                : `Selected: ${formatWeight(targetGrams, lang)}`}
+            </span>
+          </span>
+        </div>
+
+        {/* Presets + Clear Custom Weight Control */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+          {WEIGHT_PRESETS.map((preset) => {
+            const active = targetKg === preset.kg;
+            return (
+              <button
+                key={preset.kg}
+                type="button"
+                onClick={() => handleWeightPreset(preset.kg)}
+                className={`p-3 rounded-xl text-start border transition cursor-pointer ${
+                  active
+                    ? 'bg-[var(--ink-primary)] text-[#FAF6F0] border-[var(--ink-primary)] shadow-md ring-2 ring-[var(--accent)]/40'
+                    : 'bg-[var(--bg-soft)]/70 text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-sm sm:text-base font-bold">
+                    {lang === 'ar' ? `${preset.kg} كغ` : `${preset.kg} kg`}
+                  </span>
+                  {active && <Check className="w-3.5 h-3.5 text-[#DFC291]" />}
+                </div>
+                <span className={`block text-[11px] mt-0.5 ${active ? 'text-[#DFD5C7]' : 'text-[var(--ink-muted)]'}`}>
+                  {lang === 'ar' ? preset.hintAr : preset.hintEn}
+                </span>
+              </button>
+            );
+          })}
+
+          {/* Custom Weight Input Card */}
+          <div className="col-span-2 sm:col-span-3 lg:col-span-1 p-2.5 rounded-xl bg-[var(--bg-surface)] border border-dashed border-[var(--accent)]/60 flex flex-col justify-between gap-1.5">
+            <label
+              htmlFor="custom-kg"
+              className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]"
+            >
+              {lang === 'ar' ? 'وزن مخصص (كغ)' : 'Custom Weight'}
+            </label>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Decrease weight by 0.5 kg"
+                onClick={() => handleWeightPreset(targetKg - 0.5)}
+                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
               <input
                 id="custom-kg"
                 type="number"
@@ -410,55 +435,58 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                 step={0.1}
                 value={customKgInput}
                 onChange={(e) => handleCustomKgChange(e.target.value)}
-                className="w-24 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full min-w-[48px] px-1.5 py-1 rounded-lg bg-white border border-[var(--border-subtle)] text-center text-xs font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
               />
+              <button
+                type="button"
+                aria-label="Increase weight by 0.5 kg"
+                onClick={() => handleWeightPreset(targetKg + 0.5)}
+                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {targetKg >= data.settings.bulkDepositThresholdKg && (
+          <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+            {lang === 'ar'
+              ? `ملاحظة للطلبات الكبيرة (${data.settings.bulkDepositThresholdKg} كغ فأكثر): يتطلب تأكيد المتجر ودفع عربون (ويش موني أو OMT أو في المتجر) قبل التحضير.`
+              : `Bulk Order Notice (${data.settings.bulkDepositThresholdKg} kg+): Store confirmation and a deposit (Whish Money, OMT, or in-store) are required prior to production.`}
+          </p>
+        )}
+      </section>
+
+      {/* ===================================================================== */}
+      {/* STEP 2: STICKY FILL PROGRESS BAR (NOW LOGICAL: AFTER WEIGHT!)         */}
+      {/* ===================================================================== */}
+      <section id="builder-step-2" className="scroll-mt-20 space-y-5">
+        {/* Step 2 Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span
+              className={`w-9 h-9 rounded-full text-sm font-bold flex items-center justify-center shrink-0 shadow-xs ${
+                isExact
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+              }`}
+            >
+              {isExact ? <Check className="w-4 h-4" /> : '2'}
+            </span>
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+                {lang === 'ar' ? 'الخطوة الثانية · التعبئة بالـ 100 غرام' : 'Step 2 of 3 · Mix Your Flavors'}
+              </span>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] leading-tight">
+                {lang === 'ar'
+                  ? `املأ علبتك (${formatWeight(targetGrams, lang)}) بوحدات 100 غرام`
+                  : `Fill Your ${formatWeight(targetGrams, lang)} Box in 100g Units`}
+              </h2>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
-            {WEIGHT_PRESETS_KG.map((kg) => {
-              const active = targetKg === kg;
-              return (
-                <button
-                  key={kg}
-                  type="button"
-                  onClick={() => handleWeightPreset(kg)}
-                  className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                    active
-                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0] shadow-sm'
-                      : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
-                  }`}
-                >
-                  {lang === 'ar' ? `${kg} كغ` : `${kg} kg`}
-                  <span className="block text-[10px] opacity-75 font-normal">{kg * 1000}g</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {targetKg >= data.settings.bulkDepositThresholdKg && (
-            <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-              {lang === 'ar'
-                ? `ملاحظة للطلبات الكبيرة (${data.settings.bulkDepositThresholdKg} كغ فأكثر): يتطلب تأكيد المتجر ودفع عربون (ويش موني أو OMT أو في المتجر) قبل التحضير.`
-                : `Bulk Order Notice (${data.settings.bulkDepositThresholdKg} kg+): Store confirmation and a deposit (Whish Money, OMT, or in-store) are required prior to production.`}
-            </p>
-          )}
-        </section>
-      </Reveal>
-
-      {/* STEP 2: 100G FLAVOR ALLOCATION WITH PROGRESSIVE LAZY LOADING + STAGGERED ANIMATION */}
-      <section className="space-y-5">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
-              {lang === 'ar' ? 'الخطوة 2' : 'Step 2'}
-            </span>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)]">
-              {lang === 'ar' ? 'اختر النكهات بوحدات 100 غرام' : 'Allocate Flavors in 100g Units'}
-            </h2>
-          </div>
-
-          <div className="relative w-full md:w-80">
+          <div className="relative w-full md:w-72">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
             <input
               type="text"
@@ -469,17 +497,144 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                   ? 'ابحث عن نكهة أو رمز (مثل B071)...'
                   : 'Search flavor or code (e.g. Kunafa, B071)...'
               }
-              className="w-full ps-10 pe-4 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+              className="w-full ps-10 pe-4 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
         </div>
 
+        {/* STICKY BOX FILL PROGRESS BAR — sticks only while filling flavors & picking packaging */}
+        <div className="sticky top-[56px] z-30 rounded-2xl bg-[var(--bg-elevated)]/96 backdrop-blur-md border border-[var(--border-subtle)] shadow-md shadow-[#241610]/8 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
+                {formatWeight(filledGrams, lang)}{' '}
+                <span className="text-[var(--ink-muted)] font-normal">
+                  / {formatWeight(targetGrams, lang)}
+                </span>
+              </span>
+
+              {isOverfilled ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {lang === 'ar'
+                    ? `زيادة ${formatWeight(filledGrams - targetGrams, lang)}`
+                    : `Overfilled by ${formatWeight(filledGrams - targetGrams, lang)}`}
+                </span>
+              ) : isExact ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                  <Check className="w-3.5 h-3.5" />
+                  {lang === 'ar' ? 'العلبة مكتملة وجاهزة!' : 'Box Complete & Ready'}
+                </span>
+              ) : (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-secondary)]">
+                  {lang === 'ar'
+                    ? `متبقي ${formatWeight(remainingGrams, lang)}`
+                    : `${formatWeight(remainingGrams, lang)} remaining`}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => scrollToStep('builder-step-1')}
+                className="text-[11px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                {lang === 'ar' ? 'تغيير الوزن' : 'Change Weight'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="text-end">
+                {showPrices ? (
+                  <>
+                    <span className="block text-[10px] text-[var(--ink-muted)] leading-none">
+                      {lang === 'ar' ? 'تقدير العلبة' : 'Box Total'}
+                    </span>
+                    <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
+                      {formatUsd(totalBoxCost)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-xs font-semibold text-[var(--accent)]">
+                    {lang === 'ar' ? 'التسعير عند التأكيد عبر واتساب' : 'Custom Quote via WhatsApp'}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={!isExact}
+                onClick={handleAddBoxToCart}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition ${
+                  isExact
+                    ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
+                    : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'أضف العلبة للسلة' : 'Add Box to Cart'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="w-full h-2 rounded-full bg-[var(--bg-soft)] overflow-hidden">
+            <div
+              style={{ width: `${fillPercent}%` }}
+              className={`h-full rounded-full transition-all duration-300 ${
+                isOverfilled ? 'bg-red-600' : isExact ? 'bg-emerald-600' : 'bg-[var(--accent)]'
+              }`}
+            />
+          </div>
+
+          {isOverfilled && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? 'الوزن المختار من النكهات يتجاوز سعة العلبة. قلّل النكهات أو ارفع حجم العلبة.'
+                    : 'Selected flavors exceed your box weight. Reduce flavors or increase box size.'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleTrimOverfill}
+                  className="px-2.5 py-1 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'ضبط تلقائي' : 'Auto-Trim'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleWeightPreset(Math.ceil(filledGrams / 100) / 10)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-800 font-semibold hover:bg-red-100 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'رفع حجم العلبة' : 'Match Weight'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selectedFlavors.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {selectedFlavors.map((f) => (
+                <span
+                  key={f.productId}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
+                >
+                  <span className="font-bold text-[var(--accent)]">{formatWeight(f.grams, lang)}</span>
+                  <span className="truncate max-w-[150px]">{tLoc(f.nameSnapshot, lang)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Collection Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1.5 no-scrollbar">
           <button
             type="button"
             onClick={() => setSelectedSub('all')}
-            className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               selectedSub === 'all'
                 ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
                 : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
@@ -494,9 +649,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
               key={sub.id}
               type="button"
               onClick={() => setSelectedSub(sub.id)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                 selectedSub === sub.id
-                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  ? 'bg-[var(--accent)] text-white shadow-xs'
                   : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
               }`}
             >
@@ -511,7 +666,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
             : `Showing ${displayedProducts.length} of ${filteredProducts.length} flavors`}
         </p>
 
-        {/* Flavor Cards Grid with Staggered Fade-Up Entrance & Lazy Batch Loading */}
+        {/* Flavor Cards Grid */}
         {filteredProducts.length === 0 ? (
           <div className="atelier-card rounded-2xl p-10 text-center text-sm text-[var(--ink-muted)]">
             {lang === 'ar' ? 'لا توجد نكهات مطابقة لبحثك.' : 'No flavors matched your filter.'}
@@ -537,7 +692,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                         className="w-full h-full object-cover"
                       />
                       {grams > 0 && (
-                        <span className="absolute top-2.5 end-2.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
+                        <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
                           {formatWeight(grams, lang)}
                         </span>
                       )}
@@ -548,15 +703,15 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                       )}
                     </div>
 
-                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
                       <div className="space-y-1">
-                        <h3 className="font-semibold text-sm sm:text-base text-[var(--ink-primary)] leading-snug">
+                        <h3 className="font-semibold text-sm text-[var(--ink-primary)] leading-snug">
                           {tLoc(prod.name, lang)}
                         </h3>
                         <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
                           {tLoc(prod.description, lang)}
                         </p>
-                        <div className="pt-1">
+                        <div className="pt-0.5">
                           {showPrices ? (
                             <span className="text-xs font-bold text-[var(--accent)]">
                               {formatUsd(per100g)} / 100g{' '}
@@ -578,13 +733,13 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                             type="button"
                             disabled={grams === 0}
                             onClick={() => adjustFlavor(prod, -100)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-white disabled:opacity-35 transition cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-white disabled:opacity-35 transition cursor-pointer"
                           >
                             <Minus className="w-3.5 h-3.5" />
                             <span>100g</span>
                           </button>
 
-                          <span className="text-xs font-bold text-[var(--ink-primary)] min-w-[46px] text-center">
+                          <span className="text-xs font-bold text-[var(--ink-primary)] min-w-[44px] text-center">
                             {grams > 0 ? formatWeight(grams, lang) : '0g'}
                           </span>
 
@@ -592,7 +747,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                             type="button"
                             disabled={remainingGrams < 100}
                             onClick={() => adjustFlavor(prod, 100)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>100g</span>
@@ -604,7 +759,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                             <button
                               type="button"
                               onClick={() => adjustFlavor(prod, 500)}
-                              className="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                              className="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                             >
                               +500g
                             </button>
@@ -613,7 +768,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                             <button
                               type="button"
                               onClick={() => fillRestWith(prod)}
-                              className="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border border-[var(--accent)]/40 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                              className="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold border border-[var(--accent)]/40 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                             >
                               {lang === 'ar'
                                 ? `املأ الباقي (${formatWeight(remainingGrams, lang)})`
@@ -638,7 +793,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
                   onClick={() =>
                     setVisibleCount((prev) => Math.min(prev + FLAVOR_BATCH_SIZE, filteredProducts.length))
                   }
-                  className="px-6 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-semibold text-[var(--ink-primary)] transition cursor-pointer"
+                  className="px-5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--ink-primary)] transition cursor-pointer"
                 >
                   {lang === 'ar'
                     ? `تحميل المزيد من النكهات (${filteredProducts.length - displayedProducts.length} متبقي)`
@@ -650,17 +805,27 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
         )}
       </section>
 
-      {/* STEP 3: PRESENTATION / PACKAGING & GIFT OPTIONS */}
+      {/* ===================================================================== */}
+      {/* STEP 3: PRESENTATION / PACKAGING & GIFT OPTIONS                       */}
+      {/* ===================================================================== */}
       <Reveal>
-        <section className="atelier-card rounded-2xl p-5 sm:p-8 space-y-6">
-          <div className="space-y-1">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
-              {lang === 'ar' ? 'الخطوة 3' : 'Step 3'}
+        <section
+          id="builder-step-3"
+          className="scroll-mt-20 atelier-card rounded-2xl p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
+              3
             </span>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-              <Package className="w-5 h-5 text-[var(--accent)]" />
-              <span>{lang === 'ar' ? 'التغليف وخيارات الإهداء' : 'Presentation Packaging & Gifting'}</span>
-            </h2>
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+                {lang === 'ar' ? 'الخطوة الثالثة · اللمسة النهائية' : 'Step 3 of 3 · Finishing Touch'}
+              </span>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] flex items-center gap-2 leading-tight">
+                <Package className="w-5 h-5 text-[var(--accent)]" />
+                <span>{lang === 'ar' ? 'التغليف وخيارات الإهداء' : 'Presentation Packaging & Gifting'}</span>
+              </h2>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -715,7 +880,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
             })}
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-soft)]/75 border border-[var(--border-subtle)] space-y-4">
+          <div className="p-4 rounded-2xl bg-[var(--bg-soft)]/75 border border-[var(--border-subtle)] space-y-3.5">
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -757,7 +922,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--border-subtle)]">
-            <div className="text-sm text-[var(--ink-secondary)]">
+            <div className="text-xs sm:text-sm text-[var(--ink-secondary)]">
               {isExact ? (
                 <span className="font-semibold text-emerald-700">
                   {lang === 'ar'
@@ -777,9 +942,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
               type="button"
               disabled={!isExact}
               onClick={handleAddBoxToCart}
-              className={`inline-flex items-center gap-2 px-7 py-3.5 rounded-full text-sm font-semibold transition ${
+              className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold transition ${
                 isExact
-                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-lg cursor-pointer'
+                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
                   : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
               }`}
             >
