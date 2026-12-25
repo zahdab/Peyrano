@@ -1,6 +1,8 @@
 {
-  "name": "peyrano-chocolate-factory",
+  "name": "peyrano",
   "compatibility_date": "2026-12-26",
+  "workers_dev": true,
+  "preview_urls": true,
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
