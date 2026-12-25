@@ -78,15 +78,15 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-28 md:pb-20 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 md:pb-16 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-card-in">
-        <div className="space-y-2">
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
             {lang === 'ar'
               ? `الكتالوج الرسمي الكامل · ${data.products.length} منتجاً`
               : `Complete Official Catalog · ${data.products.length} Creations`}
           </span>
-          <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)]">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
             {lang === 'ar' ? 'تصفح جميع منتجات بيرانو' : 'Explore Every Peyrano Creation'}
           </h1>
         </div>

@@ -274,7 +274,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               </button>
             )}
             <div>
-              <h2 className="font-display text-2xl font-semibold leading-tight">
+              <h2 className="font-display text-xl font-semibold leading-tight">
                 {step === 'cart'
                   ? lang === 'ar'
                     ? 'سلة التسوق'

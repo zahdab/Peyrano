@@ -225,18 +225,18 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-32 md:pb-20 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6">
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-card-in">
-        <div className="space-y-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+        <div className="space-y-1.5">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
             <Sparkles className="w-3.5 h-3.5" />
             {lang === 'ar' ? 'مصمم العلب بالـ 100 غرام' : '100g-Precision Custom Box Builder'}
           </span>
-          <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)] tracking-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
             {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
           </h1>
-          <p className="text-sm sm:text-base text-[var(--ink-muted)] max-w-2xl">
+          <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
             {lang === 'ar'
               ? 'اختر الوزن المطلوب (من 0.5 كغ حتى 10,000 كغ)، ثم وزّع نكهاتك المفضلة بوحدات 100غ من أي تشكيلة، واختر علبة التقديم.'
               : 'Pick your target weight (0.5 kg up to 10,000 kg), mix flavors in 100g increments across any Peyrano collection, and choose your presentation box.'}
@@ -256,7 +256,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
       </div>
 
       {/* STICKY BOX FILL PROGRESS BAR */}
-      <div className="sticky top-[68px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg shadow-[#241610]/8 p-4 space-y-3">
+      <div className="sticky top-[56px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-md shadow-[#241610]/8 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
@@ -393,7 +393,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
               <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
                 {lang === 'ar' ? 'الخطوة 1' : 'Step 1'}
               </span>
-              <h2 className="font-display text-2xl font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display text-xl font-semibold text-[var(--ink-primary)]">
                 {lang === 'ar' ? 'اختر وزن العلبة' : 'Select Box Weight'}
               </h2>
             </div>
@@ -453,7 +453,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
             <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
               {lang === 'ar' ? 'الخطوة 2' : 'Step 2'}
             </span>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)]">
               {lang === 'ar' ? 'اختر النكهات بوحدات 100 غرام' : 'Allocate Flavors in 100g Units'}
             </h2>
           </div>
@@ -657,8 +657,8 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, on
             <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
               {lang === 'ar' ? 'الخطوة 3' : 'Step 3'}
             </span>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] flex items-center gap-2">
-              <Package className="w-6 h-6 text-[var(--accent)]" />
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] flex items-center gap-2">
+              <Package className="w-5 h-5 text-[var(--accent)]" />
               <span>{lang === 'ar' ? 'التغليف وخيارات الإهداء' : 'Presentation Packaging & Gifting'}</span>
             </h2>
           </div>

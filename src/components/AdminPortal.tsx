@@ -300,14 +300,14 @@ export const AdminPortal: React.FC = () => {
       className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6"
     >
       {/* EXECUTIVE TOP HEADER BAR — CLEAN, DARK LUXURY ACCENT */}
-      <div className="rounded-3xl bg-[#241610] text-[#FAF6F0] p-5 sm:p-6 shadow-xl border border-[#967D59]/30 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#DFC291]">
-              <Sparkles className="w-3.5 h-3.5" />
+      <div className="rounded-2xl bg-[#241610] text-[#FAF6F0] p-4 sm:p-5 shadow-lg border border-[#967D59]/30 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#DFC291]">
+              <Sparkles className="w-3 h-3" />
               <span>{isAr ? 'بوابة إدارة مصنع بيرانو للشوكولا' : 'Peyrano Atelier Operations'}</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
               {isAr ? 'لوحة الإدارة والطلبات' : 'Admin Dashboard & Order Control'}
             </h1>
           </div>
@@ -428,7 +428,7 @@ export const AdminPortal: React.FC = () => {
                   <Clock className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)] mt-2">
+              <p className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1.5">
                 {orderStats.newCount}
               </p>
               <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
@@ -456,7 +456,7 @@ export const AdminPortal: React.FC = () => {
                   W
                 </span>
               </div>
-              <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-2">
+              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">
                 {orderStats.whishPaidCount}
               </p>
               <p className="text-[11px] font-semibold text-emerald-800/80 mt-0.5">
@@ -487,7 +487,7 @@ export const AdminPortal: React.FC = () => {
                   <Wallet className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl sm:text-3xl font-extrabold text-[#B8183F] mt-2">
+              <p className="text-xl sm:text-2xl font-extrabold text-[#B8183F] mt-1.5">
                 {orderStats.whishPendingCount}
               </p>
               <p className="text-[11px] font-semibold text-[#8A1431]/80 mt-0.5">
@@ -518,7 +518,7 @@ export const AdminPortal: React.FC = () => {
                   <Banknote className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)] mt-2">
+              <p className="text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)] mt-1.5">
                 {orderStats.codCount}
               </p>
               <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">

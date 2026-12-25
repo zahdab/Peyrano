@@ -171,7 +171,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
         ];
 
   return (
-    <div className="space-y-16 sm:space-y-24 pb-24 md:pb-16">
+    <div className="space-y-12 sm:space-y-16 pb-20 md:pb-14">
       {/* 1. CINEMATIC HERO SECTION */}
       <div>
         <section className="relative overflow-hidden bg-[#1D110C] text-[#FAF6F0]">
@@ -186,10 +186,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
             <div className="absolute inset-0 bg-gradient-to-r from-[#190E0A]/88 via-[#190E0A]/45 to-transparent" />
           </div>
 
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 lg:py-32">
-            <div className="max-w-2xl space-y-6 animate-card-in">
-              <div className="inline-flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-[#D4B684]/35 text-[#EEDBB8] text-xs font-semibold tracking-wider uppercase">
-                <Sparkles className="w-3.5 h-3.5 text-[#D4B684]" />
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
+            <div className="max-w-xl space-y-4 animate-card-in">
+              <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-[#D4B684]/35 text-[#EEDBB8] text-[11px] font-semibold tracking-wider uppercase">
+                <Sparkles className="w-3 h-3 text-[#D4B684]" />
                 <span>
                   {lang === 'ar'
                     ? 'مؤسسة شلوف · الطيونة، بيروت · منذ 1996'
@@ -197,7 +197,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 </span>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-6xl lg:text-7xl font-semibold tracking-tight leading-[1.06] text-[#FAF6F0]">
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-semibold tracking-tight leading-[1.08] text-[#FAF6F0]">
                 {lang === 'ar' ? (
                   <>
                     حيث يلتقي الشوكولا
@@ -205,23 +205,23 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </>
                 ) : (
                   <>
-                    Where Chocolate
-                    <span className="block italic font-normal text-[#DFC291] mt-1">Meets Art</span>
+                    Where Chocolate{' '}
+                    <span className="italic font-normal text-[#DFC291]">Meets Art</span>
                   </>
                 )}
               </h1>
 
-              <p className="text-base sm:text-lg text-[#EAE0D2]/92 leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-[15px] text-[#EAE0D2]/90 leading-relaxed max-w-lg">
                 {lang === 'ar'
                   ? 'لكل إنسان إنجاز، وإنجازنا هو مؤسستنا التي تقدم لكم أفخر ما توصلت إليه خبرتنا في صناعة الشوكولا والسكاكر منذ عام 1996.'
                   : 'Proudly crafted in Lebanon — inspired by its warmth, its gatherings, and its love for sharing sweetness. Compose your bespoke box by the 100g from over 215 handcrafted creations.'}
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => onStartBoxBuilder()}
-                  className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full bg-[#C4A472] hover:bg-[#B2905C] text-[#1D110C] font-semibold text-sm sm:text-base shadow-lg shadow-black/25 transition cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#C4A472] hover:bg-[#B2905C] text-[#1D110C] font-semibold text-xs sm:text-sm shadow-md shadow-black/20 transition cursor-pointer"
                 >
                   <Gift className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'صمّم علبتك الخاصة الآن' : 'Build Your Custom Box'}</span>
@@ -230,7 +230,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
 
                 <a
                   href="#collections"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-[#FAF6F0] font-medium text-sm sm:text-base transition"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-[#FAF6F0] font-medium text-xs sm:text-sm transition"
                 >
                   <span>{lang === 'ar' ? 'استكشف التشكيلات' : 'Explore Collections'}</span>
                 </a>
@@ -238,7 +238,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </div>
 
             {/* Slide switcher & Atelier Stats Strip */}
-            <div className="mt-12 sm:mt-16 pt-6 border-t border-white/15 flex flex-wrap items-center justify-between gap-6">
+            <div className="mt-10 sm:mt-12 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-5">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-8 flex-1">
                 {[
                   {
@@ -294,9 +294,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
         {/* EDITORIAL LUXURY MARQUEE RIBBON (from live homepage DNA) */}
         <div
           dir="ltr"
-          className="overflow-hidden bg-[#241610] text-[#E5CFA6] border-y border-[#967D59]/30 py-3"
+          className="overflow-hidden bg-[#241610] text-[#E5CFA6] border-y border-[#967D59]/30 py-2.5"
         >
-          <div className="animate-marquee flex items-center gap-8 text-[11px] sm:text-xs font-bold tracking-[0.22em] uppercase whitespace-nowrap">
+          <div className="animate-marquee flex items-center gap-7 text-[10px] sm:text-[11px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">
             {[...marqueeItems, ...marqueeItems].map((txt, idx) => (
               <span key={idx} className="inline-flex items-center gap-8">
                 <span>{txt}</span>
@@ -315,10 +315,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
               <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                 {lang === 'ar' ? 'تشكيلات قابلة للتخصيص بالوزن' : 'Customizable Box Collections'}
               </span>
-              <h2 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)] tracking-tight">
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
                 {lang === 'ar' ? 'اختر تشكيلتك واملأ علبتك بالغرام' : 'Curate Your Signature Assortment'}
               </h2>
-              <p className="text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
                 {lang === 'ar'
                   ? 'اضغط على أي تشكيلة لاختيار نكهاتها بدقة 100غ داخل مصمم العلب، أو امزج بحرية بين جميع التشكيلات في علبة واحدة.'
                   : 'Select any collection below to pick exact 100g portions inside our Custom Box Builder, or mix freely across every Peyrano tier.'}
@@ -394,12 +394,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </span>
                 </div>
 
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <h3 className="font-display text-xl font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition leading-snug">
+                <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
+                  <div className="space-y-1">
+                    <h3 className="font-semibold text-sm sm:text-[15px] text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition leading-snug">
                       {tLoc(sub.name, lang)}
                     </h3>
-                    <p className="text-xs sm:text-sm text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
+                    <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
                       {tLoc(sub.description, lang)}
                     </p>
                   </div>
@@ -440,18 +440,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
         {/* A. Affordable For Everyone Editorial Split (from live homepage collage) */}
         <Reveal>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 atelier-card rounded-3xl p-7 sm:p-10 flex flex-col justify-between gap-6 bg-gradient-to-br from-[#FAF6F0] via-white to-[#F3ECE1]">
-              <div className="space-y-4">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-                  <HeartHandshake className="w-4 h-4" />
+            <div className="lg:col-span-5 atelier-card rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-5 bg-gradient-to-br from-[#FAF6F0] via-white to-[#F3ECE1]">
+              <div className="space-y-3">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+                  <HeartHandshake className="w-3.5 h-3.5" />
                   <span>{lang === 'ar' ? 'جودة فاخرة بمتناول الجميع' : 'Affordable For Everyone'}</span>
                 </span>
-                <h2 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)] leading-[1.08]">
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-snug">
                   {lang === 'ar'
                     ? 'شوكولا فاخرة من المصنع مباشرة إلى مائدتكم'
                     : 'Factory-Direct Beirut Luxury, Crafted for Every Table'}
                 </h2>
-                <p className="text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
                   {lang === 'ar'
                     ? 'نؤمن في مصنع بيرانو أن الشوكولا الفاخرة يجب أن تجمع العائلة في كل مناسبة — ولأننا نصنّع كل قطعة مباشرة في مصنعنا في الطيونة، نقدم أعلى جودة بلجيكية بأسعار عادلة للجميع.'
                     : 'Because every praline, malban roll, and celebration plate is crafted inside our own Tayyouneh factory, Peyrano delivers boutique Belgian-grade quality at honest factory-direct value.'}
@@ -476,34 +476,34 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="group relative rounded-3xl overflow-hidden min-h-[280px] atelier-card">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="group relative rounded-2xl overflow-hidden min-h-[250px] atelier-card">
                 <SmartImage
                   src={'/media/ChatGPT_Image_Jan_22_2026_05_27_23_AM_570741.webp'}
                   alt="Peyrano Signature Chocolate & Brownies Platter"
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
                 />
-                <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
-                  <p className="text-[11px] uppercase tracking-widest text-[#DFC291] font-bold">
+                <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
+                  <p className="text-[10px] uppercase tracking-widest text-[#DFC291] font-bold">
                     {lang === 'ar' ? 'أصالة الضيافة' : 'Signature Craft'}
                   </p>
-                  <p className="font-display text-2xl font-semibold">
+                  <p className="font-display text-lg sm:text-xl font-semibold">
                     {lang === 'ar' ? 'تشكيلة الصواني والضيافة الفاخرة' : 'Celebration & Hosting Platters'}
                   </p>
                 </div>
               </div>
 
-              <div className="group relative rounded-3xl overflow-hidden min-h-[280px] atelier-card">
+              <div className="group relative rounded-2xl overflow-hidden min-h-[250px] atelier-card">
                 <SmartImage
                   src={'/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp'}
                   alt="Peyrano Green Leaf Gastronomy Chocolate"
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
                 />
-                <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
-                  <p className="text-[11px] uppercase tracking-widest text-[#DFC291] font-bold">
+                <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
+                  <p className="text-[10px] uppercase tracking-widest text-[#DFC291] font-bold">
                     {lang === 'ar' ? 'فن التقديم' : 'Gastronomy Edition'}
                   </p>
-                  <p className="font-display text-2xl font-semibold">
+                  <p className="font-display text-lg sm:text-xl font-semibold">
                     {lang === 'ar' ? 'لمسات فنية لكل مناسبة' : 'Every Time You Crave Chocolate'}
                   </p>
                 </div>
@@ -520,7 +520,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                   {lang === 'ar' ? 'تشكيلة الهدايا والأناقة' : 'Chocolate Elegance Collection'}
                 </span>
-                <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] mt-1">
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] mt-1">
                   {lang === 'ar' ? 'علب هدايا بيرانو الفاخرة' : 'Peyrano Premium Gift Boxes'}
                 </h2>
               </div>
@@ -572,8 +572,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#190E0A]/90 via-[#190E0A]/30 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-5 text-[#FAF6F0] space-y-1">
-                    <h3 className="font-display text-2xl font-semibold">
+                  <div className="absolute inset-x-0 bottom-0 p-4 text-[#FAF6F0] space-y-1">
+                    <h3 className="font-display text-lg sm:text-xl font-semibold">
                       {lang === 'ar' ? card.titleAr : card.titleEn}
                     </h3>
                     <p className="text-xs text-[#EAE0D2]/85 leading-relaxed">
@@ -597,7 +597,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-[#E5CFA6]">
                   {lang === 'ar' ? 'تحية تقدير وامتنان · لبنان' : 'Community Appreciation · Lebanon'}
                 </span>
-                <h3 className="font-display text-2xl sm:text-3xl font-semibold">
+                <h3 className="font-display text-xl sm:text-2xl font-semibold">
                   {lang === 'ar'
                     ? 'خصم خاص 10% لعناصر وضباط قوى الأمن الداخلي'
                     : '10% Appreciation Discount for Lebanese ISF Personnel'}
@@ -621,18 +621,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
       </section>
 
       {/* 4. ARTISAN CHOCOLATE BARS & READY-TO-GIFT PLATES (Unit Priced) */}
-      <section className="bg-[var(--bg-soft)]/70 border-y border-[var(--border-subtle)] py-16 sm:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <section className="bg-[var(--bg-soft)]/70 border-y border-[var(--border-subtle)] py-12 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7">
           <Reveal>
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                   {lang === 'ar' ? 'جديد بيرانو · تُطلب بالقطعة مباشرة' : 'New Items Peyrano · Ready By Piece'}
                 </span>
-                <h2 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)] tracking-tight">
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
                   {lang === 'ar' ? 'ألواح الشوكولا وصواني المناسبات' : 'Artisan Bars & Luxury Plates'}
                 </h2>
-                <p className="text-sm sm:text-base text-[var(--ink-muted)]">
+                <p className="text-xs sm:text-sm text-[var(--ink-muted)]">
                   {lang === 'ar'
                     ? 'أضف لوح الكنافة بالفستق وألواح بيرانو الحرفية أو صواني الضيافة المنسقة مباشرة إلى سلتك بضغطة زر.'
                     : 'Add our signature Dubai Kunafa bar, tempered Peyrano tablets, or arranged Beirut event plates straight to your cart.'}
@@ -690,8 +690,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </div>
 
                   <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <h3 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)] leading-snug">
+                    <div className="space-y-1">
+                      <h3 className="font-semibold text-sm sm:text-[15px] text-[var(--ink-primary)] leading-snug">
                         {tLoc(item.name, lang)}
                       </h3>
                       <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
@@ -835,17 +835,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </div>
             </div>
 
-            <div className="p-6 sm:p-10 lg:p-12 flex flex-col justify-center space-y-6">
-              <div className="space-y-3">
-                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+            <div className="p-6 sm:p-8 lg:p-10 flex flex-col justify-center space-y-5">
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                   {lang === 'ar' ? 'تراثنا منذ 1996' : 'Our Heritage · Est. 1996'}
                 </span>
-                <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-tight">
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-snug">
                   {lang === 'ar'
                     ? 'مؤسسة شلوف — فخر صناعة الشوكولا في بيروت'
                     : 'Challouf Establishment — Beirut’s Atelier of Fine Chocolate'}
                 </h2>
-                <p className="text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
                   {lang === 'ar'
                     ? 'منذ عام 1996 في قلب الطيونة، نجمع بين أفخر الكاكاو البلجيكي ونكهات الضيافة اللبنانية الأصيلة — من المفروكة والقشطة والملبن إلى المكسرات المحمصة والمرصبان المنحوت يدوياً.'
                     : 'Rooted in Tayyouneh, Beirut since 1996, Peyrano Chocolate Factory blends fine Belgian couverture with authentic Lebanese hospitality — from Mafrooke, Ashta, and Malban to hand-sculpted marzipan and roasted nuts.'}
@@ -912,16 +912,16 @@ export const Storefront: React.FC<StorefrontProps> = ({
         <Reveal>
           <div className="relative rounded-3xl overflow-hidden bg-[#241610] text-[#FAF6F0] border border-[#967D59]/30 shadow-2xl">
             <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-              <div className="lg:col-span-7 p-6 sm:p-10 lg:p-14 space-y-5">
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C4A472]/15 border border-[#C4A472]/35 text-[#E5CFA6] text-xs font-semibold uppercase tracking-widest">
+              <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-4">
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C4A472]/15 border border-[#C4A472]/35 text-[#E5CFA6] text-[11px] font-semibold uppercase tracking-widest">
                   {lang === 'ar' ? 'للشركات والفنادق والمناسبات الكبرى' : 'Wholesale · Events · Private Label'}
                 </span>
-                <h2 className="font-display text-3xl sm:text-5xl font-semibold leading-tight">
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold leading-snug">
                   {lang === 'ar'
                     ? 'طلبات الجملة، الأعراس، والهدايا المؤسسية الفاخرة'
                     : 'Bespoke Wholesale, Weddings & Corporate Gifting'}
                 </h2>
-                <p className="text-sm sm:text-base text-[#EAE0D2]/85 leading-relaxed max-w-xl">
+                <p className="text-xs sm:text-sm text-[#EAE0D2]/85 leading-relaxed max-w-xl">
                   {lang === 'ar'
                     ? 'نوفّر إنتاجاً مباشراً من المصنع للأعراس، الفنادق، الموزعين، وهدايا الشركات بشعاركم الخاص وبأسعار جملة مدروسة.'
                     : 'Direct factory production for luxury weddings, hotels, retail distributors, and custom private-label corporate gifting — crafted fresh in Beirut to your exact volume.'}

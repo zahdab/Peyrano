@@ -127,7 +127,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
   );
 
   return (
-    <div className="space-y-16 sm:space-y-24 pb-28 md:pb-20">
+    <div className="space-y-12 sm:space-y-16 pb-24 md:pb-16">
       {/* HERO */}
       <section className="relative overflow-hidden bg-[#1D110C] text-[#FAF6F0]">
         <div className="absolute inset-0">
@@ -140,19 +140,19 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A0F0A] via-[#1A0F0A]/80 to-[#1A0F0A]/55" />
         </div>
 
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 text-center space-y-6 animate-card-in">
-          <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-[#DFC291]/35 text-[#DFC291] text-xs font-bold uppercase tracking-[0.2em]">
+        <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 text-center space-y-4 animate-card-in">
+          <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 backdrop-blur-md border border-[#DFC291]/35 text-[#DFC291] text-[11px] font-bold uppercase tracking-[0.2em]">
             <Sparkles className="w-3.5 h-3.5" />
             <span>{lang === 'ar' ? 'قصة دار بيرانو · منذ 1996' : 'The House of Peyrano · Est. 1996'}</span>
           </span>
 
-          <h1 className="font-display text-4xl sm:text-6xl font-semibold leading-tight">
+          <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold leading-tight">
             {lang === 'ar'
               ? 'ثلاثون عاماً من الشغف، الفن، والضيافة اللبنانية'
               : 'Three Decades of Craft, Warmth & Lebanese Hospitality'}
           </h1>
 
-          <p className="text-base sm:text-xl text-[#EAE0D2]/90 max-w-3xl mx-auto leading-relaxed font-display italic">
+          <p className="text-sm sm:text-base text-[#EAE0D2]/90 max-w-2xl mx-auto leading-relaxed italic">
             {lang === 'ar'
               ? '«لكل إنسان إنجاز، وإنجازنا هو مؤسستنا التي تقدم لكم أفخر ما توصلت إليه خبرتنا في صناعة الشوكولا والسكاكر.»'
               : '“Peyrano Chocolate is proudly connected to Lebanon — inspired by its warmth, its gatherings, and its love for sharing sweetness.”'}
@@ -161,20 +161,20 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
       </section>
 
       {/* METRICS RIBBON */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10 sm:-mt-14 relative z-10">
+      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 -mt-8 sm:-mt-10 relative z-10">
         <Reveal>
-          <div className="atelier-card rounded-3xl p-6 sm:p-8 grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
+          <div className="atelier-card rounded-2xl p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-4 gap-5 text-center">
             {[
               { value: '1996', labelEn: 'Founded in Beirut', labelAr: 'تأسست في بيروت' },
               { value: '500+', labelEn: 'Tons Produced Yearly', labelAr: 'طن إنتاج سنوي' },
               { value: '20M+', labelEn: 'Artisan Bites Annually', labelAr: 'قطعة شوكولا سنوياً' },
               { value: '215+', labelEn: 'Signature Creations', labelAr: 'صنف وتشكيلة مميزة' },
             ].map((m, i) => (
-              <div key={i} className="space-y-1">
-                <p className="font-display text-3xl sm:text-5xl font-bold text-[var(--accent)]">
+              <div key={i} className="space-y-0.5">
+                <p className="font-display text-2xl sm:text-3xl font-bold text-[var(--accent)]">
                   {m.value}
                 </p>
-                <p className="text-xs sm:text-sm font-semibold text-[var(--ink-secondary)]">
+                <p className="text-xs font-semibold text-[var(--ink-secondary)]">
                   {lang === 'ar' ? m.labelAr : m.labelEn}
                 </p>
               </div>
@@ -190,7 +190,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
               {lang === 'ar' ? 'فلسفة التصنيع' : 'Our Craft Philosophy'}
             </span>
-            <h2 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)]">
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
               {lang === 'ar' ? 'لماذا يختار لبنان بيرانو؟' : 'What Makes Peyrano Unmistakable'}
             </h2>
           </div>
@@ -203,10 +203,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
                 <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
                   <p.icon className="w-6 h-6" />
                 </div>
-                <h3 className="font-display text-2xl font-semibold text-[var(--ink-primary)]">
+                <h3 className="font-semibold text-base text-[var(--ink-primary)]">
                   {lang === 'ar' ? p.titleAr : p.titleEn}
                 </h3>
-                <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
                   {lang === 'ar' ? p.descAr : p.descEn}
                 </p>
               </div>
@@ -223,7 +223,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
               <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                 {lang === 'ar' ? 'مسيرتنا' : 'Our Journey'}
               </span>
-              <h2 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
                 {lang === 'ar' ? 'من ورشة عائلية إلى معلم بيروتي' : 'From Family Atelier to Beirut Landmark'}
               </h2>
             </div>
@@ -236,10 +236,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
                   <span className="inline-block px-3 py-1 rounded-full bg-[#241610] text-[#DFC291] text-xs font-extrabold tracking-widest">
                     {m.year}
                   </span>
-                  <h3 className="font-display text-2xl font-semibold text-[var(--ink-primary)] pt-1">
+                  <h3 className="font-semibold text-base sm:text-lg text-[var(--ink-primary)] pt-1">
                     {lang === 'ar' ? m.titleAr : m.titleEn}
                   </h3>
-                  <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
                     {lang === 'ar' ? m.descAr : m.descEn}
                   </p>
                 </div>
@@ -257,7 +257,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
               <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
                 {lang === 'ar' ? 'من داخل المصنع والصالة' : 'Inside The Atelier'}
               </span>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
                 {lang === 'ar' ? 'لمحات من صالة عرض الطيونة' : 'Snapshots from Our Beirut Showroom'}
               </h2>
             </div>
@@ -291,8 +291,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
       {/* CLOSING CTA */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <Reveal>
-          <div className="rounded-3xl bg-[#241610] text-[#FAF6F0] p-8 sm:p-12 text-center space-y-6 shadow-2xl border border-[#967D59]/30">
-            <h2 className="font-display text-3xl sm:text-5xl font-semibold">
+          <div className="rounded-2xl bg-[#241610] text-[#FAF6F0] p-7 sm:p-10 text-center space-y-5 shadow-xl border border-[#967D59]/30">
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold">
               {lang === 'ar' ? 'هل أنت مستعد لتذوق الفن؟' : 'Ready to Taste the Craft?'}
             </h2>
             <p className="text-sm sm:text-base text-[#EAE0D2]/85 max-w-xl mx-auto">

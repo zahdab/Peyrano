@@ -22,30 +22,30 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenCa
     <>
       <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-[var(--bg-surface)]/92 border-b border-[var(--border-subtle)] overflow-visible">
         <HeaderFestiveOverlay theme={data.settings.activeTheme} />
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 min-h-[64px] flex items-center justify-between gap-3">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 min-h-[54px] flex items-center justify-between gap-3">
           {/* Brand Identity (Start) */}
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="flex items-center gap-2.5 text-start group cursor-pointer shrink-0"
+            className="flex items-center gap-2 text-start group cursor-pointer shrink-0"
           >
             <BrandEmblem
               logoUrl={data.settings.siteMedia.logoUrl}
-              size={40}
+              size={34}
               activeTheme={data.settings.activeTheme}
             />
             <div className="leading-tight">
-              <span className="block font-display text-xl sm:text-2xl font-semibold tracking-tight text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition">
+              <span className="block font-display text-lg sm:text-xl font-semibold tracking-tight text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition">
                 {lang === 'ar' ? 'بيرانو' : 'Peyrano'}
               </span>
-              <span className="hidden xl:block text-[10px] uppercase tracking-[0.22em] text-[var(--ink-muted)] font-semibold">
-                {lang === 'ar' ? 'مصنع الشوكولا · منذ 1996' : 'Chocolate Factory · Est. 1996'}
+              <span className="hidden xl:block text-[9px] uppercase tracking-[0.2em] text-[var(--ink-muted)] font-semibold">
+                {lang === 'ar' ? 'بيروت · منذ 1996' : 'Beirut · Est. 1996'}
               </span>
             </div>
           </button>
 
           {/* Desktop Navigation (Center — Single sleek row) */}
-          <nav className="hidden md:flex items-center gap-1 lg:gap-1.5 flex-wrap justify-center">
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 flex-wrap justify-center">
             {[
               { id: 'home' as const, en: 'Boutique', ar: 'الرئيسية' },
               { id: 'builder' as const, en: 'Build a Box', ar: 'صمّم علبتك' },
@@ -59,9 +59,9 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenCa
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className={`px-3 py-2 rounded-full text-xs lg:text-sm font-medium transition cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full text-xs lg:text-[13px] font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0] shadow-sm'
+                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0] shadow-xs'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-soft)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
@@ -72,32 +72,32 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenCa
             <button
               type="button"
               onClick={() => onNavigate('admin')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs lg:text-sm font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs lg:text-[13px] font-medium transition cursor-pointer ${
                 activePage === 'admin'
-                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  ? 'bg-[var(--accent)] text-white shadow-xs'
                   : 'text-[var(--ink-muted)] hover:bg-[var(--bg-soft)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-3.5 h-3.5" />
               {lang === 'ar' ? 'الإدارة' : 'Admin'}
             </button>
           </nav>
 
           {/* Actions (End) — Mobile stays compact: EN/AR + Cart badge */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('catalog')}
               aria-label={lang === 'ar' ? 'بحث في الكتالوج' : 'Search catalog'}
-              className="hidden sm:inline-flex items-center justify-center p-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
+              className="hidden sm:inline-flex items-center justify-center p-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={toggleLang}
-              className="px-3 py-2 rounded-full text-xs sm:text-sm font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)] transition cursor-pointer"
+              className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)] transition cursor-pointer"
             >
               {lang === 'en' ? 'عربي' : 'EN'}
             </button>
@@ -105,9 +105,9 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenCa
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--ink-secondary)] transition shadow-sm cursor-pointer"
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--ink-secondary)] transition shadow-xs cursor-pointer"
             >
-              <ShoppingBag className="w-4 h-4" />
+              <ShoppingBag className="w-3.5 h-3.5" />
               <span className="hidden sm:inline text-xs font-semibold">
                 {totalGrams > 0
                   ? formatWeight(totalGrams, lang)
@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenCa
                     : 'Cart'}
               </span>
               {totalItems > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--accent)] text-white">
+                <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-white">
                   {totalItems}
                 </span>
               )}

@@ -80,17 +80,17 @@ export const ContactPage: React.FC = () => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 pb-28 md:pb-20 space-y-14">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 pb-24 md:pb-16 space-y-10">
       {/* HEADER */}
-      <div className="text-center max-w-3xl mx-auto space-y-4 animate-card-in">
-        <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-bold uppercase tracking-[0.2em]">
+      <div className="text-center max-w-2xl mx-auto space-y-3 animate-card-in">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[11px] font-bold uppercase tracking-[0.18em]">
           <Sparkles className="w-3.5 h-3.5" />
           <span>{lang === 'ar' ? 'تواصل مع دار بيرانو · بيروت' : 'Peyrano Concierge · Beirut'}</span>
         </span>
-        <h1 className="font-display text-4xl sm:text-6xl font-semibold text-[var(--ink-primary)] tracking-tight">
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] tracking-tight">
           {lang === 'ar' ? 'نحن هنا لخدمتكم بكل سرور' : 'Visit Our Showroom or Reach Us Anytime'}
         </h1>
-        <p className="text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed">
+        <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
           {lang === 'ar'
             ? 'سواء كنت تخطط لعرس أو مناسبة خاصة، تبحث عن طلب جملة، أو ترغب بزيارة صالة العرض في الطيونة — فريقنا جاهز للرد الفوري.'
             : 'Whether you are curating a wedding reception, inquiring about wholesale & private label, or visiting our Tayyouneh flagship — our team responds promptly.'}
@@ -195,7 +195,7 @@ export const ContactPage: React.FC = () => {
         <Reveal className="lg:col-span-7">
           <div className="atelier-card rounded-3xl p-6 sm:p-8 space-y-6">
             <div className="space-y-1">
-              <h2 className="font-display text-3xl font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display text-2xl font-semibold text-[var(--ink-primary)]">
                 {lang === 'ar' ? 'أرسل لنا رسالة' : 'Send Us a Message'}
               </h2>
               <p className="text-xs sm:text-sm text-[var(--ink-muted)]">
@@ -339,7 +339,7 @@ export const ContactPage: React.FC = () => {
               <div className="flex items-start gap-3">
                 <MapPin className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="font-display text-2xl font-semibold text-[var(--ink-primary)]">
+                  <h3 className="font-display text-xl font-semibold text-[var(--ink-primary)]">
                     {lang === 'ar' ? 'صالة عرض الطيونة — بيروت' : 'Tayyouneh Flagship Showroom'}
                   </h3>
                   <p className="text-xs sm:text-sm text-[var(--ink-muted)] mt-0.5">
@@ -415,7 +415,7 @@ export const ContactPage: React.FC = () => {
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
               {lang === 'ar' ? 'الأسئلة الشائعة' : 'Frequently Asked Questions'}
             </span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)]">
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
               {lang === 'ar' ? 'كل ما تحتاج معرفته قبل الطلب' : 'Everything You Need to Know'}
             </h2>
           </div>
