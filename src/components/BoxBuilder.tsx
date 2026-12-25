@@ -1,0 +1,802 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Gift,
+  Minus,
+  Package,
+  Plus,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  Sparkles,
+} from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import type { CustomBoxFlavorSelection, Product } from '../types';
+import { computeBoxContentsCost, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import { CardSkeleton, Reveal } from './Reveal';
+import { SmartImage } from './SmartImage';
+
+interface BoxBuilderProps {
+  initialSubcategoryId?: string;
+  onBoxAdded: () => void;
+}
+
+const WEIGHT_PRESETS_KG = [0.5, 1, 1.5, 2, 5, 10];
+const FLAVOR_BATCH_SIZE = 16;
+
+export const BoxBuilder: React.FC<BoxBuilderProps> = ({ initialSubcategoryId, onBoxAdded }) => {
+  const { data, lang, addCustomBoxToCart } = useStore();
+  const showPrices = data.settings.showPrices;
+
+  const [targetKg, setTargetKg] = useState<number>(1);
+  const [customKgInput, setCustomKgInput] = useState<string>('1');
+  const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState<number>(FLAVOR_BATCH_SIZE);
+  const [loadingBatch, setLoadingBatch] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const [allocations, setAllocations] = useState<Record<string, number>>({});
+  const [packagingId, setPackagingId] = useState<string>(
+    data.packagingOptions[0]?.id || 'pkg-standard',
+  );
+  const [isGift, setIsGift] = useState(false);
+  const [giftMessage, setGiftMessage] = useState('');
+  const [justAddedToast, setJustAddedToast] = useState(false);
+
+  useEffect(() => {
+    if (initialSubcategoryId) {
+      setSelectedSub(initialSubcategoryId);
+    }
+  }, [initialSubcategoryId]);
+
+  const boxSubcategories = useMemo(
+    () =>
+      data.subcategories
+        .filter((s) => s.defaultSellingMode === 'box_filling')
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [data.subcategories],
+  );
+
+  const eligibleProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.inStock),
+    [data.products],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return eligibleProducts.filter((p) => {
+      if (selectedSub !== 'all' && p.subcategoryId !== selectedSub) return false;
+      if (!q) return true;
+      return (
+        p.name.en.toLowerCase().includes(q) ||
+        p.name.ar.toLowerCase().includes(q) ||
+        p.description.en.toLowerCase().includes(q) ||
+        p.description.ar.toLowerCase().includes(q) ||
+        (p.skuCode || '').toLowerCase().includes(q)
+      );
+    });
+  }, [eligibleProducts, selectedSub, searchQuery]);
+
+  // Reset progressive batch on filter/search change for silky staggered reveal
+  useEffect(() => {
+    setVisibleCount(FLAVOR_BATCH_SIZE);
+  }, [selectedSub, searchQuery]);
+
+  const hasMoreFlavors = visibleCount < filteredProducts.length;
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMoreFlavors) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setLoadingBatch(true);
+          setTimeout(() => {
+            setVisibleCount((prev) => Math.min(prev + FLAVOR_BATCH_SIZE, filteredProducts.length));
+            setLoadingBatch(false);
+          }, 220);
+        }
+      },
+      { rootMargin: '260px 0px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMoreFlavors, filteredProducts.length]);
+
+  const displayedProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount],
+  );
+
+  const targetGrams = Math.round(targetKg * 1000);
+
+  const selectedFlavors: CustomBoxFlavorSelection[] = useMemo(() => {
+    const list: CustomBoxFlavorSelection[] = [];
+    for (const [productId, grams] of Object.entries(allocations)) {
+      if (grams <= 0) continue;
+      const prod = data.products.find((p) => p.id === productId);
+      if (!prod) continue;
+      list.push({
+        productId,
+        nameSnapshot: prod.name,
+        grams,
+        unitPricePer100g: (prod.pricePerKg ?? 0) / 10,
+        imageUrl: prod.imageUrl,
+      });
+    }
+    return list;
+  }, [allocations, data.products]);
+
+  const filledGrams = useMemo(
+    () => selectedFlavors.reduce((sum, f) => sum + f.grams, 0),
+    [selectedFlavors],
+  );
+
+  const remainingGrams = targetGrams - filledGrams;
+  const isOverfilled = filledGrams > targetGrams;
+  const isExact = filledGrams === targetGrams && targetGrams >= 500;
+  const fillPercent = Math.min(100, Math.round((filledGrams / Math.max(targetGrams, 1)) * 100));
+
+  const selectedPackaging =
+    data.packagingOptions.find((p) => p.id === packagingId) || data.packagingOptions[0];
+
+  const contentsCost = computeBoxContentsCost(selectedFlavors);
+  const packagingSurcharge = selectedPackaging?.surchargeUsd ?? 0;
+  const totalBoxCost = Math.round((contentsCost + packagingSurcharge) * 100) / 100;
+
+  const handleWeightPreset = (kg: number) => {
+    setTargetKg(kg);
+    setCustomKgInput(String(kg));
+  };
+
+  const handleCustomKgChange = (val: string) => {
+    setCustomKgInput(val);
+    const parsed = parseFloat(val);
+    if (!Number.isNaN(parsed) && parsed >= 0.5 && parsed <= 10000) {
+      const snapped = Math.round(parsed * 10) / 10;
+      setTargetKg(snapped);
+    }
+  };
+
+  const adjustFlavor = (product: Product, deltaGrams: number) => {
+    setAllocations((prev) => {
+      const current = prev[product.id] || 0;
+      let next = current + deltaGrams;
+      if (next < 0) next = 0;
+      if (deltaGrams > 0) {
+        const otherTotal = filledGrams - current;
+        const maxForThis = Math.max(0, targetGrams - otherTotal);
+        next = Math.min(next, maxForThis);
+      }
+      const copy = { ...prev };
+      if (next === 0) {
+        delete copy[product.id];
+      } else {
+        copy[product.id] = next;
+      }
+      return copy;
+    });
+  };
+
+  const fillRestWith = (product: Product) => {
+    if (remainingGrams <= 0) return;
+    adjustFlavor(product, remainingGrams);
+  };
+
+  const handleTrimOverfill = () => {
+    let excess = filledGrams - targetGrams;
+    if (excess <= 0) return;
+    const next = { ...allocations };
+    const keys = Object.keys(next).reverse();
+    for (const k of keys) {
+      if (excess <= 0) break;
+      const cur = next[k];
+      const cut = Math.min(cur, excess);
+      const rem = cur - cut;
+      if (rem <= 0) delete next[k];
+      else next[k] = rem;
+      excess -= cut;
+    }
+    setAllocations(next);
+  };
+
+  const handleAddBoxToCart = () => {
+    if (!isExact || !selectedPackaging) return;
+    addCustomBoxToCart({
+      type: 'custom_box',
+      boxId: `box-${Date.now().toString(36)}`,
+      targetWeightGrams: targetGrams,
+      flavors: selectedFlavors,
+      packagingId: selectedPackaging.id,
+      packagingNameSnapshot: selectedPackaging.name,
+      packagingSurchargeUsd: selectedPackaging.surchargeUsd,
+      isGift,
+      giftMessage: isGift ? giftMessage.trim() : undefined,
+      computedSubtotalUsd: totalBoxCost,
+    });
+    setAllocations({});
+    setIsGift(false);
+    setGiftMessage('');
+    setJustAddedToast(true);
+    setTimeout(() => setJustAddedToast(false), 3000);
+    onBoxAdded();
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-32 md:pb-20 space-y-8">
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-card-in">
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+            <Sparkles className="w-3.5 h-3.5" />
+            {lang === 'ar' ? 'مصمم العلب بالـ 100 غرام' : '100g-Precision Custom Box Builder'}
+          </span>
+          <h1 className="font-display text-3xl sm:text-5xl font-semibold text-[var(--ink-primary)] tracking-tight">
+            {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
+          </h1>
+          <p className="text-sm sm:text-base text-[var(--ink-muted)] max-w-2xl">
+            {lang === 'ar'
+              ? 'اختر الوزن المطلوب (من 0.5 كغ حتى 10,000 كغ)، ثم وزّع نكهاتك المفضلة بوحدات 100غ من أي تشكيلة، واختر علبة التقديم.'
+              : 'Pick your target weight (0.5 kg up to 10,000 kg), mix flavors in 100g increments across any Peyrano collection, and choose your presentation box.'}
+          </p>
+        </div>
+
+        {filledGrams > 0 && (
+          <button
+            type="button"
+            onClick={() => setAllocations({})}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] hover:text-red-700 transition self-start cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {lang === 'ar' ? 'إفراغ العلبة' : 'Clear Selection'}
+          </button>
+        )}
+      </div>
+
+      {/* STICKY BOX FILL PROGRESS BAR */}
+      <div className="sticky top-[68px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg shadow-[#241610]/8 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
+              {formatWeight(filledGrams, lang)}{' '}
+              <span className="text-[var(--ink-muted)] font-normal">
+                / {formatWeight(targetGrams, lang)}
+              </span>
+            </span>
+
+            {isOverfilled ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {lang === 'ar'
+                  ? `زيادة بمقدار ${formatWeight(filledGrams - targetGrams, lang)}`
+                  : `Overfilled by ${formatWeight(filledGrams - targetGrams, lang)}`}
+              </span>
+            ) : isExact ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                <Check className="w-3.5 h-3.5" />
+                {lang === 'ar' ? 'العلبة مكتملة وجاهزة!' : 'Box Complete & Ready'}
+              </span>
+            ) : (
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-soft)] text-[var(--ink-secondary)]">
+                {lang === 'ar'
+                  ? `متبقي ${formatWeight(remainingGrams, lang)}`
+                  : `${formatWeight(remainingGrams, lang)} remaining`}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="text-end">
+              {showPrices ? (
+                <>
+                  <span className="block text-[11px] text-[var(--ink-muted)]">
+                    {lang === 'ar' ? 'تقدير العلبة' : 'Box Total'}
+                  </span>
+                  <span className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">
+                    {formatUsd(totalBoxCost)}
+                  </span>
+                </>
+              ) : (
+                <span className="text-xs font-semibold text-[var(--accent)]">
+                  {lang === 'ar' ? 'التسعير عند التأكيد عبر واتساب' : 'Custom Quote via WhatsApp'}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!isExact}
+              onClick={handleAddBoxToCart}
+              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition ${
+                isExact
+                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
+                  : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'أضف العلبة للسلة' : 'Add Box to Cart'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="w-full h-2.5 rounded-full bg-[var(--bg-soft)] overflow-hidden">
+          <div
+            style={{ width: `${fillPercent}%` }}
+            className={`h-full rounded-full transition-all duration-300 ${
+              isOverfilled ? 'bg-red-600' : isExact ? 'bg-emerald-600' : 'bg-[var(--accent)]'
+            }`}
+          />
+        </div>
+
+        {isOverfilled && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>
+                {lang === 'ar'
+                  ? 'الوزن المختار من النكهات يتجاوز سعة العلبة. يرجى تقليل النكهات أو زيادة حجم العلبة للمتابعة.'
+                  : 'Selected flavors exceed your box weight. Reduce flavors or increase box size before adding to cart.'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleTrimOverfill}
+                className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800 cursor-pointer"
+              >
+                {lang === 'ar' ? 'ضبط تلقائي للوزن' : 'Auto-Trim to Fit'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleWeightPreset(Math.ceil(filledGrams / 100) / 10)}
+                className="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-800 font-semibold hover:bg-red-100 cursor-pointer"
+              >
+                {lang === 'ar' ? 'رفع حجم العلبة' : 'Match Box Weight'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {selectedFlavors.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {selectedFlavors.map((f) => (
+              <span
+                key={f.productId}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
+              >
+                <span className="font-bold text-[var(--accent)]">{formatWeight(f.grams, lang)}</span>
+                <span className="truncate max-w-[160px]">{tLoc(f.nameSnapshot, lang)}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {justAddedToast && (
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-medium flex items-center gap-2 animate-card-in">
+          <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span>
+            {lang === 'ar'
+              ? 'تمت إضافة علبتك الخاصة إلى السلة بنجاح! يمكنك تصميم علبة إضافية أو إتمام الطلب.'
+              : 'Your custom box has been added to your cart! You can design another box or proceed to checkout.'}
+          </span>
+        </div>
+      )}
+
+      {/* STEP 1: WEIGHT SELECTION */}
+      <Reveal>
+        <section className="atelier-card rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
+                {lang === 'ar' ? 'الخطوة 1' : 'Step 1'}
+              </span>
+              <h2 className="font-display text-2xl font-semibold text-[var(--ink-primary)]">
+                {lang === 'ar' ? 'اختر وزن العلبة' : 'Select Box Weight'}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 bg-[var(--bg-soft)] px-3 py-2 rounded-xl border border-[var(--border-subtle)]">
+              <label htmlFor="custom-kg" className="text-xs font-semibold text-[var(--ink-secondary)]">
+                {lang === 'ar' ? 'وزن مخصص (كغ):' : 'Custom (kg):'}
+              </label>
+              <input
+                id="custom-kg"
+                type="number"
+                min={0.5}
+                max={10000}
+                step={0.1}
+                value={customKgInput}
+                onChange={(e) => handleCustomKgChange(e.target.value)}
+                className="w-24 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {WEIGHT_PRESETS_KG.map((kg) => {
+              const active = targetKg === kg;
+              return (
+                <button
+                  key={kg}
+                  type="button"
+                  onClick={() => handleWeightPreset(kg)}
+                  className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0] shadow-sm'
+                      : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
+                  }`}
+                >
+                  {lang === 'ar' ? `${kg} كغ` : `${kg} kg`}
+                  <span className="block text-[10px] opacity-75 font-normal">{kg * 1000}g</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {targetKg >= data.settings.bulkDepositThresholdKg && (
+            <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+              {lang === 'ar'
+                ? `ملاحظة للطلبات الكبيرة (${data.settings.bulkDepositThresholdKg} كغ فأكثر): يتطلب تأكيد المتجر ودفع عربون (ويش موني أو OMT أو في المتجر) قبل التحضير.`
+                : `Bulk Order Notice (${data.settings.bulkDepositThresholdKg} kg+): Store confirmation and a deposit (Whish Money, OMT, or in-store) are required prior to production.`}
+            </p>
+          )}
+        </section>
+      </Reveal>
+
+      {/* STEP 2: 100G FLAVOR ALLOCATION WITH PROGRESSIVE LAZY LOADING + STAGGERED ANIMATION */}
+      <section className="space-y-5">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
+              {lang === 'ar' ? 'الخطوة 2' : 'Step 2'}
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
+              {lang === 'ar' ? 'اختر النكهات بوحدات 100 غرام' : 'Allocate Flavors in 100g Units'}
+            </h2>
+          </div>
+
+          <div className="relative w-full md:w-80">
+            <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                lang === 'ar'
+                  ? 'ابحث عن نكهة أو رمز (مثل B071)...'
+                  : 'Search flavor or code (e.g. Kunafa, B071)...'
+              }
+              className="w-full ps-10 pe-4 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        </div>
+
+        {/* Collection Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setSelectedSub('all')}
+            className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+              selectedSub === 'all'
+                ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+                : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
+            }`}
+          >
+            {lang === 'ar'
+              ? `الكل — امزج بحرية (${eligibleProducts.length})`
+              : `All Collections — Mix & Match (${eligibleProducts.length})`}
+          </button>
+          {boxSubcategories.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => setSelectedSub(sub.id)}
+              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                selectedSub === sub.id
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
+              }`}
+            >
+              {tLoc(sub.name, lang)}
+            </button>
+          ))}
+        </div>
+
+        <p className="text-xs text-[var(--ink-muted)]">
+          {lang === 'ar'
+            ? `عرض ${displayedProducts.length} من أصل ${filteredProducts.length} نكهة`
+            : `Showing ${displayedProducts.length} of ${filteredProducts.length} flavors`}
+        </p>
+
+        {/* Flavor Cards Grid with Staggered Fade-Up Entrance & Lazy Batch Loading */}
+        {filteredProducts.length === 0 ? (
+          <div className="atelier-card rounded-2xl p-10 text-center text-sm text-[var(--ink-muted)]">
+            {lang === 'ar' ? 'لا توجد نكهات مطابقة لبحثك.' : 'No flavors matched your filter.'}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {displayedProducts.map((prod, idx) => {
+                const grams = allocations[prod.id] || 0;
+                const per100g = (prod.pricePerKg ?? 0) / 10;
+                return (
+                  <div
+                    key={`${selectedSub}-${prod.id}`}
+                    style={{ animationDelay: `${(idx % FLAVOR_BATCH_SIZE) * 35}ms` }}
+                    className={`atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col ${
+                      grams > 0 ? 'ring-2 ring-[var(--accent)] border-[var(--accent)]' : ''
+                    }`}
+                  >
+                    <div className="relative aspect-[4/3] bg-white overflow-hidden">
+                      <SmartImage
+                        src={prod.imageUrl}
+                        alt={tLoc(prod.name, lang)}
+                        className="w-full h-full object-cover"
+                      />
+                      {grams > 0 && (
+                        <span className="absolute top-2.5 end-2.5 px-2.5 py-1 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
+                          {formatWeight(grams, lang)}
+                        </span>
+                      )}
+                      {prod.skuCode && (
+                        <span className="absolute bottom-2.5 start-2.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/60 text-white/95 backdrop-blur-sm">
+                          {prod.skuCode}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <h3 className="font-semibold text-sm sm:text-base text-[var(--ink-primary)] leading-snug">
+                          {tLoc(prod.name, lang)}
+                        </h3>
+                        <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
+                          {tLoc(prod.description, lang)}
+                        </p>
+                        <div className="pt-1">
+                          {showPrices ? (
+                            <span className="text-xs font-bold text-[var(--accent)]">
+                              {formatUsd(per100g)} / 100g{' '}
+                              <span className="font-normal text-[var(--ink-muted)]">
+                                ({formatUsd(prod.pricePerKg ?? 0)}/kg)
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold text-[var(--accent)]">
+                              {lang === 'ar' ? 'التسعير عند التأكيد' : 'Custom Quote'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            disabled={grams === 0}
+                            onClick={() => adjustFlavor(prod, -100)}
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-white disabled:opacity-35 transition cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                            <span>100g</span>
+                          </button>
+
+                          <span className="text-xs font-bold text-[var(--ink-primary)] min-w-[46px] text-center">
+                            {grams > 0 ? formatWeight(grams, lang) : '0g'}
+                          </span>
+
+                          <button
+                            type="button"
+                            disabled={remainingGrams < 100}
+                            onClick={() => adjustFlavor(prod, 100)}
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>100g</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {targetGrams >= 2000 && remainingGrams >= 500 && (
+                            <button
+                              type="button"
+                              onClick={() => adjustFlavor(prod, 500)}
+                              className="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                            >
+                              +500g
+                            </button>
+                          )}
+                          {remainingGrams > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => fillRestWith(prod)}
+                              className="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border border-[var(--accent)]/40 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                            >
+                              {lang === 'ar'
+                                ? `املأ الباقي (${formatWeight(remainingGrams, lang)})`
+                                : `Fill Rest (${formatWeight(remainingGrams, lang)})`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {loadingBatch &&
+                Array.from({ length: 4 }).map((_, i) => <CardSkeleton key={`sk-flv-${i}`} />)}
+            </div>
+
+            {hasMoreFlavors && (
+              <div ref={sentinelRef} className="pt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleCount((prev) => Math.min(prev + FLAVOR_BATCH_SIZE, filteredProducts.length))
+                  }
+                  className="px-6 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-semibold text-[var(--ink-primary)] transition cursor-pointer"
+                >
+                  {lang === 'ar'
+                    ? `تحميل المزيد من النكهات (${filteredProducts.length - displayedProducts.length} متبقي)`
+                    : `Load More Flavors (${filteredProducts.length - displayedProducts.length} remaining)`}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* STEP 3: PRESENTATION / PACKAGING & GIFT OPTIONS */}
+      <Reveal>
+        <section className="atelier-card rounded-2xl p-5 sm:p-8 space-y-6">
+          <div className="space-y-1">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
+              {lang === 'ar' ? 'الخطوة 3' : 'Step 3'}
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] flex items-center gap-2">
+              <Package className="w-6 h-6 text-[var(--accent)]" />
+              <span>{lang === 'ar' ? 'التغليف وخيارات الإهداء' : 'Presentation Packaging & Gifting'}</span>
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {data.packagingOptions.map((pkg) => {
+              const active = pkg.id === packagingId;
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => setPackagingId(pkg.id)}
+                  className={`rounded-2xl overflow-hidden text-start border transition flex flex-col cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]/35'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]/60'
+                  }`}
+                >
+                  <div className="aspect-[16/10] w-full overflow-hidden bg-[var(--bg-soft)]">
+                    <SmartImage
+                      src={pkg.imageUrl}
+                      alt={tLoc(pkg.name, lang)}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-sm text-[var(--ink-primary)]">
+                        {tLoc(pkg.name, lang)}
+                      </h3>
+                      <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed">
+                        {tLoc(pkg.description, lang)}
+                      </p>
+                    </div>
+                    <div className="pt-2 flex items-center justify-between">
+                      {showPrices ? (
+                        <span className="text-xs font-bold text-[var(--accent)]">
+                          {pkg.surchargeUsd === 0
+                            ? lang === 'ar'
+                              ? 'مشمول مجاناً'
+                              : 'Complimentary'
+                            : `+${formatUsd(pkg.surchargeUsd)}`}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-[var(--ink-muted)]">
+                          {lang === 'ar' ? 'التسعير عند التأكيد' : 'Quoted on WhatsApp'}
+                        </span>
+                      )}
+                      {active && <Check className="w-4 h-4 text-[var(--accent)]" />}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-soft)]/75 border border-[var(--border-subtle)] space-y-4">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isGift}
+                onChange={(e) => setIsGift(e.target.checked)}
+                className="mt-1 w-4 h-4 accent-[var(--accent)]"
+              />
+              <div className="space-y-0.5">
+                <span className="font-semibold text-sm text-[var(--ink-primary)] flex items-center gap-1.5">
+                  <Gift className="w-4 h-4 text-[var(--accent)]" />
+                  {lang === 'ar' ? 'هل هذه العلبة هدية؟' : 'Is this a gift?'}
+                </span>
+                <span className="block text-xs text-[var(--ink-muted)]">
+                  {lang === 'ar'
+                    ? 'سنضيف بطاقة إهداء أنيقة ونخفي الأسعار من إيصال التوصيل تلقائياً.'
+                    : 'We will include a complimentary Peyrano gift card and omit prices from the delivery receipt.'}
+                </span>
+              </div>
+            </label>
+
+            {isGift && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[var(--ink-secondary)]">
+                  {lang === 'ar' ? 'رسالة بطاقة الإهداء' : 'Gift Message Card'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={giftMessage}
+                  onChange={(e) => setGiftMessage(e.target.value)}
+                  placeholder={
+                    lang === 'ar'
+                      ? 'اكتب رسالتك هنا لتُطبع على بطاقة بيرانو...'
+                      : 'Write your message to be printed on our signature Peyrano card...'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--border-subtle)]">
+            <div className="text-sm text-[var(--ink-secondary)]">
+              {isExact ? (
+                <span className="font-semibold text-emerald-700">
+                  {lang === 'ar'
+                    ? `العلبة جاهزة (${formatWeight(targetGrams, lang)} · ${selectedFlavors.length} نكهات)`
+                    : `Ready to add (${formatWeight(targetGrams, lang)} · ${selectedFlavors.length} flavors)`}
+                </span>
+              ) : (
+                <span>
+                  {lang === 'ar'
+                    ? `أكمل تعبئة ${formatWeight(Math.max(0, remainingGrams), lang)} لتفعيل زر الإضافة للسلة.`
+                    : `Fill remaining ${formatWeight(Math.max(0, remainingGrams), lang)} to unlock Add to Cart.`}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!isExact}
+              onClick={handleAddBoxToCart}
+              className={`inline-flex items-center gap-2 px-7 py-3.5 rounded-full text-sm font-semibold transition ${
+                isExact
+                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-lg cursor-pointer'
+                  : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>
+                {lang === 'ar'
+                  ? showPrices
+                    ? `أضف العلبة للسلة · ${formatUsd(totalBoxCost)}`
+                    : 'أضف العلبة للسلة'
+                  : showPrices
+                    ? `Add Custom Box to Cart · ${formatUsd(totalBoxCost)}`
+                    : 'Add Custom Box to Cart'}
+              </span>
+            </button>
+          </div>
+        </section>
+      </Reveal>
+    </div>
+  );
+};

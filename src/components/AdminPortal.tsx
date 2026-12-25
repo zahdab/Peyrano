@@ -1,0 +1,2027 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Banknote,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderTree,
+  Gift,
+  Layers,
+  MapPin,
+  MessageCircle,
+  Package,
+  Palette,
+  Phone,
+  Plus,
+  Receipt,
+  RotateCcw,
+  Search,
+  Settings as SettingsIcon,
+  ShoppingBag,
+  Sparkles,
+  Store,
+  Trash2,
+  Truck,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import { DEFAULT_BRAND_MEDIA } from '../data/seedData';
+import { FESTIVE_THEMES } from '../styles/themes';
+import type {
+  Category,
+  FestiveThemeId,
+  Language,
+  Order,
+  OrderStatus,
+  PackagingOption,
+  Product,
+  SellingMode,
+  Subcategory,
+} from '../types';
+import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import { ImageUploaderField } from './ImageUploaderField';
+import { BrandEmblem } from './BrandEmblem';
+import { SmartImage } from './SmartImage';
+
+type AdminTab = 'orders' | 'categories' | 'catalog' | 'packaging' | 'themes' | 'settings';
+type PaymentFilter = 'all' | 'whish_paid' | 'whish_pending' | 'cod' | 'hidden_quote';
+
+const ORDER_STATUSES: Array<{
+  id: OrderStatus;
+  ar: string;
+  en: string;
+  pill: string;
+  next?: OrderStatus;
+  nextLabelAr?: string;
+  nextLabelEn?: string;
+}> = [
+  {
+    id: 'new',
+    ar: 'طلب جديد',
+    en: 'New',
+    pill: 'bg-sky-50 text-sky-800 border-sky-200',
+    next: 'confirmed',
+    nextLabelAr: 'تأكيد الطلب',
+    nextLabelEn: 'Confirm Order',
+  },
+  {
+    id: 'confirmed',
+    ar: 'مؤكّد',
+    en: 'Confirmed',
+    pill: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    next: 'preparing',
+    nextLabelAr: 'بدء التحضير',
+    nextLabelEn: 'Start Preparing',
+  },
+  {
+    id: 'preparing',
+    ar: 'قيد التحضير',
+    en: 'Preparing',
+    pill: 'bg-amber-50 text-amber-900 border-amber-200',
+    next: 'ready_or_delivering',
+    nextLabelAr: 'جاهز / للتوصيل',
+    nextLabelEn: 'Ready / Dispatch',
+  },
+  {
+    id: 'ready_or_delivering',
+    ar: 'جاهز / قيد التوصيل',
+    en: 'Ready / Out for Delivery',
+    pill: 'bg-violet-50 text-violet-800 border-violet-200',
+    next: 'completed',
+    nextLabelAr: 'إكمال التسليم',
+    nextLabelEn: 'Mark Completed',
+  },
+  {
+    id: 'completed',
+    ar: 'مكتمل',
+    en: 'Completed',
+    pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  {
+    id: 'cancelled',
+    ar: 'ملغى',
+    en: 'Cancelled',
+    pill: 'bg-rose-50 text-rose-800 border-rose-200',
+  },
+];
+
+export const AdminPortal: React.FC = () => {
+  const {
+    data,
+    updateSettings,
+    updateSiteMedia,
+    upsertCategory,
+    deleteCategory,
+    upsertSubcategory,
+    deleteSubcategory,
+    upsertProduct,
+    deleteProduct,
+    upsertPackaging,
+    deletePackaging,
+    updateDeliveryZones,
+    updateOrderStatus,
+    updateOrderPaymentStatus,
+    resetStoreData,
+  } = useStore();
+
+  // Arabic-first Admin experience (defaults to Arabic RTL, 1-click toggle to English)
+  const [adminLang, setAdminLang] = useState<Language>('ar');
+  const isAr = adminLang === 'ar';
+
+  const [tab, setTab] = useState<AdminTab>('orders');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'all'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogSubFilter, setCatalogSubFilter] = useState('all');
+
+  // Modals
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [editingSubcategory, setEditingSubcategory] = useState<Subcategory | null>(null);
+  const [editingPackaging, setEditingPackaging] = useState<PackagingOption | null>(null);
+
+  // Executive KPIs for Orders
+  const orderStats = useMemo(() => {
+    const active = data.orders.filter((o) => o.status !== 'cancelled');
+    const newCount = data.orders.filter((o) => o.status === 'new').length;
+    const whishPaidOrders = active.filter((o) => o.paymentStatus === 'whish_paid');
+    const whishPendingOrders = active.filter(
+      (o) =>
+        o.paymentMethod === 'whish' &&
+        (o.paymentStatus === 'whish_pending_verification' || o.paymentStatus === 'unpaid'),
+    );
+    const codOrders = active.filter((o) => o.paymentMethod === 'cod');
+
+    return {
+      newCount,
+      whishPaidCount: whishPaidOrders.length,
+      whishPaidSum: whishPaidOrders.reduce((s, o) => s + o.internalEstimateTotalUsd, 0),
+      whishPendingCount: whishPendingOrders.length,
+      whishPendingSum: whishPendingOrders.reduce((s, o) => s + o.internalEstimateTotalUsd, 0),
+      codCount: codOrders.length,
+      codSum: codOrders.reduce((s, o) => s + o.internalEstimateTotalUsd, 0),
+    };
+  }, [data.orders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return data.orders.filter((o) => {
+      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (paymentFilter === 'whish_paid' && o.paymentStatus !== 'whish_paid') return false;
+      if (
+        paymentFilter === 'whish_pending' &&
+        !(
+          o.paymentMethod === 'whish' &&
+          (o.paymentStatus === 'whish_pending_verification' || o.paymentStatus === 'unpaid')
+        )
+      ) {
+        return false;
+      }
+      if (paymentFilter === 'cod' && o.paymentMethod !== 'cod') return false;
+      if (paymentFilter === 'hidden_quote' && !o.placedWithPricesHidden) return false;
+      if (!q) return true;
+      return (
+        o.id.toLowerCase().includes(q) ||
+        o.customer.name.toLowerCase().includes(q) ||
+        o.customer.phone.toLowerCase().includes(q) ||
+        (o.whishReference || '').toLowerCase().includes(q) ||
+        (o.customer.area || '').toLowerCase().includes(q)
+      );
+    });
+  }, [data.orders, orderStatusFilter, paymentFilter, orderSearch]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    return data.products.filter((p) => {
+      if (catalogSubFilter !== 'all' && p.subcategoryId !== catalogSubFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.en.toLowerCase().includes(q) ||
+        p.name.ar.toLowerCase().includes(q) ||
+        (p.skuCode || '').toLowerCase().includes(q)
+      );
+    });
+  }, [data.products, catalogQuery, catalogSubFilter]);
+
+  const tabs: Array<{ id: AdminTab; ar: string; en: string; icon: React.ElementType; badge?: number }> = [
+    { id: 'orders', ar: 'الطلبات والمدفوعات', en: 'Orders & Payments', icon: ShoppingBag, badge: data.orders.length },
+    { id: 'catalog', ar: 'الكتالوج والأسعار', en: 'Catalog & Items', icon: Layers, badge: data.products.length },
+    { id: 'categories', ar: 'التصنيفات', en: 'Categories', icon: FolderTree },
+    { id: 'packaging', ar: 'العلب والتغليف', en: 'Packaging', icon: Package },
+    { id: 'themes', ar: 'المواسم والصور', en: 'Themes & Media', icon: Palette },
+    { id: 'settings', ar: 'الإعدادات وويش', en: 'Settings & Whish', icon: SettingsIcon },
+  ];
+
+  const createNewProduct = () => {
+    const firstSub = data.subcategories[0];
+    setEditingProduct({
+      id: `prod-${Date.now().toString(36)}`,
+      categoryId: firstSub?.categoryId || 'cat-chocolates',
+      subcategoryId: firstSub?.id || 'sub-peyrano',
+      name: { en: '', ar: '' },
+      description: { en: '', ar: '' },
+      sellingMode: 'box_filling',
+      pricePerKg: 28,
+      pricePerUnit: 10,
+      unitWeightGrams: 250,
+      inStock: true,
+      imageUrl: '',
+    });
+  };
+
+  const renderPaymentBadge = (order: Order) => {
+    if (order.paymentMethod === 'whish') {
+      if (order.paymentStatus === 'whish_paid') {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span className="w-4 h-4 rounded-full bg-[#D61F4B] text-white text-[10px] font-black inline-flex items-center justify-center">
+              W
+            </span>
+            <span>{isAr ? 'مدفوع عبر ويش موني ✓' : 'Paid via Whish Money ✓'}</span>
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#FFF0F3] text-[#A8163A] border border-[#D61F4B]/30">
+          <span className="w-4 h-4 rounded-full bg-[#D61F4B] text-white text-[10px] font-black inline-flex items-center justify-center">
+            W
+          </span>
+          <span>
+            {order.paymentStatus === 'whish_pending_verification'
+              ? isAr
+                ? 'ويش موني — بانتظار التحقق'
+                : 'Whish Money — Verify Transfer'
+              : isAr
+                ? 'ويش موني — بانتظار التحويل'
+                : 'Whish Money — Awaiting Transfer'}
+          </span>
+        </span>
+      );
+    }
+
+    if (order.paymentStatus === 'cod_paid') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+          <Banknote className="w-3.5 h-3.5" />
+          <span>{isAr ? 'تم التحصيل نقداً ✓' : 'Cash Collected ✓'}</span>
+        </span>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-stone-100 text-stone-800 border border-stone-300">
+        <Banknote className="w-3.5 h-3.5 text-stone-600" />
+        <span>
+          {order.fulfillmentMethod === 'pickup'
+            ? isAr
+              ? 'الدفع نقداً في المتجر'
+              : 'Cash at Showroom'
+            : isAr
+              ? 'الدفع عند الاستلام (نقداً)'
+              : 'Pay on Delivery (Cash)'}
+        </span>
+      </span>
+    );
+  };
+
+  return (
+    <div
+      dir={isAr ? 'rtl' : 'ltr'}
+      style={{ fontFamily: isAr ? "'Cairo', sans-serif" : "'Plus Jakarta Sans', sans-serif" }}
+      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6"
+    >
+      {/* EXECUTIVE TOP HEADER BAR — CLEAN, DARK LUXURY ACCENT */}
+      <div className="rounded-3xl bg-[#241610] text-[#FAF6F0] p-5 sm:p-6 shadow-xl border border-[#967D59]/30 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#DFC291]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isAr ? 'بوابة إدارة مصنع بيرانو للشوكولا' : 'Peyrano Atelier Operations'}</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              {isAr ? 'لوحة الإدارة والطلبات' : 'Admin Dashboard & Order Control'}
+            </h1>
+          </div>
+
+          {/* Quick Controls Bar */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Storefront Prices Quick Toggle */}
+            <button
+              type="button"
+              onClick={() => updateSettings({ showPrices: !data.settings.showPrices })}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
+                data.settings.showPrices
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
+              }`}
+            >
+              {data.settings.showPrices ? (
+                <Eye className="w-4 h-4 shrink-0" />
+              ) : (
+                <EyeOff className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {isAr
+                  ? data.settings.showPrices
+                    ? 'الأسعار: ظاهرة'
+                    : 'الأسعار: مخفية (واتساب)'
+                  : data.settings.showPrices
+                    ? 'Prices: ON'
+                    : 'Prices: HIDDEN'}
+              </span>
+            </button>
+
+            {/* Festive Mode Quick Selector */}
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 border border-white/15">
+              <Palette className="w-4 h-4 text-[#DFC291] shrink-0" />
+              <select
+                value={data.settings.activeTheme}
+                onChange={(e) => updateSettings({ activeTheme: e.target.value as FestiveThemeId })}
+                aria-label="Festive Mode"
+                className="bg-transparent text-xs font-semibold text-[#FAF6F0] focus:outline-none cursor-pointer"
+              >
+                {Object.values(FESTIVE_THEMES).map((theme) => (
+                  <option key={theme.id} value={theme.id} className="text-[#241610]">
+                    {tLoc(theme.name, adminLang)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Admin Language Toggle (Arabic-first default) */}
+            <button
+              type="button"
+              onClick={() => setAdminLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+              className="px-3.5 py-2 rounded-full text-xs font-bold bg-[#C4A472] text-[#241610] hover:bg-[#D4B684] transition cursor-pointer"
+            >
+              {isAr ? 'English' : 'العربية'}
+            </button>
+          </div>
+        </div>
+
+        {/* Clean 6-Tab Navigation Strip */}
+        <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
+          {tabs.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-colors duration-150 cursor-pointer ${
+                  active
+                    ? 'bg-[#FAF6F0] text-[#241610] shadow-md'
+                    : 'bg-white/10 text-[#FAF6F0] hover:bg-white/20'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{isAr ? item.ar : item.en}</span>
+                {item.badge !== undefined && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      active ? 'bg-[#967D59] text-white' : 'bg-white/15 text-[#FAF6F0]'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* TAB 1: ORDERS & PAYMENTS (SIMPLE, VISUAL, WHISH + COD FIRST)          */}
+      {/* ===================================================================== */}
+      {tab === 'orders' && (
+        <div className="space-y-6">
+          {/* 4 Visual KPI Cards — Clickable Quick Filters! */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentFilter('all');
+                setOrderStatusFilter(orderStatusFilter === 'new' ? 'all' : 'new');
+              }}
+              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
+                orderStatusFilter === 'new'
+                  ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-300'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-sky-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'طلبات جديدة' : 'New Orders'}
+                </span>
+                <span className="p-2 rounded-xl bg-sky-100 text-sky-700">
+                  <Clock className="w-4 h-4" />
+                </span>
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)] mt-2">
+                {orderStats.newCount}
+              </p>
+              <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                {isAr ? 'بانتظار التأكيد' : 'Awaiting confirmation'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOrderStatusFilter('all');
+                setPaymentFilter(paymentFilter === 'whish_paid' ? 'all' : 'whish_paid');
+              }}
+              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
+                paymentFilter === 'whish_paid'
+                  ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-emerald-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'مدفوع عبر ويش موني' : 'Whish Paid'}
+                </span>
+                <span className="w-8 h-8 rounded-xl bg-[#D61F4B] text-white font-black text-sm flex items-center justify-center">
+                  W
+                </span>
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-2">
+                {orderStats.whishPaidCount}
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-800/80 mt-0.5">
+                {isAr ? 'المجموع: ' : 'Total: '}
+                <span dir="ltr" className="inline-block font-bold">
+                  {formatUsd(orderStats.whishPaidSum)}
+                </span>
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOrderStatusFilter('all');
+                setPaymentFilter(paymentFilter === 'whish_pending' ? 'all' : 'whish_pending');
+              }}
+              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
+                paymentFilter === 'whish_pending'
+                  ? 'bg-[#FFF0F3] border-[#D61F4B] ring-2 ring-[#D61F4B]/30'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[#D61F4B]/50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'ويش بانتظار التحقق' : 'Whish Pending Verify'}
+                </span>
+                <span className="p-2 rounded-xl bg-[#FFF0F3] text-[#D61F4B]">
+                  <Wallet className="w-4 h-4" />
+                </span>
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-[#B8183F] mt-2">
+                {orderStats.whishPendingCount}
+              </p>
+              <p className="text-[11px] font-semibold text-[#8A1431]/80 mt-0.5">
+                {isAr ? 'بقيمة: ' : 'Value: '}
+                <span dir="ltr" className="inline-block font-bold">
+                  {formatUsd(orderStats.whishPendingSum)}
+                </span>
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOrderStatusFilter('all');
+                setPaymentFilter(paymentFilter === 'cod' ? 'all' : 'cod');
+              }}
+              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
+                paymentFilter === 'cod'
+                  ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-300'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-amber-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الدفع عند الاستلام' : 'Pay on Delivery'}
+                </span>
+                <span className="p-2 rounded-xl bg-[var(--bg-soft)] text-[var(--ink-primary)]">
+                  <Banknote className="w-4 h-4" />
+                </span>
+              </div>
+              <p className="text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)] mt-2">
+                {orderStats.codCount}
+              </p>
+              <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                {isAr ? 'إجمالي نقدي: ' : 'Cash total: '}
+                <span dir="ltr" className="inline-block font-bold">
+                  {formatUsd(orderStats.codSum)}
+                </span>
+              </p>
+            </button>
+          </div>
+
+          {/* Search & Simple Payment/Status Filter Bar */}
+          <div className="atelier-card rounded-2xl p-4 space-y-3.5">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
+                <input
+                  type="text"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'ابحث برقم الطلب، اسم العميل، الهاتف، أو رقم ويش...'
+                      : 'Search order ID, customer, phone, or Whish ref...'
+                  }
+                  className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              {/* Payment Method Filter Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', ar: 'جميع طرق الدفع', en: 'All Payments' },
+                    { id: 'whish_paid', ar: 'ويش مدفوع ✓', en: 'Whish Paid ✓' },
+                    { id: 'whish_pending', ar: 'تحقق من ويش', en: 'Verify Whish' },
+                    { id: 'cod', ar: 'الدفع عند الاستلام', en: 'Pay on Delivery' },
+                    { id: 'hidden_quote', ar: 'تسعير واتساب', en: 'WhatsApp Quote' },
+                  ] as Array<{ id: PaymentFilter; ar: string; en: string }>
+                ).map((pf) => (
+                  <button
+                    key={pf.id}
+                    type="button"
+                    onClick={() => setPaymentFilter(pf.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                      paymentFilter === pf.id
+                        ? 'bg-[#241610] text-[#FAF6F0]'
+                        : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
+                    }`}
+                  >
+                    {isAr ? pf.ar : pf.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Order Status Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => setOrderStatusFilter('all')}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  orderStatusFilter === 'all'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                }`}
+              >
+                {isAr ? `كل الحالات (${data.orders.length})` : `All Statuses (${data.orders.length})`}
+              </button>
+              {ORDER_STATUSES.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setOrderStatusFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    orderStatusFilter === st.id
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {isAr ? st.ar : st.en}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ORDER CARDS LIST */}
+          {filteredOrders.length === 0 ? (
+            <div className="atelier-card rounded-2xl p-12 text-center space-y-2 text-[var(--ink-muted)]">
+              <ShoppingBag className="w-8 h-8 mx-auto opacity-45" />
+              <p className="text-sm font-semibold">
+                {isAr ? 'لا توجد طلبات مطابقة للتصفية الحالية' : 'No orders match this filter'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredOrders.map((order) => {
+                const stMeta = ORDER_STATUSES.find((s) => s.id === order.status) || ORDER_STATUSES[0];
+                const zone = data.deliveryZones.find((z) => z.id === order.deliveryZoneId);
+                const needsWhishVerify =
+                  order.paymentMethod === 'whish' && order.paymentStatus !== 'whish_paid';
+                const canMarkCodPaid =
+                  order.paymentMethod === 'cod' && order.paymentStatus !== 'cod_paid';
+
+                return (
+                  <div
+                    key={order.id}
+                    className={`atelier-card rounded-3xl overflow-hidden border-2 transition ${
+                      needsWhishVerify
+                        ? 'border-[#D61F4B]/35'
+                        : order.paymentStatus === 'whish_paid'
+                          ? 'border-emerald-300/60'
+                          : 'border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    {/* Card Top Banner: ID, Payment Status, Order Status & Total */}
+                    <div className="p-4 sm:p-5 bg-[var(--bg-soft)]/55 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)]" dir="ltr">
+                            {order.id}
+                          </span>
+
+                          {/* Prominent Payment Badge */}
+                          {renderPaymentBadge(order)}
+
+                          {/* Order Status Pill */}
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${stMeta.pill}`}>
+                            {isAr ? stMeta.ar : stMeta.en}
+                          </span>
+
+                          {order.placedWithPricesHidden && (
+                            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                              {isAr ? 'تسعير عبر واتساب' : 'Prices Hidden Quote'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink-primary)]">
+                            {order.fulfillmentMethod === 'pickup' ? (
+                              <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
+                            ) : (
+                              <Truck className="w-3.5 h-3.5 text-[var(--accent)]" />
+                            )}
+                            {order.fulfillmentMethod === 'pickup'
+                              ? isAr
+                                ? 'استلام من صالة الطيونة'
+                                : 'Tayyouneh Pickup'
+                              : `${isAr ? 'توصيل' : 'Delivery'} · ${tLoc(zone?.name, adminLang)}`}
+                          </span>
+                          <span>•</span>
+                          <span className="font-bold text-[var(--ink-secondary)]">
+                            {formatWeight(order.totalWeightGrams, adminLang)}
+                          </span>
+                          <span>•</span>
+                          <span dir="ltr">{new Date(order.createdAt).toLocaleString()}</span>
+                        </div>
+                      </div>
+
+                      {/* Price + Quick Action Controls */}
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="px-4 py-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center min-w-[110px]">
+                          <span className="block text-[10px] font-bold text-[var(--ink-muted)]">
+                            {order.placedWithPricesHidden
+                              ? isAr
+                                ? 'التقدير الداخلي'
+                                : 'Internal Est.'
+                              : isAr
+                                ? 'المبلغ الإجمالي'
+                                : 'Total'}
+                          </span>
+                          <span className="text-lg font-extrabold text-[var(--ink-primary)]" dir="ltr">
+                            {formatUsd(order.internalEstimateTotalUsd)}
+                          </span>
+                        </div>
+
+                        {/* 1-Click Whish Verification Button */}
+                        {needsWhishVerify && (
+                          <button
+                            type="button"
+                            onClick={() => updateOrderPaymentStatus(order.id, 'whish_paid')}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D61F4B] hover:bg-[#B8183F] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>{isAr ? 'تأكيد استلام ويش ✓' : 'Verify Whish Paid'}</span>
+                          </button>
+                        )}
+
+                        {/* 1-Click Mark COD Paid */}
+                        {canMarkCodPaid && (
+                          <button
+                            type="button"
+                            onClick={() => updateOrderPaymentStatus(order.id, 'cod_paid')}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                          >
+                            <Banknote className="w-4 h-4" />
+                            <span>{isAr ? 'تم التحصيل نقداً' : 'Mark Cash Paid'}</span>
+                          </button>
+                        )}
+
+                        {/* 1-Click Advance Order Status */}
+                        {stMeta.next && (
+                          <button
+                            type="button"
+                            onClick={() => updateOrderStatus(order.id, stMeta.next!)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#241610] hover:bg-[var(--accent)] text-[#FAF6F0] text-xs font-bold transition cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>{isAr ? stMeta.nextLabelAr : stMeta.nextLabelEn}</span>
+                          </button>
+                        )}
+
+                        {/* Status Dropdown */}
+                        <select
+                          value={order.status}
+                          onChange={(e) => updateOrderStatus(order.id, e.target.value as OrderStatus)}
+                          aria-label="Order status"
+                          className="px-3 py-2.5 rounded-xl text-xs font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer"
+                        >
+                          {ORDER_STATUSES.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {isAr ? s.ar : s.en}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Whish Money Reference & Receipt Strip (when paid/submitted via Whish) */}
+                    {order.paymentMethod === 'whish' && (order.whishReference || order.whishReceiptUrl) && (
+                      <div className="px-5 py-3 bg-[#FFF6F8] border-b border-[#D61F4B]/15 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="font-bold text-[#8A1431] inline-flex items-center gap-1.5">
+                            <Wallet className="w-4 h-4 text-[#D61F4B]" />
+                            {isAr ? 'تفاصيل تحويل ويش موني:' : 'Whish Transfer Details:'}
+                          </span>
+                          {order.whishReference && (
+                            <span className="px-2.5 py-1 rounded-lg bg-white border border-[#D61F4B]/20 font-mono font-bold text-[#241610]" dir="ltr">
+                              {order.whishReference}
+                            </span>
+                          )}
+                        </div>
+                        {order.whishReceiptUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setReceiptModalUrl(order.whishReceiptUrl!)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#D61F4B]/30 text-[#B8183F] hover:bg-[#D61F4B] hover:text-white font-bold transition cursor-pointer"
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'عرض إيصال ويش' : 'View Whish Receipt'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Card Body: Clean 2-Column Layout (Items & Customer) */}
+                    <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs sm:text-sm">
+                      {/* Items & Gram Breakdown */}
+                      <div className="lg:col-span-7 space-y-3">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                          {isAr ? 'محتويات الطلب والتوزيع بالغرام' : 'Order Items & Gram Breakdown'}
+                        </h3>
+
+                        <div className="space-y-2.5">
+                          {order.items.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                            >
+                              {item.type === 'custom_box' ? (
+                                <>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[var(--ink-primary)]">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <Package className="w-4 h-4 text-[var(--accent)]" />
+                                      {isAr ? 'علبة خاصة' : 'Custom Box'} (
+                                      {formatWeight(item.targetWeightGrams, adminLang)}) —{' '}
+                                      {tLoc(item.packagingNameSnapshot, adminLang)}
+                                    </span>
+                                    <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                                    {item.flavors.map((f) => (
+                                      <div
+                                        key={f.productId}
+                                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
+                                      >
+                                        <span className="font-semibold text-[var(--ink-primary)] truncate">
+                                          {tLoc(f.nameSnapshot, adminLang)}
+                                        </span>
+                                        <span className="font-extrabold text-[var(--accent)] shrink-0">
+                                          {formatWeight(f.grams, adminLang)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  {item.isGift && (
+                                    <div className="p-2.5 rounded-xl bg-[var(--accent-soft)]/80 text-xs font-semibold text-[var(--ink-secondary)] flex items-start gap-2">
+                                      <Gift className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+                                      <span>
+                                        {isAr ? 'هدية (إخفاء الفاتورة): ' : 'Gift (No price receipt): '}
+                                        {item.giftMessage || (isAr ? 'بطاقة بيرانو' : 'Peyrano Card')}
+                                      </span>
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2 font-bold text-[var(--ink-primary)]">
+                                  <span>
+                                    {item.quantity} × {tLoc(item.nameSnapshot, adminLang)}
+                                    {item.variant ? ` (${item.variant})` : ''}
+                                  </span>
+                                  <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Customer & Delivery Details */}
+                      <div className="lg:col-span-5 flex flex-col justify-between gap-4 p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                        <div className="space-y-2.5">
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
+                            {isAr ? 'بيانات العميل والتوصيل' : 'Customer & Delivery'}
+                          </h3>
+
+                          <p className="text-base font-bold text-[var(--ink-primary)]">
+                            {order.customer.name}
+                          </p>
+
+                          <div className="space-y-1.5 text-xs text-[var(--ink-secondary)]">
+                            <p className="flex items-center gap-2">
+                              <Phone className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                              <span dir="ltr">{order.customer.phone}</span>
+                            </p>
+
+                            {order.fulfillmentMethod === 'delivery' && (
+                              <p className="flex items-start gap-2">
+                                <MapPin className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
+                                <span>
+                                  {[
+                                    order.customer.area,
+                                    order.customer.building,
+                                    order.customer.floor,
+                                    order.customer.landmark,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' — ')}
+                                </span>
+                              </p>
+                            )}
+
+                            {order.customer.preferredDate && (
+                              <p className="flex items-center gap-2">
+                                <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                                <span>
+                                  {isAr ? 'التاريخ المفضل: ' : 'Preferred Date: '}
+                                  <strong dir="ltr">{order.customer.preferredDate}</strong>
+                                </span>
+                              </p>
+                            )}
+
+                            {order.customer.mapsLink && (
+                              <a
+                                href={order.customer.mapsLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[var(--accent)] font-bold hover:underline"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'فتح الموقع على الخريطة' : 'Open Google Maps Pin'}</span>
+                              </a>
+                            )}
+
+                            {order.customer.notes && (
+                              <p className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] italic">
+                                “{order.customer.notes}”
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <a
+                          href={buildWhatsappUrl(
+                            order.customer.phone,
+                            isAr
+                              ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
+                              : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-bold text-xs flex items-center justify-center gap-2 transition"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          <span>{isAr ? 'مراسلة العميل عبر واتساب' : 'Message Customer on WhatsApp'}</span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 2: CATALOG & ITEMS                                                */}
+      {/* ===================================================================== */}
+      {tab === 'catalog' && (
+        <div className="space-y-4">
+          <div className="atelier-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
+                <input
+                  type="text"
+                  value={catalogQuery}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                  placeholder={isAr ? 'ابحث في 215 صنف بالاسم أو الكود...' : 'Search 215+ items...'}
+                  className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm"
+                />
+              </div>
+
+              <select
+                value={catalogSubFilter}
+                onChange={(e) => setCatalogSubFilter(e.target.value)}
+                className="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold"
+              >
+                <option value="all">{isAr ? 'جميع التشكيلات' : 'All Collections'}</option>
+                {data.subcategories.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {tLoc(sub.name, adminLang)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={createNewProduct}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#241610] text-white text-xs font-bold hover:bg-[var(--accent)] transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة منتج جديد' : 'Add Product'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {filteredCatalog.map((prod) => (
+              <div
+                key={prod.id}
+                className={`atelier-card rounded-2xl p-3.5 flex items-center gap-3.5 ${
+                  !prod.inStock ? 'opacity-60' : ''
+                }`}
+              >
+                <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                  <SmartImage src={prod.imageUrl} alt={tLoc(prod.name, adminLang)} className="w-full h-full object-cover" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <h3 className="text-xs sm:text-sm font-bold truncate">{tLoc(prod.name, adminLang)}</h3>
+                  <p className="text-[11px] text-[var(--ink-muted)] truncate" dir="ltr">
+                    {prod.sellingMode === 'unit_bar'
+                      ? `${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`
+                      : `${formatUsd(prod.pricePerKg ?? 0)} / kg (${formatUsd((prod.pricePerKg ?? 0) / 10)} / 100g)`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => upsertProduct({ ...prod, inStock: !prod.inStock })}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
+                      prod.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {prod.inStock
+                      ? isAr
+                        ? 'متوفر في المخزون'
+                        : 'In Stock'
+                      : isAr
+                        ? 'غير متوفر'
+                        : 'Out of Stock'}
+                  </button>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProduct(prod)}
+                    aria-label="Edit product"
+                    className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteProduct(prod.id)}
+                    aria-label="Delete product"
+                    className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 3: CATEGORIES & COLLECTIONS                                       */}
+      {/* ===================================================================== */}
+      {tab === 'categories' && (
+        <div className="space-y-8">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">{isAr ? 'التصنيفات الرئيسية' : 'Main Categories'}</h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingCategory({
+                    id: `cat-${Date.now().toString(36)}`,
+                    name: { en: '', ar: '' },
+                    imageUrl: '',
+                    sortOrder: data.categories.length + 1,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'تصنيف جديد' : 'Add Category'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {data.categories.map((cat) => (
+                <div key={cat.id} className="atelier-card rounded-2xl overflow-hidden flex flex-col">
+                  <div className="aspect-[16/10] bg-white">
+                    <SmartImage src={cat.imageUrl} alt={tLoc(cat.name, adminLang)} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-sm">{tLoc(cat.name, adminLang)}</h3>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        {isAr ? cat.name.en : cat.name.ar}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCategory(cat)}
+                        className="flex-1 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                      >
+                        {isAr ? 'تعديل' : 'Edit'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteCategory(cat.id)}
+                        className="p-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">
+                {isAr
+                  ? `التشكيلات الفرعية (${data.subcategories.length})`
+                  : `Collections (${data.subcategories.length})`}
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingSubcategory({
+                    id: `sub-${Date.now().toString(36)}`,
+                    categoryId: data.categories[0]?.id || 'cat-chocolates',
+                    name: { en: '', ar: '' },
+                    description: { en: '', ar: '' },
+                    defaultSellingMode: 'box_filling',
+                    imageUrl: '',
+                    sortOrder: data.subcategories.length + 1,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'تشكيلة جديدة' : 'Add Collection'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {data.subcategories.map((sub) => (
+                <div key={sub.id} className="atelier-card rounded-2xl p-3.5 flex items-center gap-3.5">
+                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                    <SmartImage src={sub.imageUrl} alt={tLoc(sub.name, adminLang)} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-sm font-bold truncate">{tLoc(sub.name, adminLang)}</h3>
+                    <p className="text-xs text-[var(--ink-muted)] truncate">
+                      {isAr ? sub.name.en : sub.name.ar}
+                    </p>
+                    <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--accent)]">
+                      {sub.defaultSellingMode === 'unit_bar'
+                        ? isAr
+                          ? 'بالقطعة'
+                          : 'By Piece'
+                        : isAr
+                          ? 'بالوزن (100غ)'
+                          : 'By Weight (100g)'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingSubcategory(sub)}
+                      className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSubcategory(sub.id)}
+                      className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 4: PACKAGING                                                      */}
+      {/* ===================================================================== */}
+      {tab === 'packaging' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold">
+              {isAr ? 'خيارات العلب وصواني التقديم' : 'Presentation Boxes & Trays'}
+            </h2>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingPackaging({
+                  id: `pkg-${Date.now().toString(36)}`,
+                  name: { en: '', ar: '' },
+                  description: { en: '', ar: '' },
+                  surchargeUsd: 5,
+                  imageUrl: '',
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة تغليف' : 'Add Packaging'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {data.packagingOptions.map((pkg) => (
+              <div key={pkg.id} className="atelier-card rounded-2xl overflow-hidden flex flex-col">
+                <div className="aspect-[16/10] bg-white">
+                  <SmartImage src={pkg.imageUrl} alt={tLoc(pkg.name, adminLang)} className="w-full h-full object-cover" />
+                </div>
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-sm">{tLoc(pkg.name, adminLang)}</h3>
+                    <p className="text-xs text-[var(--ink-muted)] mt-1">{tLoc(pkg.description, adminLang)}</p>
+                    <p className="text-xs font-extrabold text-[var(--accent)] mt-2">
+                      {pkg.surchargeUsd === 0
+                        ? isAr
+                          ? 'مشمول مجاناً'
+                          : 'Complimentary'
+                        : `+${formatUsd(pkg.surchargeUsd)}`}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPackaging(pkg)}
+                      className="flex-1 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                    >
+                      {isAr ? 'تعديل' : 'Edit'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deletePackaging(pkg.id)}
+                      className="p-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 5: THEMES & MEDIA                                                 */}
+      {/* ===================================================================== */}
+      {tab === 'themes' && (
+        <div className="space-y-6">
+          <div className="atelier-card rounded-3xl p-6 space-y-5">
+            <div>
+              <h2 className="text-xl font-bold">
+                {isAr ? 'وضع المواسم والأعياد (7 ثيمات موسمية)' : 'Festive Mode (Classic + 7 Seasonal Skins)'}
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)] mt-1">
+                {isAr
+                  ? 'فعّل مظهر الموسم بضغطة واحدة لتحديث الألوان والشريط العلوي والزخارف مباشرة في المتجر.'
+                  : 'Switch seasonal palettes, bilingual ribbon banner, and SVG motifs live across the storefront.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+              {Object.values(FESTIVE_THEMES).map((theme) => {
+                const active = data.settings.activeTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    onClick={() => updateSettings({ activeTheme: theme.id })}
+                    className={`p-4 rounded-2xl border text-start transition cursor-pointer flex items-center gap-3.5 ${
+                      active
+                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]/50'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    <BrandEmblem size={36} activeTheme={theme.id} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold truncate">{tLoc(theme.name, adminLang)}</p>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span
+                          className="w-3 h-3 rounded-full border border-black/10"
+                          style={{ backgroundColor: theme.swatch }}
+                        />
+                        {active && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[var(--accent)]">
+                            <Check className="w-3 h-3" /> {isAr ? 'مفعّل' : 'Active'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'نص شريط الموسم المخصص (عربي)' : 'Custom Festive Banner (Arabic)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={data.settings.customFestiveBanner?.ar || ''}
+                  onChange={(e) =>
+                    updateSettings({
+                      customFestiveBanner: {
+                        en: data.settings.customFestiveBanner?.en || '',
+                        ar: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="اتركه فارغاً للنص الافتراضي..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'نص شريط الموسم المخصص (إنجليزي)' : 'Custom Festive Banner (English)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={data.settings.customFestiveBanner?.en || ''}
+                  onChange={(e) =>
+                    updateSettings({
+                      customFestiveBanner: {
+                        en: e.target.value,
+                        ar: data.settings.customFestiveBanner?.ar || '',
+                      },
+                    })
+                  }
+                  placeholder="Leave blank for default..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="atelier-card rounded-3xl p-6 space-y-5">
+            <h2 className="text-xl font-bold">{isAr ? 'صور وهوية الموقع' : 'Site Media & Store Logo'}</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <ImageUploaderField
+                label={isAr ? 'شعار المتجر المخصص' : 'Custom Store Logo'}
+                value={data.settings.siteMedia.logoUrl || ''}
+                defaultValue={DEFAULT_BRAND_MEDIA.logoUrl}
+                onChange={(url) => updateSiteMedia({ logoUrl: url })}
+                lang={adminLang}
+              />
+              <ImageUploaderField
+                label={isAr ? 'صورة الغلاف الرئيسية (Hero)' : 'Hero Banner Photo'}
+                value={data.settings.siteMedia.heroBannerUrl}
+                defaultValue={DEFAULT_BRAND_MEDIA.heroBannerUrl}
+                onChange={(url) => updateSiteMedia({ heroBannerUrl: url })}
+                lang={adminLang}
+              />
+              <ImageUploaderField
+                label={isAr ? 'صورة التراث (Heritage)' : 'Heritage Section Photo'}
+                value={data.settings.siteMedia.heritagePhotoUrl}
+                defaultValue={DEFAULT_BRAND_MEDIA.heritagePhotoUrl}
+                onChange={(url) => updateSiteMedia({ heritagePhotoUrl: url })}
+                lang={adminLang}
+              />
+              <ImageUploaderField
+                label={isAr ? 'صورة الجملة والمناسبات' : 'Wholesale & Events Photo'}
+                value={data.settings.siteMedia.wholesalePhotoUrl}
+                defaultValue={DEFAULT_BRAND_MEDIA.wholesalePhotoUrl}
+                onChange={(url) => updateSiteMedia({ wholesalePhotoUrl: url })}
+                lang={adminLang}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 6: SETTINGS & WHISH MONEY CONFIG                                  */}
+      {/* ===================================================================== */}
+      {tab === 'settings' && (
+        <div className="space-y-6">
+          {/* Dedicated Whish Money Payment Configuration Card */}
+          <div className="rounded-3xl p-6 bg-[#FFF6F8] border border-[#D61F4B]/25 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-[#D61F4B] text-white font-black text-lg flex items-center justify-center shadow-sm">
+                  W
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#241610]">
+                    {isAr ? 'إعدادات الدفع عبر ويش موني (Whish Money)' : 'Whish Money Payment Settings'}
+                  </h2>
+                  <p className="text-xs text-[#7B4B57]">
+                    {isAr
+                      ? 'تحكم في رقم حساب ويش موني الذي يظهر للعملاء عند إتمام الطلب.'
+                      : 'Configure the official Whish Money wallet number shown to customers at checkout.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => updateSettings({ whishEnabled: !data.settings.whishEnabled })}
+                className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+                  data.settings.whishEnabled
+                    ? 'bg-[#D61F4B] text-white'
+                    : 'bg-white border border-stone-300 text-stone-600'
+                }`}
+              >
+                {data.settings.whishEnabled
+                  ? isAr
+                    ? 'ويش موني: مفعّل ✓'
+                    : 'Whish Money: ENABLED'
+                  : isAr
+                    ? 'ويش موني: متوقف'
+                    : 'Whish Money: OFF'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#6E2638]">
+                  {isAr ? 'رقم حساب ويش موني' : 'Whish Money Number'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={data.settings.whishNumber}
+                  onChange={(e) => updateSettings({ whishNumber: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D61F4B]/25 text-sm font-bold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#6E2638]">
+                  {isAr ? 'اسم الحساب (عربي)' : 'Account Name (Arabic)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={data.settings.whishAccountName.ar}
+                  onChange={(e) =>
+                    updateSettings({
+                      whishAccountName: { ...data.settings.whishAccountName, ar: e.target.value },
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D61F4B]/25 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#6E2638]">
+                  {isAr ? 'اسم الحساب (إنجليزي)' : 'Account Name (English)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={data.settings.whishAccountName.en}
+                  onChange={(e) =>
+                    updateSettings({
+                      whishAccountName: { ...data.settings.whishAccountName, en: e.target.value },
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D61F4B]/25 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* General Store Rules & Lebanese Delivery Zones */}
+          <div className="atelier-card rounded-3xl p-6 space-y-5">
+            <h2 className="text-xl font-bold">
+              {isAr ? 'قواعد التوصيل والكميات والتواصل' : 'Delivery Rules & Store Contacts'}
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الحد الأقصى لوزن التوصيل (كغ)' : 'Delivery Weight Limit (kg)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={data.settings.deliveryWeightThresholdKg}
+                  onChange={(e) =>
+                    updateSettings({ deliveryWeightThresholdKg: Math.max(1, Number(e.target.value) || 15) })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'حد تنبيه عربون الجملة (كغ)' : 'Bulk Deposit Threshold (kg)'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={data.settings.bulkDepositThresholdKg}
+                  onChange={(e) =>
+                    updateSettings({ bulkDepositThresholdKg: Math.max(1, Number(e.target.value) || 10) })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'رقم واتساب الرسمي' : 'Official WhatsApp'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={data.settings.whatsappNumber}
+                  onChange={(e) => updateSettings({ whatsappNumber: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'بريد الطلبات الإداري' : 'Admin Email'}
+                </label>
+                <input
+                  type="email"
+                  dir="ltr"
+                  value={data.settings.adminEmail}
+                  onChange={(e) => updateSettings({ adminEmail: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-[var(--border-subtle)]">
+              <h3 className="font-bold text-base">
+                {isAr ? 'مناطق ورسوم التوصيل في لبنان ($)' : 'Lebanese Delivery Zones ($)'}
+              </h3>
+              <div className="space-y-3">
+                {data.deliveryZones.map((z, idx) => (
+                  <div
+                    key={z.id}
+                    className="p-4 rounded-2xl bg-[var(--bg-soft)]/70 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
+                  >
+                    <input
+                      type="text"
+                      value={isAr ? z.name.ar : z.name.en}
+                      onChange={(e) => {
+                        const next = [...data.deliveryZones];
+                        next[idx] = {
+                          ...z,
+                          name: isAr
+                            ? { ...z.name, ar: e.target.value }
+                            : { ...z.name, en: e.target.value },
+                        };
+                        updateDeliveryZones(next);
+                      }}
+                      className="md:col-span-3 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold"
+                    />
+                    <input
+                      type="text"
+                      value={isAr ? z.areas.ar : z.areas.en}
+                      onChange={(e) => {
+                        const next = [...data.deliveryZones];
+                        next[idx] = {
+                          ...z,
+                          areas: isAr
+                            ? { ...z.areas, ar: e.target.value }
+                            : { ...z.areas, en: e.target.value },
+                        };
+                        updateDeliveryZones(next);
+                      }}
+                      className="md:col-span-7 px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
+                    />
+                    <div className="md:col-span-2 flex items-center gap-1.5" dir="ltr">
+                      <span className="text-xs font-bold">$</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        value={z.feeUsd}
+                        onChange={(e) => {
+                          const next = [...data.deliveryZones];
+                          next[idx] = { ...z, feeUsd: Number(e.target.value) || 0 };
+                          updateDeliveryZones(next);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[var(--ink-muted)]">
+                {isAr
+                  ? 'استعادة جميع بيانات الكتالوج الرسمي (215 منتجاً) والطلبات التجريبية.'
+                  : 'Restore factory catalog defaults (215 items) and sample orders.'}
+              </p>
+              <button
+                type="button"
+                onClick={resetStoreData}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{isAr ? 'إعادة ضبط البيانات الافتراضية' : 'Reset Defaults'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WHISH RECEIPT SCREENSHOT LIGHTBOX */}
+      {receiptModalUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReceiptModalUrl(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+              <span className="font-bold text-sm">
+                {isAr ? 'إيصال تحويل ويش موني' : 'Whish Money Transfer Receipt'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setReceiptModalUrl(null)}
+                className="p-1.5 rounded-full hover:bg-[var(--bg-soft)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-white">
+              <SmartImage src={receiptModalUrl} alt="Whish Receipt" className="w-full max-h-[65vh] object-contain rounded-xl" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRODUCT EDIT MODAL */}
+      {editingProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingProduct(null)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[var(--bg-elevated)] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-bold">{isAr ? 'تحرير المنتج' : 'Edit Product'}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                dir="rtl"
+                value={editingProduct.name.ar}
+                onChange={(e) =>
+                  setEditingProduct({
+                    ...editingProduct,
+                    name: { ...editingProduct.name, ar: e.target.value },
+                  })
+                }
+                placeholder="الاسم بالعربية"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={editingProduct.name.en}
+                onChange={(e) =>
+                  setEditingProduct({
+                    ...editingProduct,
+                    name: { ...editingProduct.name, en: e.target.value },
+                  })
+                }
+                placeholder="Name (English)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="rtl"
+                value={editingProduct.description.ar}
+                onChange={(e) =>
+                  setEditingProduct({
+                    ...editingProduct,
+                    description: { ...editingProduct.description, ar: e.target.value },
+                  })
+                }
+                placeholder="الوصف بالعربية"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={editingProduct.description.en}
+                onChange={(e) =>
+                  setEditingProduct({
+                    ...editingProduct,
+                    description: { ...editingProduct.description, en: e.target.value },
+                  })
+                }
+                placeholder="Description (English)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <select
+                value={editingProduct.subcategoryId}
+                onChange={(e) => {
+                  const sub = data.subcategories.find((s) => s.id === e.target.value);
+                  setEditingProduct({
+                    ...editingProduct,
+                    subcategoryId: e.target.value,
+                    categoryId: sub?.categoryId || editingProduct.categoryId,
+                  });
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              >
+                {data.subcategories.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {tLoc(sub.name, adminLang)}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={editingProduct.sellingMode}
+                onChange={(e) =>
+                  setEditingProduct({ ...editingProduct, sellingMode: e.target.value as SellingMode })
+                }
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              >
+                <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
+                <option value="unit_bar">{isAr ? 'بالقطعة (لوح / صينية)' : 'By Piece (Bar / Plate)'}</option>
+              </select>
+              {editingProduct.sellingMode === 'box_filling' ? (
+                <input
+                  type="number"
+                  step={0.5}
+                  value={editingProduct.pricePerKg ?? 0}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, pricePerKg: Number(e.target.value) || 0 })
+                  }
+                  placeholder={isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
+                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              ) : (
+                <>
+                  <input
+                    type="number"
+                    step={0.5}
+                    value={editingProduct.pricePerUnit ?? 0}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, pricePerUnit: Number(e.target.value) || 0 })
+                    }
+                    placeholder={isAr ? 'سعر القطعة ($)' : 'Price per unit ($)'}
+                    className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                  />
+                  <input
+                    type="number"
+                    value={editingProduct.unitWeightGrams ?? 250}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        unitWeightGrams: Number(e.target.value) || 100,
+                      })
+                    }
+                    placeholder={isAr ? 'الوزن بالغرام' : 'Weight (grams)'}
+                    className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                  />
+                </>
+              )}
+            </div>
+
+            <ImageUploaderField
+              label={isAr ? 'صورة المنتج' : 'Product Photo'}
+              value={editingProduct.imageUrl}
+              onChange={(url) => setEditingProduct({ ...editingProduct, imageUrl: url })}
+              lang={adminLang}
+            />
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  upsertProduct(editingProduct);
+                  setEditingProduct(null);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
+              >
+                {isAr ? 'حفظ التعديلات' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CATEGORY / SUBCATEGORY / PACKAGING EDIT MODALS */}
+      {editingCategory && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingCategory(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl bg-[var(--bg-elevated)] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-bold">{isAr ? 'تحرير التصنيف الرئيسي' : 'Edit Main Category'}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                dir="rtl"
+                value={editingCategory.name.ar}
+                onChange={(e) =>
+                  setEditingCategory({
+                    ...editingCategory,
+                    name: { ...editingCategory.name, ar: e.target.value },
+                  })
+                }
+                placeholder="اسم التصنيف (عربي)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={editingCategory.name.en}
+                onChange={(e) =>
+                  setEditingCategory({
+                    ...editingCategory,
+                    name: { ...editingCategory.name, en: e.target.value },
+                  })
+                }
+                placeholder="Category Name (EN)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+            </div>
+            <ImageUploaderField
+              label={isAr ? 'صورة الغلاف' : 'Cover Photo'}
+              value={editingCategory.imageUrl}
+              onChange={(url) => setEditingCategory({ ...editingCategory, imageUrl: url })}
+              lang={adminLang}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingCategory(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  upsertCategory(editingCategory);
+                  setEditingCategory(null);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editingSubcategory && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingSubcategory(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl bg-[var(--bg-elevated)] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-bold">{isAr ? 'تحرير التشكيلة' : 'Edit Collection'}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                dir="rtl"
+                value={editingSubcategory.name.ar}
+                onChange={(e) =>
+                  setEditingSubcategory({
+                    ...editingSubcategory,
+                    name: { ...editingSubcategory.name, ar: e.target.value },
+                  })
+                }
+                placeholder="اسم التشكيلة (عربي)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={editingSubcategory.name.en}
+                onChange={(e) =>
+                  setEditingSubcategory({
+                    ...editingSubcategory,
+                    name: { ...editingSubcategory.name, en: e.target.value },
+                  })
+                }
+                placeholder="Collection Name (EN)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <select
+                value={editingSubcategory.categoryId}
+                onChange={(e) =>
+                  setEditingSubcategory({ ...editingSubcategory, categoryId: e.target.value })
+                }
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              >
+                {data.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {tLoc(c.name, adminLang)}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={editingSubcategory.defaultSellingMode}
+                onChange={(e) =>
+                  setEditingSubcategory({
+                    ...editingSubcategory,
+                    defaultSellingMode: e.target.value as SellingMode,
+                  })
+                }
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              >
+                <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
+                <option value="unit_bar">{isAr ? 'بالقطعة' : 'By Piece'}</option>
+              </select>
+            </div>
+            <ImageUploaderField
+              label={isAr ? 'صورة التشكيلة' : 'Collection Cover'}
+              value={editingSubcategory.imageUrl}
+              onChange={(url) => setEditingSubcategory({ ...editingSubcategory, imageUrl: url })}
+              lang={adminLang}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSubcategory(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  upsertSubcategory(editingSubcategory);
+                  setEditingSubcategory(null);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editingPackaging && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingPackaging(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl bg-[var(--bg-elevated)] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-xl font-bold">{isAr ? 'تحرير التغليف' : 'Edit Packaging'}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                dir="rtl"
+                value={editingPackaging.name.ar}
+                onChange={(e) =>
+                  setEditingPackaging({
+                    ...editingPackaging,
+                    name: { ...editingPackaging.name, ar: e.target.value },
+                  })
+                }
+                placeholder="الاسم (عربي)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="text"
+                dir="ltr"
+                value={editingPackaging.name.en}
+                onChange={(e) =>
+                  setEditingPackaging({
+                    ...editingPackaging,
+                    name: { ...editingPackaging.name, en: e.target.value },
+                  })
+                }
+                placeholder="Name (EN)"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+              <input
+                type="number"
+                step={0.5}
+                value={editingPackaging.surchargeUsd}
+                onChange={(e) =>
+                  setEditingPackaging({
+                    ...editingPackaging,
+                    surchargeUsd: Number(e.target.value) || 0,
+                  })
+                }
+                placeholder={isAr ? 'التكلفة الإضافية ($)' : 'Surcharge ($)'}
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+              />
+            </div>
+            <ImageUploaderField
+              label={isAr ? 'صورة العلبة / الصينية' : 'Packaging Photo'}
+              value={editingPackaging.imageUrl}
+              onChange={(url) => setEditingPackaging({ ...editingPackaging, imageUrl: url })}
+              lang={adminLang}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingPackaging(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  upsertPackaging(editingPackaging);
+                  setEditingPackaging(null);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

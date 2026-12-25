@@ -1,0 +1,171 @@
+export type Language = 'en' | 'ar';
+export type LocalizedText = { en: string; ar: string };
+export type SellingMode = 'box_filling' | 'unit_bar';
+
+export type FestiveThemeId =
+  | 'classic'
+  | 'christmas'
+  | 'ramadan'
+  | 'easter'
+  | 'eid_fitr'
+  | 'eid_adha'
+  | 'valentine'
+  | 'mothers_day';
+
+export type PaymentMethod = 'whish' | 'cod';
+export type PaymentStatus = 'unpaid' | 'whish_pending_verification' | 'whish_paid' | 'cod_paid';
+
+export interface Category {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText;
+  imageUrl: string;
+  sortOrder: number;
+}
+
+export interface Subcategory {
+  id: string;
+  categoryId: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  defaultSellingMode: SellingMode;
+  imageUrl: string;
+  sortOrder: number;
+}
+
+export interface Product {
+  id: string;
+  categoryId: string;
+  subcategoryId: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  sellingMode: SellingMode;
+  pricePerKg?: number;
+  pricePerUnit?: number;
+  unitWeightGrams?: number;
+  inStock: boolean;
+  imageUrl: string;
+  gallery?: string[];
+  variants?: string[];
+  skuCode?: string;
+}
+
+export interface PackagingOption {
+  id: string;
+  name: LocalizedText;
+  description: LocalizedText;
+  surchargeUsd: number;
+  imageUrl: string;
+}
+
+export interface DeliveryZone {
+  id: string;
+  name: LocalizedText;
+  areas: LocalizedText;
+  feeUsd: number;
+}
+
+export interface StoreSettings {
+  showPrices: boolean;
+  deliveryWeightThresholdKg: number;
+  bulkDepositThresholdKg: number;
+  activeTheme: FestiveThemeId;
+  customFestiveBanner?: LocalizedText;
+  siteMedia: {
+    logoUrl?: string;
+    heroBannerUrl: string;
+    heroSecondaryUrl?: string;
+    heritagePhotoUrl: string;
+    wholesalePhotoUrl: string;
+  };
+  whatsappNumber: string;
+  adminEmail: string;
+  landlines: string[];
+  instagramHandle: string;
+  // Whish Money integration settings
+  whishEnabled: boolean;
+  whishNumber: string;
+  whishAccountName: LocalizedText;
+}
+
+export interface CustomBoxFlavorSelection {
+  productId: string;
+  nameSnapshot: LocalizedText;
+  grams: number;
+  unitPricePer100g: number;
+  imageUrl?: string;
+}
+
+export interface CustomBoxOrderItem {
+  type: 'custom_box';
+  boxId: string;
+  targetWeightGrams: number;
+  flavors: CustomBoxFlavorSelection[];
+  packagingId: string;
+  packagingNameSnapshot?: LocalizedText;
+  packagingSurchargeUsd: number;
+  isGift: boolean;
+  giftMessage?: string;
+  computedSubtotalUsd: number;
+}
+
+export interface UnitBarOrderItem {
+  type: 'unit_bar';
+  productId: string;
+  nameSnapshot: LocalizedText;
+  variant?: string;
+  quantity: number;
+  unitWeightGrams: number;
+  unitPriceUsd: number;
+  computedSubtotalUsd: number;
+  imageUrl?: string;
+}
+
+export type CartItem = CustomBoxOrderItem | UnitBarOrderItem;
+
+export type OrderStatus =
+  | 'new'
+  | 'confirmed'
+  | 'preparing'
+  | 'ready_or_delivering'
+  | 'completed'
+  | 'cancelled';
+
+export interface Order {
+  id: string;
+  createdAt: string;
+  status: OrderStatus;
+  placedWithPricesHidden: boolean;
+  fulfillmentMethod: 'delivery' | 'pickup';
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  whishReference?: string;
+  whishReceiptUrl?: string;
+  totalWeightGrams: number;
+  items: CartItem[];
+  deliveryZoneId?: string;
+  deliveryFeeUsd: number;
+  internalEstimateTotalUsd: number;
+  customer: {
+    name: string;
+    phone: string;
+    email: string;
+    area?: string;
+    building?: string;
+    floor?: string;
+    landmark?: string;
+    mapsLink?: string;
+    preferredDate?: string;
+    notes?: string;
+  };
+}
+
+export interface StoreData {
+  categories: Category[];
+  subcategories: Subcategory[];
+  products: Product[];
+  packagingOptions: PackagingOption[];
+  deliveryZones: DeliveryZone[];
+  settings: StoreSettings;
+  orders: Order[];
+}
