@@ -118,3 +118,16 @@ CREATE TABLE IF NOT EXISTS admin_auth (
   session_secret TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+  id TEXT PRIMARY KEY,
+  phone_normalized TEXT NOT NULL,
+  order_id TEXT,
+  direction TEXT NOT NULL,
+  body TEXT NOT NULL,
+  wa_message_id TEXT,
+  delivery_mode TEXT NOT NULL DEFAULT 'cloud_api',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wa_phone_created ON whatsapp_messages(phone_normalized, created_at ASC);

@@ -38,6 +38,31 @@ export interface AdminAuthRecord {
   sessionSecret: string;
 }
 
+export interface WhatsappMessageRecord {
+  id: string;
+  phoneNormalized: string;
+  orderId?: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  waMessageId?: string;
+  deliveryMode: 'cloud_api' | 'manual_log';
+  createdAt: string;
+}
+
+export function normalizePhoneDigits(raw: string): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  // Normalize 8-digit Lebanese local numbers (e.g. 71455565 or 03512908) to 961...
+  if (digits.length === 8 && /^(3|70|71|76|78|79|81|03)/.test(digits)) {
+    return digits.startsWith('0') ? `961${digits.slice(1)}` : `961${digits}`;
+  }
+  if (digits.length === 7 && digits.startsWith('3')) {
+    return `961${digits}`;
+  }
+  return digits;
+}
+
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS categories (
     id TEXT PRIMARY KEY,
@@ -144,6 +169,17 @@ const SCHEMA_STATEMENTS = [
     session_secret TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS whatsapp_messages (
+    id TEXT PRIMARY KEY,
+    phone_normalized TEXT NOT NULL,
+    order_id TEXT,
+    direction TEXT NOT NULL,
+    body TEXT NOT NULL,
+    wa_message_id TEXT,
+    delivery_mode TEXT NOT NULL DEFAULT 'cloud_api',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_wa_phone_created ON whatsapp_messages(phone_normalized, created_at ASC)`,
 ];
 
 let readyPromise: Promise<void> | null = null;
@@ -450,4 +486,62 @@ export async function getAdminAuthRecord(db: D1Database): Promise<AdminAuthRecor
     passwordSalt: String(row.password_salt),
     sessionSecret: String(row.session_secret),
   };
+}
+
+export async function loadWhatsappHistoryByPhone(
+  db: D1Database,
+  rawPhone: string,
+): Promise<WhatsappMessageRecord[]> {
+  const norm = normalizePhoneDigits(rawPhone);
+  if (!norm) return [];
+  const res = await db
+    .prepare(
+      'SELECT * FROM whatsapp_messages WHERE phone_normalized = ? ORDER BY created_at ASC LIMIT 200',
+    )
+    .bind(norm)
+    .all<Record<string, unknown>>();
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    phoneNormalized: String(r.phone_normalized),
+    orderId: r.order_id ? String(r.order_id) : undefined,
+    direction: r.direction === 'inbound' ? 'inbound' : 'outbound',
+    body: String(r.body || ''),
+    waMessageId: r.wa_message_id ? String(r.wa_message_id) : undefined,
+    deliveryMode: r.delivery_mode === 'manual_log' ? 'manual_log' : 'cloud_api',
+    createdAt: String(r.created_at),
+  }));
+}
+
+export async function saveWhatsappMessage(
+  db: D1Database,
+  msg: Omit<WhatsappMessageRecord, 'id' | 'createdAt'> & { createdAt?: string },
+): Promise<WhatsappMessageRecord> {
+  const rec: WhatsappMessageRecord = {
+    id: `wa-${crypto.randomUUID().slice(0, 12)}`,
+    phoneNormalized: normalizePhoneDigits(msg.phoneNormalized),
+    orderId: msg.orderId,
+    direction: msg.direction,
+    body: msg.body,
+    waMessageId: msg.waMessageId,
+    deliveryMode: msg.deliveryMode,
+    createdAt: msg.createdAt || new Date().toISOString(),
+  };
+  await db
+    .prepare(
+      `INSERT INTO whatsapp_messages (
+        id, phone_normalized, order_id, direction, body, wa_message_id, delivery_mode, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      rec.id,
+      rec.phoneNormalized,
+      rec.orderId ?? null,
+      rec.direction,
+      rec.body,
+      rec.waMessageId ?? null,
+      rec.deliveryMode,
+      rec.createdAt,
+    )
+    .run();
+  return rec;
 }

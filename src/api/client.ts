@@ -36,6 +36,24 @@ export interface AdminBootstrapResponse extends StoreData {
   inquiries: ContactInquiry[];
 }
 
+export interface WhatsappMessageRecord {
+  id: string;
+  phoneNormalized: string;
+  orderId?: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  waMessageId?: string;
+  deliveryMode: 'cloud_api' | 'manual_log';
+  createdAt: string;
+}
+
+export interface WhatsappHistoryResponse {
+  phoneNormalized: string;
+  cloudApiConfigured: boolean;
+  webhookUrl: string;
+  messages: WhatsappMessageRecord[];
+}
+
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'same-origin',
@@ -165,5 +183,15 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+  fetchWhatsappHistory: (phone: string) =>
+    apiJson<WhatsappHistoryResponse>(`/api/admin/whatsapp?phone=${encodeURIComponent(phone)}`),
+  sendWhatsappMessage: (payload: { phone: string; orderId?: string; message: string }) =>
+    apiJson<{ ok: boolean; deliveryMode: 'cloud_api' | 'manual_log'; message: WhatsappMessageRecord }>(
+      '/api/admin/whatsapp/send',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   resetCatalog: () => apiJson<{ ok: boolean }>('/api/admin/reset', { method: 'POST' }),
 };

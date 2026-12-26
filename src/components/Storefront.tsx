@@ -132,14 +132,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
   return (
     <div className="pb-16 md:pb-0">
       {/* =================================================================== */}
-      {/* 1. EDITORIAL SPLIT HERO — HIGH-CONTRAST CHOCOLATE-FIRST CANVAS      */}
+      {/* 1. EDITORIAL SPLIT HERO — MOBILE-FIRST ABOVE-THE-FOLD VISUAL HERO   */}
       {/* =================================================================== */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-8 sm:pb-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-          {/* Editorial Copy Column */}
-          <div className="lg:col-span-5 space-y-5 animate-card-in">
-            <div className="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
-              <span className="w-8 h-[2px] bg-[var(--accent)]" />
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-7 pb-5 sm:pb-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-7 lg:gap-10 items-center">
+          {/* Editorial Copy Column (Below visual hero on mobile, Left on desktop) */}
+          <div className="lg:col-span-5 order-2 lg:order-1 space-y-3 sm:space-y-5 animate-card-in">
+            <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+              <span className="w-6 sm:w-8 h-[2px] bg-[var(--accent)]" />
               <span>
                 {lang === 'ar'
                   ? 'دار بيرانو · بيروت منذ 1996'
@@ -147,36 +147,36 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </span>
             </div>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.45rem] font-semibold tracking-tight leading-[1.03] text-[var(--ink-primary)]">
+            <h1 className="font-display text-[1.95rem] sm:text-5xl lg:text-[3.45rem] font-semibold tracking-tight leading-[1.04] text-[var(--ink-primary)]">
               {lang === 'ar' ? (
                 <>
-                  فنّ الشوكولا
-                  <span className="block font-normal text-[var(--accent)] mt-1">
+                  فنّ الشوكولا{' '}
+                  <span className="sm:block font-normal text-[var(--accent)] sm:mt-1">
                     من قلب بيروت
                   </span>
                 </>
               ) : (
                 <>
                   Beirut’s Art of{' '}
-                  <span className="italic font-normal text-[var(--accent)] block">
+                  <span className="italic font-normal text-[var(--accent)] sm:block">
                     Fine Chocolate
                   </span>
                 </>
               )}
             </h1>
 
-            <p className="text-sm sm:text-[15px] text-[var(--ink-secondary)] leading-relaxed max-w-md">
+            <p className="text-[13px] sm:text-[15px] text-[var(--ink-secondary)] leading-relaxed max-w-md">
               {lang === 'ar'
-                ? 'صمّم علبتك الخاصة بدقة 100 غرام من أكثر من 215 صنفاً مصنوعاً يومياً في مصنعنا بالطيونة — من الكوفرتور البلجيكي إلى الملبن والتمور الفاخرة.'
-                : 'Compose a bespoke box down to the 100g from 215 handcrafted creations — Belgian couverture, Lebanese malban, stuffed dates, and celebration platters.'}
+                ? 'صمّم علبتك الخاصة بوزن القطعة الفعلي من أكثر من 215 صنفاً — كوفرتور بلجيكي، ملبن، وتمور فاخرة.'
+                : 'Compose a bespoke box by real piece weight from 215 handcrafted creations — Belgian couverture, Lebanese malban & stuffed dates.'}
             </p>
 
             {/* Primary CTA + Crisp Secondary Link */}
-            <div className="flex flex-wrap items-center gap-5 pt-1">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-5 pt-0.5">
               <button
                 type="button"
                 onClick={() => onStartBoxBuilder()}
-                className="inline-flex items-center gap-2.5 px-6 py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold tracking-wide transition shadow-md shadow-black/15 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold tracking-wide transition shadow-md shadow-black/15 cursor-pointer"
               >
                 <span>{lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Compose Your Box'}</span>
                 <ArrowIcon className="w-4 h-4" />
@@ -189,14 +189,25 @@ export const Storefront: React.FC<StorefrontProps> = ({
               >
                 <span>
                   {lang === 'ar'
-                    ? `تصفح الكتالوج (${data.products.length})`
-                    : `Browse All ${data.products.length} Creations`}
+                    ? `الكتالوج (${data.products.length})`
+                    : `Browse All ${data.products.length}`}
                 </span>
               </button>
             </div>
 
-            {/* Crisp Architectural Metrics */}
-            <div className="pt-5 border-t border-[var(--border-subtle)] grid grid-cols-3 gap-4 max-w-md">
+            {/* Compact Single-Line Metrics on Mobile; Architectural 3-Col Strip on Tablet/Desktop */}
+            <p className="sm:hidden text-[11px] font-medium text-[var(--ink-muted)] pt-1 flex items-center gap-2">
+              <strong className="text-[var(--ink-primary)]">1996</strong>
+              <span>·</span>
+              <strong className="text-[var(--ink-primary)]">{data.products.length}</strong>{' '}
+              {lang === 'ar' ? 'صنفاً' : 'Creations'}
+              <span>·</span>
+              <strong className="text-[var(--accent)]">
+                {lang === 'ar' ? 'وزن القطعة الفعلي' : 'Real Piece Weight'}
+              </strong>
+            </p>
+
+            <div className="hidden sm:grid pt-5 border-t border-[var(--border-subtle)] grid-cols-3 gap-4 max-w-md">
               <div>
                 <p className="font-display text-2xl sm:text-[1.7rem] font-semibold text-[var(--ink-primary)]">
                   1996
@@ -215,17 +226,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </div>
               <div className="border-s border-[var(--border-subtle)] ps-4">
                 <p className="font-display text-2xl sm:text-[1.7rem] font-semibold text-[var(--accent)]">
-                  100g
+                  ~100g
                 </p>
                 <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5">
-                  {lang === 'ar' ? 'دقة التشكيل' : 'Mix Precision'}
+                  {lang === 'ar' ? 'وزن القطعة الفعلي' : 'Real Piece Mix'}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Asymmetric 3-Frame Editorial Photography Composition (Bounded Above-the-Fold) */}
-          <div className="lg:col-span-7 grid grid-cols-12 grid-rows-2 gap-3 sm:gap-4 h-[380px] sm:h-[460px] lg:h-[520px]">
+          {/* Asymmetric 3-Frame Hero Visual (First & Compact Above-the-Fold on Mobile, Right on Desktop) */}
+          <div className="lg:col-span-7 order-1 lg:order-2 grid grid-cols-12 grid-rows-2 gap-2.5 sm:gap-4 h-[210px] sm:h-[340px] lg:h-[520px]">
             <button
               type="button"
               onClick={() => onStartBoxBuilder('sub-belgian')}

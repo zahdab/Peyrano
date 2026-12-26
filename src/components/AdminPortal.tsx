@@ -57,6 +57,7 @@ import {
   createTrainingOrder,
   playTrainingChime,
 } from '../utils/trainingOrders';
+import { AdminWhatsappDrawer } from './AdminWhatsappDrawer';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
@@ -162,6 +163,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
+  const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
 
   // Isolated Staff Training Mode (100% in-memory, NEVER touches Cloudflare D1)
   const [trainingMode, setTrainingMode] = useState(false);
@@ -1255,39 +1257,54 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           </div>
                         </div>
 
-                        {trainingMode ? (
+                        <div className="space-y-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              showToast(
-                                isAr
-                                  ? `محاكاة واتساب ناجحة للعميل ${order.customer.name} (لم يتم إرسال رسالة حقيقية).`
-                                  : `Simulated WhatsApp confirmation to ${order.customer.name} (no real message sent).`,
-                              )
-                            }
-                            className="w-full py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                            onClick={() => setWhatsappOrder(order)}
+                            className="w-full py-2.5 px-4 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
                           >
-                            <MessageCircle className="w-4 h-4" />
+                            <MessageCircle className="w-4 h-4 text-[#25D366]" />
                             <span>
-                              {isAr ? 'محاكاة رسالة واتساب (تدريب)' : 'Simulate WhatsApp Reply (Practice)'}
+                              {isAr
+                                ? 'سجل محادثة واتساب والرد'
+                                : 'WhatsApp History & Reply'}
                             </span>
                           </button>
-                        ) : (
-                          <a
-                            href={buildWhatsappUrl(
-                              order.customer.phone,
-                              isAr
-                                ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
-                                : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-bold text-xs flex items-center justify-center gap-2 transition"
-                          >
-                            <MessageCircle className="w-4 h-4" />
-                            <span>{isAr ? 'مراسلة العميل عبر واتساب' : 'Message Customer on WhatsApp'}</span>
-                          </a>
-                        )}
+
+                          {trainingMode ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                showToast(
+                                  isAr
+                                    ? `محاكاة واتساب ناجحة للعميل ${order.customer.name} (لم يتم إرسال رسالة حقيقية).`
+                                    : `Simulated WhatsApp confirmation to ${order.customer.name} (no real message sent).`,
+                                )
+                              }
+                              className="w-full py-2 px-4 rounded-xl bg-violet-600/15 hover:bg-violet-600 hover:text-white text-violet-700 font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>
+                                {isAr ? 'محاكاة إرسال سريع (تدريب)' : 'Quick Simulate (Practice)'}
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={buildWhatsappUrl(
+                                order.customer.phone,
+                                isAr
+                                  ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
+                                  : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="w-full py-2 px-4 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366] text-[#116932] hover:text-[#0D2917] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'فتح في تطبيق واتساب' : 'Open in WhatsApp App'}</span>
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2098,6 +2115,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           )}
         </div>
       )}
+
+      {/* WHATSAPP CONVERSATION HISTORY DRAWER (PER CUSTOMER PHONE NUMBER) */}
+      <AdminWhatsappDrawer
+        order={whatsappOrder}
+        lang={adminLang}
+        trainingMode={trainingMode}
+        onClose={() => setWhatsappOrder(null)}
+      />
 
       {/* WHISH RECEIPT SCREENSHOT LIGHTBOX */}
       {receiptModalUrl && (

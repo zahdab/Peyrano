@@ -13,6 +13,9 @@ import {
   loadAllInquiries,
   loadAllOrders,
   loadPublicStoreData,
+  loadWhatsappHistoryByPhone,
+  normalizePhoneDigits,
+  saveWhatsappMessage,
   seedCatalogToDatabase,
 } from './db';
 import type {
@@ -39,6 +42,9 @@ export interface WorkerEnv {
   SESSION_SECRET?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN?: string;
 }
 
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -173,6 +179,68 @@ export default {
             'Cache-Control': 'public, max-age=31536000, immutable',
           },
         });
+      }
+
+      // ------------------------------------------------------------------
+      // META WHATSAPP CLOUD API WEBHOOK: GET & POST /api/webhooks/whatsapp
+      // ------------------------------------------------------------------
+      if (pathname === '/api/webhooks/whatsapp' && method === 'GET') {
+        const mode = url.searchParams.get('hub.mode');
+        const token = url.searchParams.get('hub.verify_token');
+        const challenge = url.searchParams.get('hub.challenge');
+        const expected = env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+        if (mode === 'subscribe' && expected && token && (await timingSafeEqualStrings(token, expected))) {
+          return new Response(challenge || '', { status: 200 });
+        }
+        return new Response('Forbidden', { status: 403 });
+      }
+
+      if (pathname === '/api/webhooks/whatsapp' && method === 'POST') {
+        const payload = (await request.json().catch(() => null)) as {
+          entry?: Array<{
+            changes?: Array<{
+              value?: {
+                messages?: Array<{
+                  id?: string;
+                  from?: string;
+                  timestamp?: string;
+                  type?: string;
+                  text?: { body?: string };
+                  image?: { caption?: string };
+                  button?: { text?: string };
+                }>;
+              };
+            }>;
+          }>;
+        } | null;
+
+        if (payload?.entry) {
+          for (const entry of payload.entry) {
+            for (const change of entry.changes || []) {
+              const messages = change.value?.messages || [];
+              for (const m of messages) {
+                if (!m.from) continue;
+                const body =
+                  m.text?.body ||
+                  m.image?.caption ||
+                  m.button?.text ||
+                  `[${m.type || 'media'} message]`;
+                const ts = m.timestamp
+                  ? new Date(Number(m.timestamp) * 1000).toISOString()
+                  : new Date().toISOString();
+                await saveWhatsappMessage(env.DB, {
+                  phoneNormalized: m.from,
+                  direction: 'inbound',
+                  body,
+                  waMessageId: m.id,
+                  deliveryMode: 'cloud_api',
+                  createdAt: ts,
+                });
+              }
+            }
+          }
+        }
+        return json({ ok: true });
       }
 
       // ------------------------------------------------------------------
@@ -733,6 +801,81 @@ export default {
             .bind(body.status || 'replied', id)
             .run();
           return json({ ok: true });
+        }
+
+        if (pathname === '/api/admin/whatsapp' && method === 'GET') {
+          const phone = url.searchParams.get('phone') || '';
+          const messages = await loadWhatsappHistoryByPhone(env.DB, phone);
+          return json({
+            phoneNormalized: normalizePhoneDigits(phone),
+            cloudApiConfigured: Boolean(
+              env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID,
+            ),
+            webhookUrl: `${url.origin}/api/webhooks/whatsapp`,
+            messages,
+          });
+        }
+
+        if (pathname === '/api/admin/whatsapp/send' && method === 'POST') {
+          const body = (await request.json()) as {
+            phone?: string;
+            orderId?: string;
+            message?: string;
+          };
+          const normPhone = normalizePhoneDigits(body.phone || '');
+          const text = body.message?.trim() || '';
+          if (!normPhone || !text) {
+            return json({ error: 'Phone and message are required' }, 400);
+          }
+
+          let deliveryMode: 'cloud_api' | 'manual_log' = 'manual_log';
+          let waMessageId: string | undefined;
+
+          if (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
+            const metaRes = await fetch(
+              `https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  messaging_product: 'whatsapp',
+                  to: normPhone,
+                  type: 'text',
+                  text: { body: text },
+                }),
+              },
+            );
+            const metaData = (await metaRes.json().catch(() => ({}))) as {
+              messages?: Array<{ id?: string }>;
+              error?: { message?: string };
+            };
+            if (!metaRes.ok) {
+              return json(
+                { error: metaData.error?.message || 'WhatsApp Cloud API delivery failed' },
+                502,
+              );
+            }
+            deliveryMode = 'cloud_api';
+            waMessageId = metaData.messages?.[0]?.id;
+          }
+
+          const saved = await saveWhatsappMessage(env.DB, {
+            phoneNormalized: normPhone,
+            orderId: body.orderId,
+            direction: 'outbound',
+            body: text,
+            waMessageId,
+            deliveryMode,
+          });
+
+          return json({
+            ok: true,
+            deliveryMode,
+            message: saved,
+          });
         }
 
         if (pathname === '/api/admin/reset' && method === 'POST') {
