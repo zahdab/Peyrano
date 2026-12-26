@@ -10,6 +10,7 @@ import {
 import {
   ensureDatabaseReady,
   getAdminAuthRecord,
+  getMonthlyWhatsappQuota,
   loadAllInquiries,
   loadAllOrders,
   loadPublicStoreData,
@@ -805,13 +806,17 @@ export default {
 
         if (pathname === '/api/admin/whatsapp' && method === 'GET') {
           const phone = url.searchParams.get('phone') || '';
-          const messages = await loadWhatsappHistoryByPhone(env.DB, phone);
+          const [messages, quota] = await Promise.all([
+            loadWhatsappHistoryByPhone(env.DB, phone),
+            getMonthlyWhatsappQuota(env.DB),
+          ]);
           return json({
             phoneNormalized: normalizePhoneDigits(phone),
             cloudApiConfigured: Boolean(
               env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID,
             ),
             webhookUrl: `${url.origin}/api/webhooks/whatsapp`,
+            quota,
             messages,
           });
         }
@@ -821,6 +826,7 @@ export default {
             phone?: string;
             orderId?: string;
             message?: string;
+            forceManualLog?: boolean;
           };
           const normPhone = normalizePhoneDigits(body.phone || '');
           const text = body.message?.trim() || '';
@@ -828,10 +834,26 @@ export default {
             return json({ error: 'Phone and message are required' }, 400);
           }
 
+          const cloudApiConfigured = Boolean(
+            env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID,
+          );
           let deliveryMode: 'cloud_api' | 'manual_log' = 'manual_log';
           let waMessageId: string | undefined;
 
-          if (env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) {
+          if (cloudApiConfigured && !body.forceManualLog) {
+            // Hard server-side lock at 1,000 free monthly Cloud API messages to guarantee $0 surprise charges
+            const currentQuota = await getMonthlyWhatsappQuota(env.DB);
+            if (currentQuota.locked) {
+              return json(
+                {
+                  error: `Monthly free WhatsApp API limit (${currentQuota.limit}) has been reached. Resets at ${currentQuota.resetsAt}.`,
+                  code: 'WHATSAPP_QUOTA_REACHED',
+                  quota: currentQuota,
+                },
+                429,
+              );
+            }
+
             const metaRes = await fetch(
               `https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
               {
@@ -870,10 +892,12 @@ export default {
             waMessageId,
             deliveryMode,
           });
+          const nextQuota = await getMonthlyWhatsappQuota(env.DB);
 
           return json({
             ok: true,
             deliveryMode,
+            quota: nextQuota,
             message: saved,
           });
         }

@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Clock,
   ExternalLink,
+  Lock,
   MessageCircle,
   RefreshCw,
   Send,
   Settings,
   X,
 } from 'lucide-react';
-import { api, type WhatsappMessageRecord } from '../api/client';
+import { api, type WhatsappMessageRecord, type WhatsappQuotaStatus } from '../api/client';
 import type { Language, Order } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight } from '../utils/calculations';
 
@@ -56,6 +59,17 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
   const [messages, setMessages] = useState<WhatsappMessageRecord[]>([]);
   const [cloudConfigured, setCloudConfigured] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [quota, setQuota] = useState<WhatsappQuotaStatus>(() => {
+    const now = new Date();
+    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
+    return {
+      used: 0,
+      limit: 1000,
+      remaining: 1000,
+      locked: false,
+      resetsAt: nextMonth.toISOString(),
+    };
+  });
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
@@ -66,8 +80,15 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
     if (!order) return;
     setError('');
     if (trainingMode) {
+      const now = new Date();
+      const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0));
       setCloudConfigured(true);
       setWebhookUrl(`${window.location.origin}/api/webhooks/whatsapp`);
+      setQuota((prev) =>
+        prev.used > 0
+          ? prev
+          : { used: 14, limit: 1000, remaining: 986, locked: false, resetsAt: nextMonth.toISOString() },
+      );
       setMessages((prev) => (prev.length > 0 && prev[0]?.orderId === order.id ? prev : buildTrainingThread(order)));
       return;
     }
@@ -77,6 +98,7 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
       setMessages(res.messages || []);
       setCloudConfigured(res.cloudApiConfigured);
       setWebhookUrl(res.webhookUrl);
+      if (res.quota) setQuota(res.quota);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load WhatsApp history');
     } finally {
@@ -120,10 +142,18 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
     },
   ];
 
+  const isApiLocked = cloudConfigured && quota.locked;
+  const resetDisplay = new Date(quota.resetsAt).toLocaleString(isAr ? 'ar-LB' : 'en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  const quotaPct = Math.min(100, Math.round((quota.used / Math.max(quota.limit, 1)) * 100));
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    if (isApiLocked) return;
     setError('');
 
     if (trainingMode) {
@@ -139,6 +169,15 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
           createdAt: new Date().toISOString(),
         },
       ]);
+      setQuota((q) => {
+        const nextUsed = Math.min(q.limit, q.used + 1);
+        return {
+          ...q,
+          used: nextUsed,
+          remaining: Math.max(0, q.limit - nextUsed),
+          locked: nextUsed >= q.limit,
+        };
+      });
       setDraft('');
       return;
     }
@@ -151,6 +190,7 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
         message: text,
       });
       setMessages((prev) => [...prev, res.message]);
+      if (res.quota) setQuota(res.quota);
       setDraft('');
       // If Cloud API isn't connected yet, open wa.me so staff can send it immediately while keeping it logged in D1
       if (res.deliveryMode === 'manual_log') {
@@ -158,6 +198,8 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
+      // Refresh quota in case another staff member hit the 1,000 cap
+      loadHistory().catch(() => {});
     } finally {
       setSending(false);
     }
@@ -244,6 +286,82 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
               <Settings className="w-3.5 h-3.5" />
               <span>{isAr ? 'إعداد الربط' : 'API Setup'}</span>
             </button>
+          )}
+        </div>
+
+        {/* Monthly 1,000 Free Cloud API Quota Bar + Lock Notice */}
+        <div className="px-4 py-2.5 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
+              {isApiLocked ? (
+                <Lock className="w-3.5 h-3.5 text-rose-600" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 text-[var(--accent)]" />
+              )}
+              <span>
+                {isAr
+                  ? `رصيد الـ API المجاني: ${quota.used} / ${quota.limit} (متبقي ${quota.remaining})`
+                  : `Free API Quota: ${quota.used} / ${quota.limit} (${quota.remaining} left)`}
+              </span>
+            </span>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-[var(--ink-muted)]">
+                {isAr ? `يتجدد: ${resetDisplay}` : `Resets: ${resetDisplay}`}
+              </span>
+              {trainingMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuota((q) =>
+                      q.locked
+                        ? { ...q, used: 14, remaining: 986, locked: false }
+                        : { ...q, used: q.limit, remaining: 0, locked: true },
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-600/15 text-violet-700 hover:bg-violet-600 hover:text-white transition cursor-pointer"
+                >
+                  {quota.locked
+                    ? isAr
+                      ? 'إعادة الرصيد'
+                      : 'Reset Demo'
+                    : isAr
+                      ? 'اختبار قفل 1000'
+                      : 'Test 1000 Lock'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="w-full h-1.5 rounded-full bg-[var(--bg-soft)] overflow-hidden">
+            <div
+              style={{ width: `${quotaPct}%` }}
+              className={`h-full rounded-full transition-all duration-300 ${
+                quota.locked
+                  ? 'bg-rose-600'
+                  : quotaPct >= 85
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-600'
+              }`}
+            />
+          </div>
+
+          {isApiLocked && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-xs space-y-1.5">
+              <p className="font-extrabold flex items-center gap-1.5 text-rose-800">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  {isAr
+                    ? 'تم بلوغ الحد المجاني الشهري (1,000 رسالة API) — تم قفل الإرسال التلقائي'
+                    : 'Monthly Free Limit Reached (1,000 / 1,000 API Messages) — API Sending Locked'}
+                </span>
+              </p>
+              <p className="text-[11px] leading-relaxed text-rose-900">
+                {isAr
+                  ? `لضمان عدم فرض أي رسوم من Meta، تم إيقاف الإرسال عبر Cloud API مؤقتاً. سيتم تجديد الـ 1,000 رسالة مجانية تلقائياً في: ${resetDisplay}. يمكنك متابعة الرد مجاناً الآن عبر تطبيق واتساب على الهاتف.`
+                  : `To guarantee zero Meta charges, Cloud API sending is locked until your 1,000 free messages reset on ${resetDisplay}. You can still reply for free anytime using the WhatsApp Phone App button below.`}
+              </p>
+            </div>
           )}
         </div>
 
@@ -358,30 +476,43 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
             <textarea
               rows={2}
               value={draft}
+              disabled={isApiLocked}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={
-                isAr
-                  ? 'اكتب رسالة واتساب للعميل...'
-                  : 'Type a WhatsApp reply to this customer...'
+                isApiLocked
+                  ? isAr
+                    ? `الإرسال عبر API مقفل حتى ${resetDisplay} — استخدم تطبيق واتساب مجاناً أدناه`
+                    : `API locked until ${resetDisplay} — reply free via WhatsApp app below`
+                  : isAr
+                    ? 'اكتب رسالة واتساب للعميل...'
+                    : 'Type a WhatsApp reply to this customer...'
               }
-              className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)] resize-none"
+              className="flex-1 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)] resize-none disabled:opacity-55"
             />
             <button
               type="submit"
-              disabled={sending || !draft.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1FB858] disabled:opacity-50 text-[#0D2917] font-bold text-xs shadow-sm transition cursor-pointer shrink-0"
+              disabled={sending || isApiLocked || !draft.trim()}
+              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs shadow-sm transition shrink-0 ${
+                isApiLocked
+                  ? 'bg-rose-100 text-rose-700 border border-rose-300 cursor-not-allowed'
+                  : 'bg-[#25D366] hover:bg-[#1FB858] disabled:opacity-50 text-[#0D2917] cursor-pointer'
+              }`}
             >
-              <Send className="w-4 h-4" />
+              {isApiLocked ? <Lock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
               <span>
-                {sending
-                  ? '...'
-                  : cloudConfigured
-                    ? isAr
-                      ? 'إرسال'
-                      : 'Send'
-                    : isAr
-                      ? 'حفظ وفتح'
-                      : 'Log & Open'}
+                {isApiLocked
+                  ? isAr
+                    ? 'مقفل (1000/1000)'
+                    : 'API Locked'
+                  : sending
+                    ? '...'
+                    : cloudConfigured
+                      ? isAr
+                        ? 'إرسال'
+                        : 'Send'
+                      : isAr
+                        ? 'حفظ وفتح'
+                        : 'Log & Open'}
               </span>
             </button>
           </form>
@@ -391,13 +522,21 @@ export const AdminWhatsappDrawer: React.FC<AdminWhatsappDrawerProps> = ({
               href={buildWhatsappUrl(order.customer.phone, draft || quickTemplates[0].text)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--accent)]"
+              className={`inline-flex items-center gap-1.5 text-xs font-bold transition ${
+                isApiLocked
+                  ? 'w-full justify-center py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] shadow-sm'
+                  : 'text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--accent)]'
+              }`}
             >
-              <ExternalLink className="w-3 h-3" />
+              <ExternalLink className="w-3.5 h-3.5" />
               <span>
-                {isAr
-                  ? 'فتح المحادثة مباشرة في تطبيق واتساب'
-                  : 'Open chat directly in WhatsApp app'}
+                {isApiLocked
+                  ? isAr
+                    ? 'الرد مجاناً عبر تطبيق واتساب (الهاتف / الويب)'
+                    : 'Reply Free via WhatsApp Phone / Web App'
+                  : isAr
+                    ? 'فتح المحادثة مباشرة في تطبيق واتساب'
+                    : 'Open chat directly in WhatsApp app'}
               </span>
             </a>
           )}

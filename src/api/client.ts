@@ -47,10 +47,19 @@ export interface WhatsappMessageRecord {
   createdAt: string;
 }
 
+export interface WhatsappQuotaStatus {
+  used: number;
+  limit: number;
+  remaining: number;
+  locked: boolean;
+  resetsAt: string;
+}
+
 export interface WhatsappHistoryResponse {
   phoneNormalized: string;
   cloudApiConfigured: boolean;
   webhookUrl: string;
+  quota: WhatsappQuotaStatus;
   messages: WhatsappMessageRecord[];
 }
 
@@ -185,13 +194,20 @@ export const api = {
     }),
   fetchWhatsappHistory: (phone: string) =>
     apiJson<WhatsappHistoryResponse>(`/api/admin/whatsapp?phone=${encodeURIComponent(phone)}`),
-  sendWhatsappMessage: (payload: { phone: string; orderId?: string; message: string }) =>
-    apiJson<{ ok: boolean; deliveryMode: 'cloud_api' | 'manual_log'; message: WhatsappMessageRecord }>(
-      '/api/admin/whatsapp/send',
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    ),
+  sendWhatsappMessage: (payload: {
+    phone: string;
+    orderId?: string;
+    message: string;
+    forceManualLog?: boolean;
+  }) =>
+    apiJson<{
+      ok: boolean;
+      deliveryMode: 'cloud_api' | 'manual_log';
+      quota: WhatsappQuotaStatus;
+      message: WhatsappMessageRecord;
+    }>('/api/admin/whatsapp/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   resetCatalog: () => apiJson<{ ok: boolean }>('/api/admin/reset', { method: 'POST' }),
 };

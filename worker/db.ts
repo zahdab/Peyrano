@@ -49,6 +49,47 @@ export interface WhatsappMessageRecord {
   createdAt: string;
 }
 
+export interface WhatsappQuotaStatus {
+  used: number;
+  limit: number;
+  remaining: number;
+  locked: boolean;
+  resetsAt: string;
+}
+
+export const WHATSAPP_MONTHLY_FREE_LIMIT = 1000;
+
+export async function getMonthlyWhatsappQuota(
+  db: D1Database,
+  limit = WHATSAPP_MONTHLY_FREE_LIMIT,
+): Promise<WhatsappQuotaStatus> {
+  const now = new Date();
+  const monthStartIso = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0),
+  ).toISOString();
+  const resetsAt = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0),
+  ).toISOString();
+
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) as c FROM whatsapp_messages
+       WHERE direction = 'outbound' AND delivery_mode = 'cloud_api' AND created_at >= ?`,
+    )
+    .bind(monthStartIso)
+    .first<{ c: number }>();
+
+  const used = Number(row?.c ?? 0);
+  const remaining = Math.max(0, limit - used);
+  return {
+    used,
+    limit,
+    remaining,
+    locked: used >= limit,
+    resetsAt,
+  };
+}
+
 export function normalizePhoneDigits(raw: string): string {
   const digits = String(raw || '').replace(/[^\d]/g, '');
   if (!digits) return '';
