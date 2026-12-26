@@ -1,8 +1,33 @@
-import type { CartItem, CustomBoxFlavorSelection, Language, LocalizedText } from '../types';
+import type { CartItem, CustomBoxFlavorSelection, Language, LocalizedText, Product } from '../types';
 
 export function tLoc(text: LocalizedText | undefined, lang: Language): string {
   if (!text) return '';
   return text[lang] || text.en || text.ar || '';
+}
+
+export function getPieceWeightGrams(product: Pick<Product, 'pieceWeightGrams'>): number {
+  const w = Number(product.pieceWeightGrams);
+  return Number.isFinite(w) && w >= 1 ? Math.round(w * 10) / 10 : 18;
+}
+
+/** Number of whole chocolate pieces whose total weight is closest to 100g. */
+export function getApprox100gPieces(pieceWeightGrams: number): number {
+  const w = Math.max(1, pieceWeightGrams);
+  return Math.max(1, Math.round(100 / w));
+}
+
+/**
+ * Pieces to add on one "+" click:
+ * - Normally adds the closest whole-piece count to 100g.
+ * - When close to filling the box, caps at the exact pieces needed to reach
+ *   or slightly exceed the target weight without overshooting wildly.
+ */
+export function getAddPiecesForStep(pieceWeightGrams: number, remainingGrams: number): number {
+  if (remainingGrams <= 0) return 0;
+  const w = Math.max(1, pieceWeightGrams);
+  const approx100 = getApprox100gPieces(w);
+  const neededToFinish = Math.max(1, Math.ceil(remainingGrams / w));
+  return Math.min(approx100, neededToFinish);
 }
 
 export function computeBoxContentsCost(flavors: CustomBoxFlavorSelection[]): number {
@@ -16,7 +41,7 @@ export function computeBoxContentsCost(flavors: CustomBoxFlavorSelection[]): num
 export function computeCartWeightGrams(items: CartItem[]): number {
   return items.reduce((sum, item) => {
     if (item.type === 'custom_box') {
-      return sum + item.targetWeightGrams;
+      return sum + (item.actualWeightGrams ?? item.targetWeightGrams);
     }
     return sum + item.unitWeightGrams * item.quantity;
   }, 0);

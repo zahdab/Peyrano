@@ -41,6 +41,7 @@ export interface Product {
   description: LocalizedText;
   sellingMode: SellingMode;
   pricePerKg?: number;
+  pieceWeightGrams?: number;
   pricePerUnit?: number;
   unitWeightGrams?: number;
   inStock: boolean;
@@ -91,6 +92,8 @@ export interface StoreSettings {
 export interface CustomBoxFlavorSelection {
   productId: string;
   nameSnapshot: LocalizedText;
+  pieces?: number;
+  pieceWeightGrams?: number;
   grams: number;
   unitPricePer100g: number;
   imageUrl?: string;
@@ -100,6 +103,7 @@ export interface CustomBoxOrderItem {
   type: 'custom_box';
   boxId: string;
   targetWeightGrams: number;
+  actualWeightGrams?: number;
   flavors: CustomBoxFlavorSelection[];
   packagingId: string;
   packagingNameSnapshot?: LocalizedText;

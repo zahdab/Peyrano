@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS products (
   desc_ar TEXT DEFAULT '',
   selling_mode TEXT NOT NULL DEFAULT 'box_filling',
   price_per_kg REAL,
+  piece_weight_grams REAL,
   price_per_unit REAL,
   unit_weight_grams INTEGER,
   in_stock INTEGER NOT NULL DEFAULT 1,

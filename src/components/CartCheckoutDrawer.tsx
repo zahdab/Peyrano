@@ -162,11 +162,12 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     ];
     order.items.forEach((item, idx) => {
       if (item.type === 'custom_box') {
+        const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
-          `${idx + 1}. Custom Box (${formatWeight(item.targetWeightGrams, 'en')}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
+          `${idx + 1}. Custom Box (${formatWeight(actualW, 'en')} actual / ${formatWeight(item.targetWeightGrams, 'en')} box) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
         );
         item.flavors.forEach((f) => {
-          lines.push(`   • ${f.grams}g ${f.nameSnapshot.en}`);
+          lines.push(`   • ${f.pieces ? `${f.pieces} pcs (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${f.nameSnapshot.en}`);
         });
         if (item.isGift && item.giftMessage) {
           lines.push(`   Gift Note: "${item.giftMessage}"`);
@@ -361,7 +362,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                 {lang === 'ar' ? 'علبة مصممة حسب الطلب' : 'Custom Assorted Box'}
                               </span>
                               <h3 className="font-semibold text-base text-[var(--ink-primary)]">
-                                {formatWeight(item.targetWeightGrams, lang)} —{' '}
+                                {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)} —{' '}
                                 {tLoc(item.packagingNameSnapshot, lang)}
                               </h3>
                             </div>
@@ -383,6 +384,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                               >
                                 <span>
                                   <strong className="text-[var(--ink-primary)]">
+                                    {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'ق' : 'pcs'} · ` : ''}
                                     {formatWeight(f.grams, lang)}
                                   </strong>{' '}
                                   {tLoc(f.nameSnapshot, lang)}

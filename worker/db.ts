@@ -5,6 +5,7 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_SETTINGS,
   INITIAL_SUBCATEGORIES,
+  inferDefaultPieceWeightGrams,
 } from '../src/data/seedData';
 import type {
   Category,
@@ -68,6 +69,7 @@ const SCHEMA_STATEMENTS = [
     desc_ar TEXT DEFAULT '',
     selling_mode TEXT NOT NULL DEFAULT 'box_filling',
     price_per_kg REAL,
+    piece_weight_grams REAL,
     price_per_unit REAL,
     unit_weight_grams INTEGER,
     in_stock INTEGER NOT NULL DEFAULT 1,
@@ -151,6 +153,13 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
     readyPromise = (async () => {
       // Execute schema DDL idempotently
       await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+
+      // Live auto-migration for existing D1 databases missing piece_weight_grams
+      try {
+        await db.prepare('ALTER TABLE products ADD COLUMN piece_weight_grams REAL').run();
+      } catch {
+        // Column already exists
+      }
 
       const settingsRow = await db
         .prepare('SELECT id FROM store_settings WHERE id = 1')
@@ -275,9 +284,9 @@ export async function seedCatalogToDatabase(
           .prepare(
             `INSERT OR REPLACE INTO products (
               id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
-              selling_mode, price_per_kg, price_per_unit, unit_weight_grams,
+              selling_mode, price_per_kg, piece_weight_grams, price_per_unit, unit_weight_grams,
               in_stock, image_url, gallery_json, variants_json, sku_code
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             p.id,
@@ -289,6 +298,7 @@ export async function seedCatalogToDatabase(
             p.description.ar,
             p.sellingMode,
             p.pricePerKg ?? null,
+            p.pieceWeightGrams ?? null,
             p.pricePerUnit ?? null,
             p.unitWeightGrams ?? null,
             p.inStock ? 1 : 0,
@@ -333,22 +343,33 @@ export async function loadPublicStoreData(db: D1Database): Promise<Omit<StoreDat
     sortOrder: Number(r.sort_order || 0),
   }));
 
-  const products: Product[] = (prods.results || []).map((r) => ({
-    id: String(r.id),
-    categoryId: String(r.category_id),
-    subcategoryId: String(r.subcategory_id),
-    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
-    description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
-    sellingMode: r.selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling',
-    pricePerKg: r.price_per_kg != null ? Number(r.price_per_kg) : undefined,
-    pricePerUnit: r.price_per_unit != null ? Number(r.price_per_unit) : undefined,
-    unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
-    inStock: Number(r.in_stock) === 1,
-    imageUrl: String(r.image_url || ''),
-    gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
-    variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
-    skuCode: r.sku_code ? String(r.sku_code) : undefined,
-  }));
+  const products: Product[] = (prods.results || []).map((r) => {
+    const sellingMode = r.selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling';
+    const subId = String(r.subcategory_id);
+    const nameEn = String(r.name_en || '');
+    return {
+      id: String(r.id),
+      categoryId: String(r.category_id),
+      subcategoryId: subId,
+      name: { en: nameEn, ar: String(r.name_ar || '') },
+      description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+      sellingMode,
+      pricePerKg: r.price_per_kg != null ? Number(r.price_per_kg) : undefined,
+      pieceWeightGrams:
+        sellingMode === 'box_filling'
+          ? r.piece_weight_grams != null
+            ? Number(r.piece_weight_grams)
+            : inferDefaultPieceWeightGrams(subId, nameEn)
+          : undefined,
+      pricePerUnit: r.price_per_unit != null ? Number(r.price_per_unit) : undefined,
+      unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
+      inStock: Number(r.in_stock) === 1,
+      imageUrl: String(r.image_url || ''),
+      gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
+      variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
+      skuCode: r.sku_code ? String(r.sku_code) : undefined,
+    };
+  });
 
   const packagingOptions: PackagingOption[] = (pkgs.results || []).map((r) => ({
     id: String(r.id),

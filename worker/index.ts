@@ -271,38 +271,52 @@ export default {
             const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
             let filled = 0;
             let boxContentsCost = 0;
+            let maxPieceWeight = 20;
             for (const f of raw.flavors || []) {
               const dbProd = prodMap.get(f.productId);
               if (!dbProd || dbProd.sellingMode !== 'box_filling') {
                 return json({ error: `Invalid flavor: ${f.productId}` }, 400);
               }
-              const g = Math.round(Number(f.grams || 0));
-              if (g <= 0 || g % 100 !== 0) {
-                return json({ error: 'Flavors must be allocated in 100g units' }, 400);
+              const pieceWeight = Math.max(1, Number(dbProd.pieceWeightGrams || 18));
+              maxPieceWeight = Math.max(maxPieceWeight, pieceWeight);
+              const pieces =
+                f.pieces != null && Number(f.pieces) > 0
+                  ? Math.round(Number(f.pieces))
+                  : Math.max(1, Math.round(Number(f.grams || 0) / pieceWeight));
+              if (pieces <= 0 || pieces > 500_000) {
+                return json({ error: 'Invalid flavor piece count' }, 400);
               }
+              const actualGrams = Math.round(pieces * pieceWeight);
               const unitPricePer100g = (dbProd.pricePerKg ?? 0) / 10;
-              filled += g;
-              boxContentsCost += unitPricePer100g * (g / 100);
+              filled += actualGrams;
+              boxContentsCost += unitPricePer100g * (actualGrams / 100);
               verifiedFlavors.push({
                 productId: dbProd.id,
                 nameSnapshot: dbProd.name,
-                grams: g,
+                pieces,
+                pieceWeightGrams: pieceWeight,
+                grams: actualGrams,
                 unitPricePer100g,
                 imageUrl: dbProd.imageUrl,
               });
             }
-            if (filled !== targetGrams) {
-              return json({ error: 'Custom box flavors must exactly match target weight' }, 400);
+            const maxAllowedOverfill = Math.max(150, Math.ceil(maxPieceWeight * 2));
+            if (filled < targetGrams) {
+              return json({ error: 'Custom box flavors must reach the selected target weight' }, 400);
+            }
+            if (filled > targetGrams + maxAllowedOverfill) {
+              return json({ error: 'Custom box exceeds allowed weight tolerance' }, 400);
             }
             const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
             const pkgSurcharge = pkg?.surchargeUsd ?? 0;
             const computedSubtotalUsd = Math.round((boxContentsCost + pkgSurcharge) * 100) / 100;
-            totalWeightGrams += targetGrams;
+            totalWeightGrams += filled;
             itemsSubtotalUsd += computedSubtotalUsd;
             verifiedItems.push({
               type: 'custom_box',
               boxId: raw.boxId || `box-${crypto.randomUUID().slice(0, 8)}`,
               targetWeightGrams: targetGrams,
+              actualWeightGrams: filled,
               flavors: verifiedFlavors,
               packagingId: pkg?.id || 'pkg-standard',
               packagingNameSnapshot: pkg?.name,
@@ -639,9 +653,9 @@ export default {
           await env.DB.prepare(
             `INSERT OR REPLACE INTO products (
               id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
-              selling_mode, price_per_kg, price_per_unit, unit_weight_grams,
+              selling_mode, price_per_kg, piece_weight_grams, price_per_unit, unit_weight_grams,
               in_stock, image_url, gallery_json, variants_json, sku_code
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
             .bind(
               p.id,
@@ -653,6 +667,7 @@ export default {
               p.description.ar,
               p.sellingMode,
               p.pricePerKg ?? null,
+              p.pieceWeightGrams ?? null,
               p.pricePerUnit ?? null,
               p.unitWeightGrams ?? null,
               p.inStock ? 1 : 0,

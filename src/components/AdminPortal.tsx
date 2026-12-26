@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
+  BellRing,
   Calendar,
   Check,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   EyeOff,
   FolderTree,
   Gift,
+  GraduationCap,
   Layers,
   LogOut,
   Mail,
@@ -19,7 +21,9 @@ import {
   MessageCircle,
   Package,
   Palette,
+  Pause,
   Phone,
+  Play,
   Plus,
   Receipt,
   RotateCcw,
@@ -48,6 +52,11 @@ import type {
   Subcategory,
 } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import {
+  createInitialTrainingDeck,
+  createTrainingOrder,
+  playTrainingChime,
+} from '../utils/trainingOrders';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
@@ -152,6 +161,103 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [orderSearch, setOrderSearch] = useState('');
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
 
+  // Isolated Staff Training Mode (100% in-memory, NEVER touches Cloudflare D1)
+  const [trainingMode, setTrainingMode] = useState(false);
+  const [trainingOrders, setTrainingOrders] = useState<Order[]>([]);
+  const [autoPopEnabled, setAutoPopEnabled] = useState(false);
+  const [trainingToast, setTrainingToast] = useState<string | null>(null);
+  const [trainingProgress, setTrainingProgress] = useState({
+    verifiedWhish: false,
+    advancedStatus: false,
+    markedCash: false,
+    completedOrder: false,
+  });
+
+  const showToast = (msg: string) => {
+    setTrainingToast(msg);
+    setTimeout(() => {
+      setTrainingToast((curr) => (curr === msg ? null : curr));
+    }, 3600);
+  };
+
+  const toggleTrainingMode = () => {
+    if (!trainingMode) {
+      setTrainingMode(true);
+      setTab('orders');
+      setOrderStatusFilter('all');
+      setPaymentFilter('all');
+      setOrderSearch('');
+      setTrainingOrders((prev) => (prev.length > 0 ? prev : createInitialTrainingDeck()));
+      playTrainingChime();
+      showToast(
+        isAr
+          ? 'تم تفعيل وضع التدريب — جميع الطلبات هنا تجريبية وآمنة للتدرب!'
+          : 'Training Mode enabled — all practice orders are isolated from live D1!',
+      );
+    } else {
+      setAutoPopEnabled(false);
+      setTrainingMode(false);
+      setTrainingToast(null);
+    }
+  };
+
+  const spawnTrainingOrder = (scenarioIdx?: number) => {
+    const nextOrder = createTrainingOrder(scenarioIdx);
+    setTrainingOrders((prev) => [nextOrder, ...prev]);
+    playTrainingChime();
+    showToast(
+      isAr
+        ? `وصل طلب تدريبي جديد: ${nextOrder.id} (${nextOrder.customer.name})`
+        : `New practice order arrived: ${nextOrder.id} (${nextOrder.customer.name})`,
+    );
+  };
+
+  // Optional auto-pop rush simulator (pops a new fake order every 15s during training)
+  useEffect(() => {
+    if (!trainingMode || !autoPopEnabled) return;
+    const timer = window.setInterval(() => {
+      const nextOrder = createTrainingOrder();
+      setTrainingOrders((prev) => [nextOrder, ...prev].slice(0, 20));
+      playTrainingChime();
+      setTrainingToast(
+        isAr
+          ? `وصل طلب تدريبي جديد تلقائياً: ${nextOrder.id}`
+          : `Auto-popped practice order: ${nextOrder.id}`,
+      );
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [trainingMode, autoPopEnabled, isAr]);
+
+  const activeOrders = trainingMode ? trainingOrders : data.orders;
+
+  const handleOrderStatusChange = (orderId: string, status: OrderStatus) => {
+    if (trainingMode) {
+      setTrainingOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+      setTrainingProgress((p) => ({
+        ...p,
+        advancedStatus: true,
+        completedOrder: p.completedOrder || status === 'completed',
+      }));
+      return;
+    }
+    updateOrderStatus(orderId, status);
+  };
+
+  const handleOrderPaymentChange = (orderId: string, paymentStatus: Order['paymentStatus']) => {
+    if (trainingMode) {
+      setTrainingOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, paymentStatus } : o)),
+      );
+      setTrainingProgress((p) => ({
+        ...p,
+        verifiedWhish: p.verifiedWhish || paymentStatus === 'whish_paid',
+        markedCash: p.markedCash || paymentStatus === 'cod_paid',
+      }));
+      return;
+    }
+    updateOrderPaymentStatus(orderId, paymentStatus);
+  };
+
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogSubFilter, setCatalogSubFilter] = useState('all');
 
@@ -161,10 +267,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [editingSubcategory, setEditingSubcategory] = useState<Subcategory | null>(null);
   const [editingPackaging, setEditingPackaging] = useState<PackagingOption | null>(null);
 
-  // Executive KPIs for Orders
+  // Executive KPIs for Orders (uses activeOrders so Training Mode is 100% live & interactive)
   const orderStats = useMemo(() => {
-    const active = data.orders.filter((o) => o.status !== 'cancelled');
-    const newCount = data.orders.filter((o) => o.status === 'new').length;
+    const active = activeOrders.filter((o) => o.status !== 'cancelled');
+    const newCount = activeOrders.filter((o) => o.status === 'new').length;
     const whishPaidOrders = active.filter((o) => o.paymentStatus === 'whish_paid');
     const whishPendingOrders = active.filter(
       (o) =>
@@ -182,11 +288,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       codCount: codOrders.length,
       codSum: codOrders.reduce((s, o) => s + o.internalEstimateTotalUsd, 0),
     };
-  }, [data.orders]);
+  }, [activeOrders]);
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
-    return data.orders.filter((o) => {
+    return activeOrders.filter((o) => {
       if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
       if (paymentFilter === 'whish_paid' && o.paymentStatus !== 'whish_paid') return false;
       if (
@@ -209,7 +315,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         (o.customer.area || '').toLowerCase().includes(q)
       );
     });
-  }, [data.orders, orderStatusFilter, paymentFilter, orderSearch]);
+  }, [activeOrders, orderStatusFilter, paymentFilter, orderSearch]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
@@ -230,7 +336,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   );
 
   const tabs: Array<{ id: AdminTab; ar: string; en: string; icon: React.ElementType; badge?: number }> = [
-    { id: 'orders', ar: 'الطلبات والمدفوعات', en: 'Orders & Payments', icon: ShoppingBag, badge: data.orders.length },
+    { id: 'orders', ar: 'الطلبات والمدفوعات', en: 'Orders & Payments', icon: ShoppingBag, badge: activeOrders.length },
     { id: 'inquiries', ar: 'رسائل العملاء', en: 'Inquiries', icon: Mail, badge: newInquiriesCount || inquiries.length },
     { id: 'catalog', ar: 'الكتالوج والأسعار', en: 'Catalog & Items', icon: Layers, badge: data.products.length },
     { id: 'categories', ar: 'التصنيفات', en: 'Categories', icon: FolderTree },
@@ -249,6 +355,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       description: { en: '', ar: '' },
       sellingMode: 'box_filling',
       pricePerKg: 28,
+      pieceWeightGrams: 18,
       pricePerUnit: 10,
       unitWeightGrams: 250,
       inStock: true,
@@ -317,6 +424,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       style={{ fontFamily: isAr ? "'Cairo', sans-serif" : "'Plus Jakarta Sans', sans-serif" }}
       className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6"
     >
+      {/* PERSISTENT FLOATING FLASHING RED TRAINING MODE INDICATOR (AR + EN) */}
+      {trainingMode && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="fixed bottom-20 md:bottom-5 inset-x-0 z-50 pointer-events-none flex justify-center px-4"
+        >
+          <div className="pointer-events-auto animate-training-flash inline-flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 px-4 sm:px-5 py-2.5 rounded-full border-2 text-white">
+            <span className="relative flex h-3 w-3 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-white" />
+            </span>
+            <span className="text-xs sm:text-sm font-extrabold tracking-wide flex flex-wrap items-center gap-2">
+              <span>وضع التدريب مفعّل</span>
+              <span className="opacity-70">·</span>
+              <span className="uppercase tracking-wider" dir="ltr">
+                TRAINING MODE
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={toggleTrainingMode}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-red-700 hover:bg-red-50 text-[11px] font-extrabold shadow-xs transition cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>خروج / Exit</span>
+            </button>
+          </div>
+        </div>
+      )}
       {/* EXECUTIVE TOP HEADER BAR — CLEAN, DARK LUXURY ACCENT */}
       <div className="rounded-2xl bg-[#241610] text-[#FAF6F0] p-4 sm:p-5 shadow-lg border border-[#967D59]/30 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -347,6 +484,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
           {/* Quick Controls Bar */}
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Staff Training Mode Toggle */}
+            <button
+              type="button"
+              onClick={toggleTrainingMode}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
+                trainingMode
+                  ? 'bg-violet-500 text-white border-violet-300 shadow-md shadow-violet-900/40'
+                  : 'bg-violet-500/20 border-violet-300/40 text-violet-100 hover:bg-violet-500/35'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4 shrink-0" />
+              <span>
+                {trainingMode
+                  ? isAr
+                    ? 'وضع التدريب: مفعّل'
+                    : 'Training Mode: ON'
+                  : isAr
+                    ? 'وضع التدريب للموظفين'
+                    : 'Staff Training Mode'}
+              </span>
+            </button>
+
             {/* Storefront Prices Quick Toggle */}
             <button
               type="button"
@@ -449,6 +608,144 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       {/* ===================================================================== */}
       {tab === 'orders' && (
         <div className="space-y-6">
+          {/* STAFF TRAINING MODE CONTROL BANNER */}
+          {trainingMode && (
+            <div className="rounded-3xl bg-gradient-to-br from-violet-950 via-[#2A1747] to-[#1E1338] text-white p-5 sm:p-6 border-2 border-violet-400/50 shadow-xl space-y-4 animate-card-in">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-400/20 border border-violet-300/40 text-violet-200 text-[11px] font-bold">
+                    <GraduationCap className="w-4 h-4" />
+                    <span>
+                      {isAr
+                        ? 'بيئة تدريب معزولة 100% — لا تؤثر على الطلبات الحقيقية في قاعدة البيانات'
+                        : '100% Isolated Practice Sandbox — Live Cloudflare D1 Orders Untouched'}
+                    </span>
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold">
+                    {isAr
+                      ? 'وضع تدريب الموظفين على إدارة الطلبات'
+                      : 'Staff Order-Handling Training Simulator'}
+                  </h2>
+                  <p className="text-xs text-violet-200/85">
+                    {isAr
+                      ? 'ولّد طلبات تجريبية فورية (ويش موني، الدفع عند الاستلام، أو طلبات جملة) ودع الفريق يتدرّب على التحقق من الإيصالات وتحديث الحالات بأمان تام.'
+                      : 'Pop in realistic practice orders (Whish Money verification, Cash on Delivery, or Bulk Quotes) so staff can safely practice every workflow.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => spawnTrainingOrder()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#1A1008] text-xs font-extrabold shadow-md transition cursor-pointer"
+                  >
+                    <BellRing className="w-4 h-4" />
+                    <span>{isAr ? '+ توليد طلب تجريبي الآن' : '+ Pop New Fake Order'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoPopEnabled((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      autoPopEnabled
+                        ? 'bg-emerald-500 text-white border-emerald-300'
+                        : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                    }`}
+                  >
+                    {autoPopEnabled ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    <span>
+                      {autoPopEnabled
+                        ? isAr
+                          ? 'إيقاف المحاكاة التلقائية'
+                          : 'Stop Auto-Pop (15s)'
+                        : isAr
+                          ? 'محاكاة تلقائية (كل 15ث)'
+                          : 'Auto-Pop Rush (15s)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrainingOrders(createInitialTrainingDeck());
+                      setTrainingProgress({
+                        verifiedWhish: false,
+                        advancedStatus: false,
+                        markedCash: false,
+                        completedOrder: false,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-violet-100 text-xs font-semibold border border-white/15 transition cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'إعادة التمرين' : 'Reset'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleTrainingMode}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-rose-500/80 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'إنهاء التدريب' : 'Exit Training'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Scenario Buttons + Staff Checklist */}
+              <div className="pt-3 border-t border-white/15 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-violet-300">
+                    {isAr ? 'توليد سيناريو محدد:' : 'Spawn scenario:'}
+                  </span>
+                  {[
+                    { idx: 0, ar: 'ويش + إيصال', en: 'Whish + Receipt' },
+                    { idx: 1, ar: 'دفع عند الاستلام', en: 'Cash on Delivery' },
+                    { idx: 2, ar: 'ويش مدفوع', en: 'Whish Paid' },
+                    { idx: 3, ar: 'جملة 18 كغ (مخفي)', en: '18kg Bulk Quote' },
+                  ].map((sc) => (
+                    <button
+                      key={sc.idx}
+                      type="button"
+                      onClick={() => spawnTrainingOrder(sc.idx)}
+                      className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/25 text-violet-100 text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      + {isAr ? sc.ar : sc.en}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  {[
+                    { ok: trainingProgress.verifiedWhish, ar: 'تأكيد ويش', en: 'Verify Whish' },
+                    { ok: trainingProgress.markedCash, ar: 'تحصيل نقدي', en: 'Collect Cash' },
+                    { ok: trainingProgress.advancedStatus, ar: 'تحديث الحالة', en: 'Advance Status' },
+                    { ok: trainingProgress.completedOrder, ar: 'إكمال طلب', en: 'Complete Order' },
+                  ].map((step, i) => (
+                    <span
+                      key={i}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold ${
+                        step.ok
+                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                          : 'bg-white/10 text-violet-200/75 border border-white/10'
+                      }`}
+                    >
+                      {step.ok ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                      <span>{isAr ? step.ar : step.en}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {trainingToast && (
+                <div className="px-4 py-2.5 rounded-2xl bg-amber-400/20 border border-amber-300/45 text-amber-100 text-xs font-bold flex items-center gap-2 animate-card-in">
+                  <BellRing className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>{trainingToast}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 4 Visual KPI Cards — Clickable Quick Filters! */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <button
@@ -629,7 +926,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)]'
                 }`}
               >
-                {isAr ? `كل الحالات (${data.orders.length})` : `All Statuses (${data.orders.length})`}
+                {isAr ? `كل الحالات (${activeOrders.length})` : `All Statuses (${activeOrders.length})`}
               </button>
               {ORDER_STATUSES.map((st) => (
                 <button
@@ -681,6 +978,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     <div className="p-4 sm:p-5 bg-[var(--bg-soft)]/55 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
+                          {trainingMode && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-violet-600 text-white">
+                              {isAr ? 'تدريب · PRACTICE' : 'PRACTICE'}
+                            </span>
+                          )}
                           <span className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)]" dir="ltr">
                             {order.id}
                           </span>
@@ -743,7 +1045,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         {needsWhishVerify && (
                           <button
                             type="button"
-                            onClick={() => updateOrderPaymentStatus(order.id, 'whish_paid')}
+                            onClick={() => handleOrderPaymentChange(order.id, 'whish_paid')}
                             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D61F4B] hover:bg-[#B8183F] text-white text-xs font-bold shadow-sm transition cursor-pointer"
                           >
                             <CheckCircle2 className="w-4 h-4" />
@@ -755,7 +1057,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         {canMarkCodPaid && (
                           <button
                             type="button"
-                            onClick={() => updateOrderPaymentStatus(order.id, 'cod_paid')}
+                            onClick={() => handleOrderPaymentChange(order.id, 'cod_paid')}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
                           >
                             <Banknote className="w-4 h-4" />
@@ -767,7 +1069,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         {stMeta.next && (
                           <button
                             type="button"
-                            onClick={() => updateOrderStatus(order.id, stMeta.next!)}
+                            onClick={() => handleOrderStatusChange(order.id, stMeta.next!)}
                             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#241610] hover:bg-[var(--accent)] text-[#FAF6F0] text-xs font-bold transition cursor-pointer"
                           >
                             <Check className="w-4 h-4" />
@@ -778,7 +1080,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         {/* Status Dropdown */}
                         <select
                           value={order.status}
-                          onChange={(e) => updateOrderStatus(order.id, e.target.value as OrderStatus)}
+                          onChange={(e) => handleOrderStatusChange(order.id, e.target.value as OrderStatus)}
                           aria-label="Order status"
                           className="px-3 py-2.5 rounded-xl text-xs font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer"
                         >
@@ -838,8 +1140,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                     <span className="inline-flex items-center gap-1.5">
                                       <Package className="w-4 h-4 text-[var(--accent)]" />
                                       {isAr ? 'علبة خاصة' : 'Custom Box'} (
-                                      {formatWeight(item.targetWeightGrams, adminLang)}) —{' '}
-                                      {tLoc(item.packagingNameSnapshot, adminLang)}
+                                      {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, adminLang)}
+                                      {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
+                                        ? ` / ${formatWeight(item.targetWeightGrams, adminLang)}`
+                                        : ''}
+                                      ) — {tLoc(item.packagingNameSnapshot, adminLang)}
                                     </span>
                                     <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
                                   </div>
@@ -854,6 +1159,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                           {tLoc(f.nameSnapshot, adminLang)}
                                         </span>
                                         <span className="font-extrabold text-[var(--accent)] shrink-0">
+                                          {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
                                           {formatWeight(f.grams, adminLang)}
                                         </span>
                                       </div>
@@ -947,20 +1253,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           </div>
                         </div>
 
-                        <a
-                          href={buildWhatsappUrl(
-                            order.customer.phone,
-                            isAr
-                              ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
-                              : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-bold text-xs flex items-center justify-center gap-2 transition"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                          <span>{isAr ? 'مراسلة العميل عبر واتساب' : 'Message Customer on WhatsApp'}</span>
-                        </a>
+                        {trainingMode ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              showToast(
+                                isAr
+                                  ? `محاكاة واتساب ناجحة للعميل ${order.customer.name} (لم يتم إرسال رسالة حقيقية).`
+                                  : `Simulated WhatsApp confirmation to ${order.customer.name} (no real message sent).`,
+                              )
+                            }
+                            className="w-full py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>
+                              {isAr ? 'محاكاة رسالة واتساب (تدريب)' : 'Simulate WhatsApp Reply (Practice)'}
+                            </span>
+                          </button>
+                        ) : (
+                          <a
+                            href={buildWhatsappUrl(
+                              order.customer.phone,
+                              isAr
+                                ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
+                                : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-bold text-xs flex items-center justify-center gap-2 transition"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>{isAr ? 'مراسلة العميل عبر واتساب' : 'Message Customer on WhatsApp'}</span>
+                          </a>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1894,16 +2219,43 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 <option value="unit_bar">{isAr ? 'بالقطعة (لوح / صينية)' : 'By Piece (Bar / Plate)'}</option>
               </select>
               {editingProduct.sellingMode === 'box_filling' ? (
-                <input
-                  type="number"
-                  step={0.5}
-                  value={editingProduct.pricePerKg ?? 0}
-                  onChange={(e) =>
-                    setEditingProduct({ ...editingProduct, pricePerKg: Number(e.target.value) || 0 })
-                  }
-                  placeholder={isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
-                  className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-                />
+                <>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                      {isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
+                    </label>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={editingProduct.pricePerKg ?? 0}
+                      onChange={(e) =>
+                        setEditingProduct({ ...editingProduct, pricePerKg: Number(e.target.value) || 0 })
+                      }
+                      placeholder={isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                      {isAr ? 'وزن القطعة الواحدة (غ)' : 'Piece Weight (g / pc)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={250}
+                      step={0.5}
+                      value={editingProduct.pieceWeightGrams ?? 18}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          pieceWeightGrams: Math.max(1, Number(e.target.value) || 18),
+                        })
+                      }
+                      placeholder={isAr ? 'وزن القطعة (غ)' : 'Piece weight (g)'}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                    />
+                  </div>
+                </>
               ) : (
                 <>
                   <input

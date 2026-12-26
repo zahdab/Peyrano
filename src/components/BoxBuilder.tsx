@@ -14,7 +14,15 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { CustomBoxFlavorSelection, Product } from '../types';
-import { computeBoxContentsCost, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import {
+  computeBoxContentsCost,
+  formatUsd,
+  formatWeight,
+  getAddPiecesForStep,
+  getApprox100gPieces,
+  getPieceWeightGrams,
+  tLoc,
+} from '../utils/calculations';
 import { CardSkeleton, Reveal } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -142,15 +150,20 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
   const targetGrams = Math.round(targetKg * 1000);
 
+  // `allocations` stores whole piece counts per productId
   const selectedFlavors: CustomBoxFlavorSelection[] = useMemo(() => {
     const list: CustomBoxFlavorSelection[] = [];
-    for (const [productId, grams] of Object.entries(allocations)) {
-      if (grams <= 0) continue;
+    for (const [productId, pieces] of Object.entries(allocations)) {
+      if (pieces <= 0) continue;
       const prod = data.products.find((p) => p.id === productId);
       if (!prod) continue;
+      const pieceW = getPieceWeightGrams(prod);
+      const grams = Math.round(pieces * pieceW);
       list.push({
         productId,
         nameSnapshot: prod.name,
+        pieces,
+        pieceWeightGrams: pieceW,
         grams,
         unitPricePer100g: (prod.pricePerKg ?? 0) / 10,
         imageUrl: prod.imageUrl,
@@ -164,9 +177,25 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     [selectedFlavors],
   );
 
-  const remainingGrams = targetGrams - filledGrams;
-  const isOverfilled = filledGrams > targetGrams;
-  const isExact = filledGrams === targetGrams && targetGrams >= 500;
+  const totalPieces = useMemo(
+    () => selectedFlavors.reduce((sum, f) => sum + (f.pieces ?? 0), 0),
+    [selectedFlavors],
+  );
+
+  const maxSelectedPieceWeight = useMemo(
+    () =>
+      selectedFlavors.reduce((maxW, f) => Math.max(maxW, f.pieceWeightGrams ?? 18), 18),
+    [selectedFlavors],
+  );
+
+  // Valid adding stops once filledGrams >= targetGrams (overshooting by at most < 1 piece).
+  // Excessive overfill only happens if the user shrinks the target box weight after filling.
+  const maxAllowedOverfill = Math.max(60, Math.ceil(maxSelectedPieceWeight * 1.5));
+  const remainingGrams = Math.max(0, targetGrams - filledGrams);
+  const slightExcessGrams = Math.max(0, filledGrams - targetGrams);
+  const isExcessivelyOverfilled = filledGrams > targetGrams + maxAllowedOverfill;
+  const isBoxReady = filledGrams >= targetGrams && !isExcessivelyOverfilled && targetGrams >= 500;
+  const canAddMore = filledGrams < targetGrams;
   const fillPercent = Math.min(100, Math.round((filledGrams / Math.max(targetGrams, 1)) * 100));
 
   const selectedPackaging =
@@ -191,54 +220,74 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     }
   };
 
-  const adjustFlavor = (product: Product, deltaGrams: number) => {
+  const addFlavorStep = (product: Product, customTargetStepGrams?: number) => {
+    if (!canAddMore) return;
+    const pieceW = getPieceWeightGrams(product);
+    const stepPieces = customTargetStepGrams
+      ? Math.min(
+          Math.max(1, Math.round(customTargetStepGrams / pieceW)),
+          Math.max(1, Math.ceil(remainingGrams / pieceW)),
+        )
+      : getAddPiecesForStep(pieceW, remainingGrams);
+    if (stepPieces <= 0) return;
+
+    setAllocations((prev) => ({
+      ...prev,
+      [product.id]: (prev[product.id] || 0) + stepPieces,
+    }));
+  };
+
+  const removeFlavorStep = (product: Product) => {
+    const pieceW = getPieceWeightGrams(product);
+    const approxStep = getApprox100gPieces(pieceW);
     setAllocations((prev) => {
       const current = prev[product.id] || 0;
-      let next = current + deltaGrams;
-      if (next < 0) next = 0;
-      if (deltaGrams > 0) {
-        const otherTotal = filledGrams - current;
-        const maxForThis = Math.max(0, targetGrams - otherTotal);
-        next = Math.min(next, maxForThis);
-      }
+      if (current <= 0) return prev;
+      const next = Math.max(0, current - approxStep);
       const copy = { ...prev };
-      if (next === 0) {
-        delete copy[product.id];
-      } else {
-        copy[product.id] = next;
-      }
+      if (next === 0) delete copy[product.id];
+      else copy[product.id] = next;
       return copy;
     });
   };
 
   const fillRestWith = (product: Product) => {
-    if (remainingGrams <= 0) return;
-    adjustFlavor(product, remainingGrams);
+    if (!canAddMore) return;
+    const pieceW = getPieceWeightGrams(product);
+    const piecesNeeded = Math.max(1, Math.ceil(remainingGrams / pieceW));
+    setAllocations((prev) => ({
+      ...prev,
+      [product.id]: (prev[product.id] || 0) + piecesNeeded,
+    }));
   };
 
   const handleTrimOverfill = () => {
-    let excess = filledGrams - targetGrams;
-    if (excess <= 0) return;
+    let currentTotal = filledGrams;
+    if (currentTotal <= targetGrams + maxAllowedOverfill) return;
     const next = { ...allocations };
     const keys = Object.keys(next).reverse();
     for (const k of keys) {
-      if (excess <= 0) break;
-      const cur = next[k];
-      const cut = Math.min(cur, excess);
-      const rem = cur - cut;
-      if (rem <= 0) delete next[k];
-      else next[k] = rem;
-      excess -= cut;
+      if (currentTotal <= targetGrams + maxSelectedPieceWeight) break;
+      const prod = data.products.find((p) => p.id === k);
+      const pieceW = prod ? getPieceWeightGrams(prod) : 18;
+      let pcs = next[k] || 0;
+      while (pcs > 0 && currentTotal - pieceW >= targetGrams) {
+        pcs -= 1;
+        currentTotal -= pieceW;
+      }
+      if (pcs <= 0) delete next[k];
+      else next[k] = pcs;
     }
     setAllocations(next);
   };
 
   const handleAddBoxToCart = () => {
-    if (!isExact || !selectedPackaging) return;
+    if (!isBoxReady || !selectedPackaging) return;
     addCustomBoxToCart({
       type: 'custom_box',
       boxId: `box-${Date.now().toString(36)}`,
       targetWeightGrams: targetGrams,
+      actualWeightGrams: filledGrams,
       flavors: selectedFlavors,
       packagingId: selectedPackaging.id,
       packagingNameSnapshot: selectedPackaging.name,
@@ -267,15 +316,15 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
               <Sparkles className="w-3.5 h-3.5" />
-              {lang === 'ar' ? 'مصمم العلب بالـ 100 غرام' : '100g-Precision Custom Box Builder'}
+              {lang === 'ar' ? 'مصمم العلب بوزن القطعة الفعلي' : 'Real Piece-Weight Custom Box Builder'}
             </span>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
               {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
               {lang === 'ar'
-                ? 'اتبع الخطوات الثلاث البسيطة: اختر وزن العلبة، املأها بنكهاتك المفضلة بوحدات 100غ، ثم اختر التغليف.'
-                : 'Three simple steps: choose your box weight, fill it in 100g increments across any collection, then choose your presentation box.'}
+                ? 'كل قطعة شوكولا لها وزنها الحقيقي بالغرام — كل إضافة تضيف أقرب عدد قطع إلى 100غ، وتتوقف الإضافة تلقائياً فور اكتمال أو تجاوز وزن العلبة بقليل.'
+                : 'Each chocolate is weighed by its real piece weight — every tap adds the closest whole-piece portion to ~100g, locking automatically once your box reaches or slightly exceeds your target weight.'}
             </p>
           </div>
 
@@ -315,21 +364,21 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             type="button"
             onClick={() => scrollToStep('builder-step-2')}
             className={`flex items-center gap-2.5 p-3 rounded-2xl border text-start transition cursor-pointer ${
-              isExact
-                ? 'bg-emerald-50/70 border-emerald-300'
+              isBoxReady
+                ? 'bg-emerald-500/10 border-emerald-500/45'
                 : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
             }`}
           >
             <span
               className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
-                isExact
+                isBoxReady
                   ? 'bg-emerald-600 text-white'
                   : filledGrams > 0
                     ? 'bg-[var(--accent)] text-white'
                     : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)]'
               }`}
             >
-              {isExact ? <Check className="w-4 h-4" /> : '2'}
+              {isBoxReady ? <Check className="w-4 h-4" /> : '2'}
             </span>
             <div className="min-w-0">
               <span className="block text-[11px] font-bold text-[var(--ink-primary)] truncate">
@@ -489,21 +538,21 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
           <div className="flex items-center gap-3">
             <span
               className={`w-9 h-9 rounded-full text-sm font-bold flex items-center justify-center shrink-0 shadow-xs ${
-                isExact
+                isBoxReady
                   ? 'bg-emerald-600 text-white'
                   : 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
               }`}
             >
-              {isExact ? <Check className="w-4 h-4" /> : '2'}
+              {isBoxReady ? <Check className="w-4 h-4" /> : '2'}
             </span>
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
-                {lang === 'ar' ? 'الخطوة الثانية · التعبئة بالـ 100 غرام' : 'Step 2 of 3 · Mix Your Flavors'}
+                {lang === 'ar' ? 'الخطوة الثانية · بوزن القطعة الفعلي (~100غ)' : 'Step 2 of 3 · Real Piece Weight (~100g Steps)'}
               </span>
               <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)] leading-tight">
                 {lang === 'ar'
-                  ? `املأ علبتك (${formatWeight(targetGrams, lang)}) بوحدات 100 غرام`
-                  : `Fill Your ${formatWeight(targetGrams, lang)} Box in 100g Units`}
+                  ? `املأ علبتك (${formatWeight(targetGrams, lang)}) بالقطع الفعلية`
+                  : `Fill Your ${formatWeight(targetGrams, lang)} Box by Real Piece Weight`}
               </h2>
             </div>
           </div>
@@ -535,23 +584,29 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 </span>
               </span>
 
-              {isOverfilled ? (
+              {isExcessivelyOverfilled ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   {lang === 'ar'
-                    ? `زيادة ${formatWeight(filledGrams - targetGrams, lang)}`
-                    : `Overfilled by ${formatWeight(filledGrams - targetGrams, lang)}`}
+                    ? `زيادة ${formatWeight(slightExcessGrams, lang)}`
+                    : `Overfilled by ${formatWeight(slightExcessGrams, lang)}`}
                 </span>
-              ) : isExact ? (
+              ) : isBoxReady ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
                   <Check className="w-3.5 h-3.5" />
-                  {lang === 'ar' ? 'العلبة مكتملة وجاهزة!' : 'Box Complete & Ready'}
+                  {slightExcessGrams > 0
+                    ? lang === 'ar'
+                      ? `العلبة مكتملة (+${slightExcessGrams}غ · ${totalPieces} قطعة)`
+                      : `Box Full (+${slightExcessGrams}g · ${totalPieces} pcs)`
+                    : lang === 'ar'
+                      ? `العلبة مكتملة (${totalPieces} قطعة)`
+                      : `Box Full (${totalPieces} pcs)`}
                 </span>
               ) : (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-secondary)]">
                   {lang === 'ar'
-                    ? `متبقي ${formatWeight(remainingGrams, lang)}`
-                    : `${formatWeight(remainingGrams, lang)} remaining`}
+                    ? `متبقي ~${formatWeight(remainingGrams, lang)}${totalPieces > 0 ? ` · ${totalPieces} قطعة` : ''}`
+                    : `~${formatWeight(remainingGrams, lang)} remaining${totalPieces > 0 ? ` · ${totalPieces} pcs` : ''}`}
                 </span>
               )}
 
@@ -569,7 +624,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 {showPrices ? (
                   <>
                     <span className="block text-[10px] text-[var(--ink-muted)] leading-none">
-                      {lang === 'ar' ? 'تقدير العلبة' : 'Box Total'}
+                      {lang === 'ar' ? 'السعر الفعلي للعلبة' : 'Actual Box Total'}
                     </span>
                     <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
                       {formatUsd(totalBoxCost)}
@@ -584,10 +639,10 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
               <button
                 type="button"
-                disabled={!isExact}
+                disabled={!isBoxReady}
                 onClick={handleAddBoxToCart}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition ${
-                  isExact
+                  isBoxReady
                     ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
                     : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
                 }`}
@@ -602,12 +657,12 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             <div
               style={{ width: `${fillPercent}%` }}
               className={`h-full rounded-full transition-all duration-300 ${
-                isOverfilled ? 'bg-red-600' : isExact ? 'bg-emerald-600' : 'bg-[var(--accent)]'
+                isExcessivelyOverfilled ? 'bg-red-600' : isBoxReady ? 'bg-emerald-600' : 'bg-[var(--accent)]'
               }`}
             />
           </div>
 
-          {isOverfilled && (
+          {isExcessivelyOverfilled && (
             <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
@@ -643,7 +698,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                   key={f.productId}
                   className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
                 >
-                  <span className="font-bold text-[var(--accent)]">{formatWeight(f.grams, lang)}</span>
+                  <span className="font-bold text-[var(--accent)]">
+                    {f.pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(f.grams, lang)}
+                  </span>
                   <span className="truncate max-w-[150px]">{tLoc(f.nameSnapshot, lang)}</span>
                 </span>
               ))}
@@ -697,14 +754,21 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {displayedProducts.map((prod, idx) => {
-                const grams = allocations[prod.id] || 0;
+                const pieces = allocations[prod.id] || 0;
+                const pieceW = getPieceWeightGrams(prod);
+                const grams = Math.round(pieces * pieceW);
+                const approxStepPcs = getApprox100gPieces(pieceW);
+                const nextAddPcs = getAddPiecesForStep(pieceW, remainingGrams);
+                const nextAddGrams = Math.round(nextAddPcs * pieceW);
+                const fillRestPcs = canAddMore ? Math.max(1, Math.ceil(remainingGrams / pieceW)) : 0;
+                const fillRestGrams = Math.round(fillRestPcs * pieceW);
                 const per100g = (prod.pricePerKg ?? 0) / 10;
                 return (
                   <div
                     key={`${selectedSub}-${prod.id}`}
                     style={{ animationDelay: `${(idx % FLAVOR_BATCH_SIZE) * 35}ms` }}
                     className={`atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col ${
-                      grams > 0 ? 'ring-2 ring-[var(--accent)] border-[var(--accent)]' : ''
+                      pieces > 0 ? 'ring-2 ring-[var(--accent)] border-[var(--accent)]' : ''
                     }`}
                   >
                     <div className="relative aspect-[4/3] bg-white overflow-hidden">
@@ -713,9 +777,12 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         alt={tLoc(prod.name, lang)}
                         className="w-full h-full object-cover"
                       />
-                      {grams > 0 && (
+                      <span className="absolute top-2.5 start-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#170D08]/80 text-[#FAF4EC] backdrop-blur-xs">
+                        {lang === 'ar' ? `${pieceW}غ / قطعة` : `${pieceW}g / pc`}
+                      </span>
+                      {pieces > 0 && (
                         <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
-                          {formatWeight(grams, lang)}
+                          {pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(grams, lang)}
                         </span>
                       )}
                       {prod.skuCode && (
@@ -733,7 +800,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
                           {tLoc(prod.description, lang)}
                         </p>
-                        <div className="pt-0.5">
+                        <div className="pt-0.5 flex flex-wrap items-center justify-between gap-1">
                           {showPrices ? (
                             <span className="text-xs font-bold text-[var(--accent)]">
                               {formatUsd(per100g)} / 100g{' '}
@@ -746,6 +813,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                               {lang === 'ar' ? 'التسعير عند التأكيد' : 'Custom Quote'}
                             </span>
                           )}
+                          <span className="text-[10px] font-medium text-[var(--ink-muted)]">
+                            ~100g ≈ {approxStepPcs} {lang === 'ar' ? 'قطع' : 'pcs'} ({Math.round(approxStepPcs * pieceW)}g)
+                          </span>
                         </div>
                       </div>
 
@@ -753,48 +823,61 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         <div className="flex items-center justify-between gap-1.5">
                           <button
                             type="button"
-                            disabled={grams === 0}
-                            onClick={() => adjustFlavor(prod, -100)}
+                            disabled={pieces === 0}
+                            onClick={() => removeFlavorStep(prod)}
                             className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] disabled:opacity-35 transition cursor-pointer"
                           >
                             <Minus className="w-3.5 h-3.5" />
-                            <span>100g</span>
+                            <span>{Math.min(pieces || approxStepPcs, approxStepPcs)}</span>
                           </button>
 
-                          <span className="text-xs font-bold text-[var(--ink-primary)] min-w-[44px] text-center">
-                            {grams > 0 ? formatWeight(grams, lang) : '0g'}
-                          </span>
+                          <div className="text-center min-w-[60px]">
+                            <span className="block text-xs font-bold text-[var(--ink-primary)] leading-tight">
+                              {grams > 0 ? formatWeight(grams, lang) : '0g'}
+                            </span>
+                            {pieces > 0 && (
+                              <span className="block text-[10px] text-[var(--ink-muted)] leading-tight">
+                                {pieces} {lang === 'ar' ? 'قطعة' : 'pcs'}
+                              </span>
+                            )}
+                          </div>
 
                           <button
                             type="button"
-                            disabled={remainingGrams < 100}
-                            onClick={() => adjustFlavor(prod, 100)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
+                            disabled={!canAddMore}
+                            onClick={() => addFlavorStep(prod)}
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] hover:text-[#170D08] disabled:opacity-35 transition cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>100g</span>
+                            <span>
+                              {canAddMore
+                                ? `${nextAddGrams}g`
+                                : lang === 'ar'
+                                  ? 'مكتمل'
+                                  : 'Full'}
+                            </span>
                           </button>
                         </div>
 
                         <div className="flex flex-wrap gap-1.5">
-                          {targetGrams >= 2000 && remainingGrams >= 500 && (
+                          {canAddMore && targetGrams >= 2000 && remainingGrams >= 500 && (
                             <button
                               type="button"
-                              onClick={() => adjustFlavor(prod, 500)}
+                              onClick={() => addFlavorStep(prod, 500)}
                               className="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                             >
-                              +500g
+                              ~+500g
                             </button>
                           )}
-                          {remainingGrams > 0 && (
+                          {canAddMore && (
                             <button
                               type="button"
                               onClick={() => fillRestWith(prod)}
                               className="flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold border border-[var(--accent)]/40 text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                             >
                               {lang === 'ar'
-                                ? `املأ الباقي (${formatWeight(remainingGrams, lang)})`
-                                : `Fill Rest (${formatWeight(remainingGrams, lang)})`}
+                                ? `املأ الباقي (${fillRestPcs} ق · ${formatWeight(fillRestGrams, lang)})`
+                                : `Fill Rest (${fillRestPcs} pcs · ${formatWeight(fillRestGrams, lang)})`}
                             </button>
                           )}
                         </div>
@@ -945,27 +1028,27 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[var(--border-subtle)]">
             <div className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              {isExact ? (
-                <span className="font-semibold text-emerald-700">
+              {isBoxReady ? (
+                <span className="font-semibold text-emerald-600">
                   {lang === 'ar'
-                    ? `العلبة جاهزة (${formatWeight(targetGrams, lang)} · ${selectedFlavors.length} نكهات)`
-                    : `Ready to add (${formatWeight(targetGrams, lang)} · ${selectedFlavors.length} flavors)`}
+                    ? `العلبة جاهزة (${formatWeight(filledGrams, lang)} فعلي · ${totalPieces} قطعة · ${selectedFlavors.length} نكهات)`
+                    : `Ready to add (${formatWeight(filledGrams, lang)} actual · ${totalPieces} pcs · ${selectedFlavors.length} flavors)`}
                 </span>
               ) : (
                 <span>
                   {lang === 'ar'
-                    ? `أكمل تعبئة ${formatWeight(Math.max(0, remainingGrams), lang)} لتفعيل زر الإضافة للسلة.`
-                    : `Fill remaining ${formatWeight(Math.max(0, remainingGrams), lang)} to unlock Add to Cart.`}
+                    ? `أكمل تعبئة ~${formatWeight(Math.max(0, remainingGrams), lang)} لتفعيل زر الإضافة للسلة.`
+                    : `Fill remaining ~${formatWeight(Math.max(0, remainingGrams), lang)} to unlock Add to Cart.`}
                 </span>
               )}
             </div>
 
             <button
               type="button"
-              disabled={!isExact}
+              disabled={!isBoxReady}
               onClick={handleAddBoxToCart}
               className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold transition ${
-                isExact
+                isBoxReady
                   ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
                   : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
               }`}

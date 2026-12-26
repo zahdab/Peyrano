@@ -276,6 +276,45 @@ for (const sub of INITIAL_SUBCATEGORIES) {
   SUBCAT_TO_CAT[sub.id] = { categoryId: sub.categoryId, mode: sub.defaultSellingMode };
 }
 
+export const DEFAULT_PIECE_WEIGHT_BY_SUBCATEGORY: Record<string, number> = {
+  'sub-belgian': 18,
+  'sub-peyrano': 16,
+  'sub-special': 17,
+  'sub-transparent': 22,
+  'sub-verdi': 19,
+  'sub-ashta': 24,
+  'sub-sorina': 15,
+  'sub-special-a4': 14,
+  'sub-baby': 13,
+  'sub-lotus': 28,
+  'sub-oreo': 28,
+  'sub-adicto': 26,
+  'sub-tarts': 32,
+  'sub-biscuit-balls': 22,
+  'sub-cookies': 26,
+  'sub-dates': 24,
+  'sub-malban': 35,
+  'sub-marzipan': 28,
+  'sub-dragge': 8,
+  'sub-candies': 12,
+  'sub-mixed-nuts': 11,
+};
+
+export function inferDefaultPieceWeightGrams(subcategoryId: string, enName = ''): number {
+  const base = DEFAULT_PIECE_WEIGHT_BY_SUBCATEGORY[subcategoryId] ?? 18;
+  const lower = enName.toLowerCase();
+  if (lower.includes('spoon') || lower.includes('cone') || lower.includes('cup')) {
+    return Math.min(40, base + 4);
+  }
+  if (lower.includes('thick') || lower.includes('rocher') || lower.includes('truffle')) {
+    return Math.min(40, base + 3);
+  }
+  if (lower.includes('mini') || lower.includes('small')) {
+    return Math.max(8, base - 3);
+  }
+  return base;
+}
+
 export const INITIAL_PRODUCTS: Product[] = RAW_PEYRANO_PRODUCTS.map(
   ([id, subcategoryId, enName, arName, enDesc, arDesc, price, imgFiles, unitWeightGrams, variants]) => {
     const meta = SUBCAT_TO_CAT[subcategoryId] || { categoryId: 'cat-chocolates', mode: 'box_filling' };
@@ -306,6 +345,7 @@ export const INITIAL_PRODUCTS: Product[] = RAW_PEYRANO_PRODUCTS.map(
       description: { en: enDesc, ar: arDesc },
       sellingMode: 'box_filling',
       pricePerKg: price,
+      pieceWeightGrams: inferDefaultPieceWeightGrams(subcategoryId, enName),
       inStock: true,
       imageUrl: fullImages[0],
       gallery: fullImages,
