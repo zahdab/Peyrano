@@ -9,17 +9,28 @@ interface AdminAuthGateProps {
 }
 
 export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({ children }) => {
-  const { loadAdminBootstrap } = useStore();
+  const { loadAdminBootstrap, lang, setLang, toggleLang } = useStore();
   const [status, setStatus] = useState<AdminStatusResponse | null>(null);
   const [checking, setChecking] = useState(true);
-  const [uiLang, setUiLang] = useState<'ar' | 'en'>('ar');
   const [email, setEmail] = useState('info@challouf.com');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const isAr = uiLang === 'ar';
+  // Arabic-first default on direct /admin visits unless user explicitly chose a language
+  useEffect(() => {
+    try {
+      if (!sessionStorage.getItem('peyrano_lang_explicit') && lang !== 'ar') {
+        setLang('ar');
+        sessionStorage.removeItem('peyrano_lang_explicit');
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const isAr = lang === 'ar';
 
   const checkStatus = async () => {
     setChecking(true);
@@ -131,7 +142,7 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({ children }) => {
 
           <button
             type="button"
-            onClick={() => setUiLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+            onClick={toggleLang}
             className="px-2.5 py-1 rounded-full text-xs font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)] cursor-pointer"
           >
             {isAr ? 'EN' : 'عربي'}

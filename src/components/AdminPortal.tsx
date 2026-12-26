@@ -133,6 +133,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     data,
     inquiries,
     dbConnected,
+    lang,
+    toggleLang,
     updateSettings,
     updateSiteMedia,
     upsertCategory,
@@ -151,8 +153,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   } = useStore();
   const [resetting, setResetting] = useState(false);
 
-  // Arabic-first Admin experience (defaults to Arabic RTL, 1-click toggle to English)
-  const [adminLang, setAdminLang] = useState<Language>('ar');
+  // Synced with global language toggle (Arabic-first default, instant switch to English via top bar or Admin bar)
+  const adminLang: Language = lang;
   const isAr = adminLang === 'ar';
 
   const [tab, setTab] = useState<AdminTab>('orders');
@@ -549,10 +551,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </select>
             </div>
 
-            {/* Admin Language Toggle (Arabic-first default) */}
+            {/* Admin Language Toggle (Synced with Top Navbar) */}
             <button
               type="button"
-              onClick={() => setAdminLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+              onClick={toggleLang}
               className="px-3.5 py-2 rounded-full text-xs font-bold bg-[#C4A472] text-[#241610] hover:bg-[#D4B684] transition cursor-pointer"
             >
               {isAr ? 'English' : 'العربية'}

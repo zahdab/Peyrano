@@ -180,8 +180,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [data.settings.activeTheme, colorMode]);
 
-  const setLang = (next: Language) => setLangState(next);
-  const toggleLang = () => setLangState((prev) => (prev === 'en' ? 'ar' : 'en'));
+  const setLang = (next: Language) => {
+    try {
+      sessionStorage.setItem('peyrano_lang_explicit', '1');
+    } catch {
+      // ignore
+    }
+    setLangState(next);
+  };
+  const toggleLang = () => {
+    try {
+      sessionStorage.setItem('peyrano_lang_explicit', '1');
+    } catch {
+      // ignore
+    }
+    setLangState((prev) => (prev === 'en' ? 'ar' : 'en'));
+  };
   const setColorMode = (next: ColorMode) => setColorModeState(next);
   const toggleColorMode = () => setColorModeState((prev) => (prev === 'light' ? 'dark' : 'light'));
 
