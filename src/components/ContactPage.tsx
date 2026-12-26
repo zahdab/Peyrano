@@ -333,7 +333,7 @@ export const ContactPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] disabled:opacity-60 text-[#FAF6F0] text-sm font-semibold shadow-md transition cursor-pointer"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] disabled:opacity-60 text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-semibold shadow-md transition cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
                     <span>
@@ -420,7 +420,7 @@ export const ContactPage: React.FC = () => {
                     href="https://www.instagram.com/chocolatepeyrano/"
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition"
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition"
                   >
                     Instagram
                   </a>
@@ -428,7 +428,7 @@ export const ContactPage: React.FC = () => {
                     href="https://www.facebook.com/profile.php?id=61579405877771"
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition"
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition"
                   >
                     Facebook
                   </a>
@@ -436,7 +436,7 @@ export const ContactPage: React.FC = () => {
                     href="https://www.tiktok.com/@peyranochocolate?lang=en"
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition"
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition"
                   >
                     TikTok
                   </a>

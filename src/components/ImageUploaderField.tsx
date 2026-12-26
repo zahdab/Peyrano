@@ -57,7 +57,7 @@ export const ImageUploaderField: React.FC<ImageUploaderFieldProps> = ({
               type="button"
               onClick={() => inputRef.current?.click()}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--ink-primary)] text-[#FAF6F0] hover:opacity-90 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:opacity-90 transition cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               {busy

@@ -1749,7 +1749,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         <button
                           type="button"
                           onClick={() => updateInquiryStatus(inq.id, isNew ? 'replied' : 'new')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-xs font-bold transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>

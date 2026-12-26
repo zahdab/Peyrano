@@ -20,6 +20,7 @@ import { SmartImage } from './SmartImage';
 
 interface BoxBuilderProps {
   initialSubcategoryId?: string;
+  initialWeightKg?: number;
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
 }
@@ -37,14 +38,19 @@ const FLAVOR_BATCH_SIZE = 16;
 
 export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   initialSubcategoryId,
+  initialWeightKg,
   onSubcategoryChange,
   onBoxAdded,
 }) => {
   const { data, lang, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
 
-  const [targetKg, setTargetKg] = useState<number>(1);
-  const [customKgInput, setCustomKgInput] = useState<string>('1');
+  const clampedInitKg =
+    initialWeightKg && initialWeightKg >= 0.5 && initialWeightKg <= 10000
+      ? Math.round(initialWeightKg * 10) / 10
+      : 1;
+  const [targetKg, setTargetKg] = useState<number>(clampedInitKg);
+  const [customKgInput, setCustomKgInput] = useState<string>(String(clampedInitKg));
   const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(FLAVOR_BATCH_SIZE);
@@ -62,6 +68,14 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   useEffect(() => {
     setSelectedSub(initialSubcategoryId || 'all');
   }, [initialSubcategoryId]);
+
+  useEffect(() => {
+    if (initialWeightKg && initialWeightKg >= 0.5 && initialWeightKg <= 10000) {
+      const normalized = Math.round(initialWeightKg * 10) / 10;
+      setTargetKg(normalized);
+      setCustomKgInput(String(normalized));
+    }
+  }, [initialWeightKg]);
 
   const handleSelectSub = (subId: string) => {
     setSelectedSub(subId);
@@ -284,7 +298,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             onClick={() => scrollToStep('builder-step-1')}
             className="flex items-center gap-2.5 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--accent)]/45 text-start hover:border-[var(--accent)] transition cursor-pointer"
           >
-            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-xs font-bold flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-bold flex items-center justify-center shrink-0">
               1
             </span>
             <div className="min-w-0">
@@ -367,7 +381,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
+            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
               1
             </span>
             <div>
@@ -401,7 +415,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 onClick={() => handleWeightPreset(preset.kg)}
                 className={`p-3 rounded-xl text-start border transition cursor-pointer ${
                   active
-                    ? 'bg-[var(--ink-primary)] text-[#FAF6F0] border-[var(--ink-primary)] shadow-md ring-2 ring-[var(--accent)]/40'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)] shadow-md ring-2 ring-[var(--accent)]/40'
                     : 'bg-[var(--bg-soft)]/70 text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/50'
                 }`}
               >
@@ -409,9 +423,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                   <span className="text-sm sm:text-base font-bold">
                     {lang === 'ar' ? `${preset.kg} كغ` : `${preset.kg} kg`}
                   </span>
-                  {active && <Check className="w-3.5 h-3.5 text-[#DFC291]" />}
+                  {active && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
                 </div>
-                <span className={`block text-[11px] mt-0.5 ${active ? 'text-[#DFD5C7]' : 'text-[var(--ink-muted)]'}`}>
+                <span className={`block text-[11px] mt-0.5 ${active ? 'opacity-80' : 'text-[var(--ink-muted)]'}`}>
                   {lang === 'ar' ? preset.hintAr : preset.hintEn}
                 </span>
               </button>
@@ -431,7 +445,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 type="button"
                 aria-label="Decrease weight by 0.5 kg"
                 onClick={() => handleWeightPreset(targetKg - 0.5)}
-                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition cursor-pointer"
               >
                 <Minus className="w-3 h-3" />
               </button>
@@ -443,13 +457,13 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 step={0.1}
                 value={customKgInput}
                 onChange={(e) => handleCustomKgChange(e.target.value)}
-                className="w-full min-w-[48px] px-1.5 py-1 rounded-lg bg-white border border-[var(--border-subtle)] text-center text-xs font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full min-w-[48px] px-1.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center text-xs font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
               />
               <button
                 type="button"
                 aria-label="Increase weight by 0.5 kg"
                 onClick={() => handleWeightPreset(targetKg + 0.5)}
-                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+                className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition cursor-pointer"
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -477,7 +491,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
               className={`w-9 h-9 rounded-full text-sm font-bold flex items-center justify-center shrink-0 shadow-xs ${
                 isExact
                   ? 'bg-emerald-600 text-white'
-                  : 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+                  : 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
               }`}
             >
               {isExact ? <Check className="w-4 h-4" /> : '2'}
@@ -574,7 +588,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 onClick={handleAddBoxToCart}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition ${
                   isExact
-                    ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
+                    ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
                     : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
                 }`}
               >
@@ -644,7 +658,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             onClick={() => handleSelectSub('all')}
             className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               selectedSub === 'all'
-                ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+                ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
                 : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
             }`}
           >
@@ -741,7 +755,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                             type="button"
                             disabled={grams === 0}
                             onClick={() => adjustFlavor(prod, -100)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-white disabled:opacity-35 transition cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] disabled:opacity-35 transition cursor-pointer"
                           >
                             <Minus className="w-3.5 h-3.5" />
                             <span>100g</span>
@@ -755,7 +769,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                             type="button"
                             disabled={remainingGrams < 100}
                             onClick={() => adjustFlavor(prod, 100)}
-                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] disabled:opacity-35 transition cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>100g</span>
@@ -822,7 +836,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
           className="scroll-mt-20 atelier-card rounded-2xl p-5 sm:p-6 space-y-5"
         >
           <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
+            <span className="w-9 h-9 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-sm font-bold flex items-center justify-center shrink-0 shadow-xs">
               3
             </span>
             <div>
@@ -952,7 +966,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
               onClick={handleAddBoxToCart}
               className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold transition ${
                 isExact
-                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] shadow-md cursor-pointer'
+                  ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
                   : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
               }`}
             >

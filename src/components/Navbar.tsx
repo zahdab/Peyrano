@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gift, Home, LayoutGrid, Search, ShoppingBag } from 'lucide-react';
+import { Gift, Home, LayoutGrid, Moon, Search, ShoppingBag, Sun } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { computeCartWeightGrams, formatWeight } from '../utils/calculations';
@@ -19,7 +19,7 @@ const NAV_LINKS = [
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
-  const { data, lang, toggleLang, cart } = useStore();
+  const { data, lang, toggleLang, colorMode, toggleColorMode, cart } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
   const totalItems = cart.reduce((acc, item) => acc + (item.type === 'unit_bar' ? item.quantity : 1), 0);
@@ -63,7 +63,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
                   to={item.path}
                   className={`px-3 py-1.5 rounded-full text-xs lg:text-[13px] font-medium transition ${
                     active
-                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0] shadow-xs'
+                      ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] shadow-xs'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-soft)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
@@ -73,7 +73,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             })}
           </nav>
 
-          {/* Actions (End) — Mobile stays compact: EN/AR + Cart badge */}
+          {/* Actions (End) — Search, Theme Mode, EN/AR + Cart badge */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -82,6 +82,28 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
               className="hidden sm:inline-flex items-center justify-center p-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
             >
               <Search className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleColorMode}
+              aria-label={
+                colorMode === 'dark'
+                  ? lang === 'ar'
+                    ? 'التبديل إلى الوضع الفاتح'
+                    : 'Switch to light mode'
+                  : lang === 'ar'
+                    ? 'التبديل إلى الوضع الداكن'
+                    : 'Switch to dark mode'
+              }
+              title={colorMode === 'dark' ? 'Light Mode' : 'Dark Mode'}
+              className="inline-flex items-center justify-center p-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition cursor-pointer"
+            >
+              {colorMode === 'dark' ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
             </button>
 
             <button
@@ -95,7 +117,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--ink-secondary)] transition shadow-xs cursor-pointer"
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] hover:text-[#170D08] transition shadow-xs cursor-pointer"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span className="hidden sm:inline text-xs font-semibold">
@@ -106,7 +128,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
                     : 'Cart'}
               </span>
               {totalItems > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-white">
+                <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[#170D08]">
                   {totalItems}
                 </span>
               )}

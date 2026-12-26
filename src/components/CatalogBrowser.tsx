@@ -123,7 +123,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
           onClick={() => handleSelectSub('all')}
           className={`px-3.5 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
             selectedSub === 'all'
-              ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
               : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
           }`}
         >
@@ -213,7 +213,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     <button
                       type="button"
                       onClick={() => updateUnitBarQuantity(prod, 1)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] text-[11px] font-semibold transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] text-[11px] font-semibold transition cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                       <span>{lang === 'ar' ? 'أضف' : 'Add'}</span>
@@ -354,7 +354,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                       updateUnitBarQuantity(activeProduct, 1);
                       setActiveProduct(null);
                     }}
-                    className="w-full py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-sm font-semibold transition cursor-pointer"
+                    className="w-full py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-semibold transition cursor-pointer"
                   >
                     {lang === 'ar' ? 'أضف إلى السلة' : 'Add to Cart'}
                   </button>
@@ -366,7 +366,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                       setActiveProduct(null);
                       onStartBoxWithSubcategory(subId);
                     }}
-                    className="w-full py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-sm font-semibold transition cursor-pointer"
+                    className="w-full py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-semibold transition cursor-pointer"
                   >
                     {lang === 'ar' ? 'أضف هذه التشكيلة إلى علبتك الخاصة' : 'Select in Custom Box Builder'}
                   </button>

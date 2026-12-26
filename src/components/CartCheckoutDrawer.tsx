@@ -339,7 +339,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       onClose();
                       onStartBuilding();
                     }}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] text-sm font-semibold hover:bg-[var(--accent)] transition cursor-pointer"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-sm font-semibold hover:bg-[var(--accent)] transition cursor-pointer"
                   >
                     <Gift className="w-4 h-4" />
                     <span>{lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Build a Custom Box'}</span>
@@ -466,7 +466,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateUnitBarQuantity(matchedProd, -1, item.variant)}
-                                    className="p-1 rounded-full hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+                                    className="p-1 rounded-full hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" />
                                   </button>
@@ -476,7 +476,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateUnitBarQuantity(matchedProd, 1, item.variant)}
-                                    className="p-1 rounded-full hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
+                                    className="p-1 rounded-full hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>
@@ -998,7 +998,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     onClick={() => setPreviewEmailTab('customer')}
                     className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer ${
                       previewEmailTab === 'customer'
-                        ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
                         : 'text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
                     }`}
                   >
@@ -1010,7 +1010,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     onClick={() => setPreviewEmailTab('admin')}
                     className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer ${
                       previewEmailTab === 'admin'
-                        ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
+                        ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
                         : 'text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
                     }`}
                   >
@@ -1117,7 +1117,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
-                className="w-full py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-sm font-semibold transition shadow-md cursor-pointer"
+                className="w-full py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-semibold transition shadow-md cursor-pointer"
               >
                 {lang === 'ar' ? 'المتابعة لإتمام الطلب والدفع' : 'Proceed to Checkout & Payment'}
               </button>
@@ -1129,7 +1129,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 className={`w-full py-3.5 rounded-full text-sm font-semibold transition shadow-md cursor-pointer disabled:opacity-60 ${
                   paymentMethod === 'whish'
                     ? 'bg-[#D61F4B] hover:bg-[#B8183F] text-white'
-                    : 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0]'
+                    : 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08]'
                 }`}
               >
                 {submittingOrder

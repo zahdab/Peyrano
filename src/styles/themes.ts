@@ -21,25 +21,40 @@ export interface FestiveThemeConfig {
   };
 }
 
+export const DARK_MODE_BASE_VARS = {
+  '--bg-surface': '#110A07',
+  '--bg-elevated': '#1D120D',
+  '--bg-soft': '#281912',
+  '--ink-primary': '#FAF4EC',
+  '--ink-secondary': '#E2D4C4',
+  '--ink-muted': '#B19C8B',
+  '--accent': '#D9AA5C',
+  '--accent-hover': '#E8BC73',
+  '--accent-soft': 'rgba(217, 170, 92, 0.16)',
+  '--banner-bg': '#24150E',
+  '--banner-ink': '#F5DFB3',
+  '--border-subtle': 'rgba(250, 244, 236, 0.14)',
+};
+
 export const FESTIVE_THEMES: Record<FestiveThemeId, FestiveThemeConfig> = {
   classic: {
     id: 'classic',
     name: { en: 'Classic Atelier (Off)', ar: 'الكلاسيكي الأصلي' },
     ribbonText: { en: '', ar: '' },
-    swatch: '#967D59',
+    swatch: '#A6722E',
     vars: {
-      '--bg-surface': '#FAF6F0',
+      '--bg-surface': '#F5EFE6',
       '--bg-elevated': '#FFFFFF',
-      '--bg-soft': '#F2EAE0',
-      '--ink-primary': '#241610',
-      '--ink-secondary': '#4A3225',
-      '--ink-muted': '#7B675A',
-      '--accent': '#967D59',
-      '--accent-hover': '#7F6847',
-      '--accent-soft': '#EFE6D8',
-      '--banner-bg': '#241610',
-      '--banner-ink': '#FAF6F0',
-      '--border-subtle': 'rgba(43, 28, 20, 0.10)',
+      '--bg-soft': '#EAE0D2',
+      '--ink-primary': '#170D08',
+      '--ink-secondary': '#3B2519',
+      '--ink-muted': '#614C40',
+      '--accent': '#A6722E',
+      '--accent-hover': '#8A5C21',
+      '--accent-soft': '#F2E3C9',
+      '--banner-bg': '#170D08',
+      '--banner-ink': '#FAF4EC',
+      '--border-subtle': 'rgba(23, 13, 8, 0.14)',
     },
   },
   christmas: {

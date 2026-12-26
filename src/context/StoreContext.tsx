@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, type ContactInquiry } from '../api/client';
 import { INITIAL_STORE_DATA } from '../data/seedData';
-import { FESTIVE_THEMES } from '../styles/themes';
+import { DARK_MODE_BASE_VARS, FESTIVE_THEMES } from '../styles/themes';
 import type {
   CartItem,
   Category,
@@ -21,6 +21,9 @@ import type {
 
 const CART_KEY = 'peyrano_prod_cart_v1';
 const LANG_KEY = 'peyrano_prod_lang_v1';
+const COLOR_MODE_KEY = 'peyrano_prod_color_mode_v1';
+
+export type ColorMode = 'light' | 'dark';
 
 interface SubmitOrderInput {
   fulfillmentMethod: 'delivery' | 'pickup';
@@ -40,6 +43,9 @@ interface StoreContextValue {
   lang: Language;
   setLang: (lang: Language) => void;
   toggleLang: () => void;
+  colorMode: ColorMode;
+  setColorMode: (mode: ColorMode) => void;
+  toggleColorMode: () => void;
   cart: CartItem[];
   addCustomBoxToCart: (box: CustomBoxOrderItem) => void;
   updateUnitBarQuantity: (product: Product, delta: number, variant?: string) => void;
@@ -82,6 +88,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [lang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_KEY);
     return saved === 'ar' ? 'ar' : 'en';
+  });
+
+  const [colorMode, setColorModeState] = useState<ColorMode>(() => {
+    const saved = localStorage.getItem(COLOR_MODE_KEY);
+    return saved === 'dark' ? 'dark' : 'light';
   });
 
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -144,17 +155,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(LANG_KEY, lang);
   }, [lang]);
 
-  // Sync Festive Theme CSS variables
+  // Sync Festive Theme + Light/Dark Mode CSS variables
   useEffect(() => {
     const theme = FESTIVE_THEMES[data.settings.activeTheme] || FESTIVE_THEMES.classic;
     const root = document.documentElement;
-    for (const [key, val] of Object.entries(theme.vars)) {
+    root.dataset.colorMode = colorMode;
+    localStorage.setItem(COLOR_MODE_KEY, colorMode);
+
+    const activeVars =
+      colorMode === 'dark'
+        ? {
+            ...DARK_MODE_BASE_VARS,
+            ...(data.settings.activeTheme !== 'classic'
+              ? {
+                  '--banner-bg': theme.vars['--banner-bg'],
+                  '--banner-ink': theme.vars['--banner-ink'],
+                }
+              : {}),
+          }
+        : theme.vars;
+
+    for (const [key, val] of Object.entries(activeVars)) {
       root.style.setProperty(key, val);
     }
-  }, [data.settings.activeTheme]);
+  }, [data.settings.activeTheme, colorMode]);
 
   const setLang = (next: Language) => setLangState(next);
   const toggleLang = () => setLangState((prev) => (prev === 'en' ? 'ar' : 'en'));
+  const setColorMode = (next: ColorMode) => setColorModeState(next);
+  const toggleColorMode = () => setColorModeState((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const addCustomBoxToCart = (box: CustomBoxOrderItem) => {
     setCart((prev) => [...prev, box]);
@@ -365,6 +394,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       lang,
       setLang,
       toggleLang,
+      colorMode,
+      setColorMode,
+      toggleColorMode,
       cart,
       addCustomBoxToCart,
       updateUnitBarQuantity,
@@ -389,7 +421,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateInquiryStatus,
       resetStoreData,
     }),
-    [data, inquiries, loadingStore, dbConnected, lang, cart, refreshPublicStore, loadAdminBootstrap],
+    [data, inquiries, loadingStore, dbConnected, lang, colorMode, cart, refreshPublicStore, loadAdminBootstrap],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

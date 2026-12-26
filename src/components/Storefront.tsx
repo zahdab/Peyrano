@@ -1,38 +1,45 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Award,
   Clock,
-  Gift,
-  HeartHandshake,
-  Layers,
   MapPin,
   MessageCircle,
   Minus,
-  Phone,
   Plus,
-  Scale,
   Shield,
   Sparkles,
-  Truck,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
-import { CardSkeleton, Reveal } from './Reveal';
+import { Reveal } from './Reveal';
 import { SmartImage } from './SmartImage';
 
-
 interface StorefrontProps {
-  onStartBoxBuilder: (subcategoryId?: string) => void;
+  onStartBoxBuilder: (subcategoryId?: string, weightKg?: number) => void;
   onOpenFullCatalog: (subcategoryId?: string) => void;
   onOpenAbout: () => void;
   onOpenContact: () => void;
 }
 
-const COLLECTION_BATCH_SIZE = 8;
+const FEATURED_COLLECTION_IDS = [
+  'sub-belgian',
+  'sub-peyrano',
+  'sub-transparent',
+  'sub-verdi',
+  'sub-dates',
+  'sub-ashta',
+];
+
+const QUICK_WEIGHTS = [
+  { kg: 0.5, en: '500g', ar: '500غ' },
+  { kg: 1, en: '1 kg', ar: '1 كغ' },
+  { kg: 1.5, en: '1.5 kg', ar: '1.5 كغ' },
+  { kg: 2, en: '2 kg', ar: '2 كغ' },
+  { kg: 5, en: '5 kg+', ar: '5 كغ+' },
+];
 
 export const Storefront: React.FC<StorefrontProps> = ({
   onStartBoxBuilder,
@@ -41,14 +48,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
   onOpenContact,
 }) => {
   const { data, lang, cart, updateUnitBarQuantity } = useStore();
+  const [showAllCollections, setShowAllCollections] = useState(false);
   const [selectedMainCat, setSelectedMainCat] = useState<string>('all');
-  const [visibleColCount, setVisibleColCount] = useState<number>(COLLECTION_BATCH_SIZE);
-  const [loadingMoreCols, setLoadingMoreCols] = useState(false);
-  const colSentinelRef = useRef<HTMLDivElement>(null);
-
   const [unitTab, setUnitTab] = useState<'bars' | 'plates'>('bars');
-  const [showAllPlates, setShowAllPlates] = useState(false);
-  const [heroSlide, setHeroSlide] = useState<0 | 1>(0);
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
 
   const ArrowIcon = lang === 'ar' ? ArrowLeft : ArrowRight;
@@ -62,45 +64,25 @@ export const Storefront: React.FC<StorefrontProps> = ({
     [data.categories],
   );
 
-  const boxSubcategories = useMemo(() => {
-    const subs = data.subcategories
-      .filter((s) => s.defaultSellingMode === 'box_filling')
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-    if (selectedMainCat === 'all') return subs;
-    return subs.filter((s) => s.categoryId === selectedMainCat);
-  }, [data.subcategories, selectedMainCat]);
-
-  // Reset progressive batch count when switching main category filter
-  useEffect(() => {
-    setVisibleColCount(COLLECTION_BATCH_SIZE);
-  }, [selectedMainCat]);
-
-  const hasMoreCollections = visibleColCount < boxSubcategories.length;
-
-  // Progressive lazy loading of collection cards via IntersectionObserver
-  useEffect(() => {
-    const el = colSentinelRef.current;
-    if (!el || !hasMoreCollections) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setLoadingMoreCols(true);
-          setTimeout(() => {
-            setVisibleColCount((prev) => Math.min(prev + COLLECTION_BATCH_SIZE, boxSubcategories.length));
-            setLoadingMoreCols(false);
-          }, 220);
-        }
-      },
-      { rootMargin: '220px 0px' },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [hasMoreCollections, boxSubcategories.length]);
-
-  const displayedCollections = useMemo(
-    () => boxSubcategories.slice(0, visibleColCount),
-    [boxSubcategories, visibleColCount],
+  const allBoxSubcategories = useMemo(
+    () =>
+      data.subcategories
+        .filter((s) => s.defaultSellingMode === 'box_filling')
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [data.subcategories],
   );
+
+  const featuredCollections = useMemo(() => {
+    const picked = FEATURED_COLLECTION_IDS.map((id) =>
+      allBoxSubcategories.find((s) => s.id === id),
+    ).filter((s): s is NonNullable<typeof s> => Boolean(s));
+    return picked.length >= 6 ? picked : allBoxSubcategories.slice(0, 6);
+  }, [allBoxSubcategories]);
+
+  const filteredAllCollections = useMemo(() => {
+    if (selectedMainCat === 'all') return allBoxSubcategories;
+    return allBoxSubcategories.filter((s) => s.categoryId === selectedMainCat);
+  }, [allBoxSubcategories, selectedMainCat]);
 
   const productCountBySub = useMemo(() => {
     const map: Record<string, number> = {};
@@ -127,7 +109,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
   );
 
   const displayedUnitItems =
-    unitTab === 'bars' ? barProducts : showAllPlates ? plateProducts : plateProducts.slice(0, 8);
+    unitTab === 'bars' ? barProducts.slice(0, 8) : plateProducts.slice(0, 8);
 
   const getCartQty = (product: Product) => {
     const variant = selectedVariants[product.id] || product.variants?.[0] || '';
@@ -140,11 +122,6 @@ export const Storefront: React.FC<StorefrontProps> = ({
     return found && found.type === 'unit_bar' ? found.quantity : 0;
   };
 
-  const heroImage =
-    heroSlide === 0
-      ? data.settings.siteMedia.heroBannerUrl
-      : data.settings.siteMedia.heroSecondaryUrl || data.settings.siteMedia.heroBannerUrl;
-
   const wholesaleWhatsapp = buildWhatsappUrl(
     data.settings.whatsappNumber,
     lang === 'ar'
@@ -152,555 +129,428 @@ export const Storefront: React.FC<StorefrontProps> = ({
       : 'Hello Peyrano Chocolate Factory, I would like to inquire about Wholesale, Corporate Events, or Private Label chocolate orders.',
   );
 
-  const marqueeItems =
-    lang === 'ar'
-      ? [
-          'بيروت · منذ 1996',
-          'حيث يلتقي الشوكولا بالفن',
-          'أسعار المصنع مباشرة للجميع',
-          'تشكيل علب خاصة بوحدات 100 غرام',
-          'الدفع عبر ويش موني أو عند الاستلام',
-          'أفخر الشوكولا البلجيكية والملبن والتمور',
-        ]
-      : [
-          'BEIRUT · EST. 1996',
-          'WHERE CHOCOLATE MEETS ART',
-          'AFFORDABLE LUXURY FOR EVERYONE',
-          '100G PRECISION CUSTOM BOXES',
-          'WHISH MONEY & LEBANON DELIVERY',
-          'BELGIAN COUVERTURE · MALBAN · DATES',
-        ];
-
   return (
-    <div className="space-y-12 sm:space-y-16 pb-20 md:pb-14">
-      {/* 1. CINEMATIC HERO SECTION */}
-      <div>
-        <section className="relative overflow-hidden bg-[#1D110C] text-[#FAF6F0]">
-          <div className="absolute inset-0">
-            <SmartImage
-              src={heroImage}
-              alt="Peyrano Chocolate Factory Beirut Showroom"
-              loading="eager"
-              className="w-full h-full object-cover object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#190E0A] via-[#190E0A]/75 to-[#190E0A]/45" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#190E0A]/88 via-[#190E0A]/45 to-transparent" />
-          </div>
-
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
-            <div className="max-w-xl space-y-4 animate-card-in">
-              <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-[#D4B684]/35 text-[#EEDBB8] text-[11px] font-semibold tracking-wider uppercase">
-                <Sparkles className="w-3 h-3 text-[#D4B684]" />
-                <span>
-                  {lang === 'ar'
-                    ? 'مؤسسة شلوف · الطيونة، بيروت · منذ 1996'
-                    : 'Challouf Establishment · Beirut · Est. 1996'}
-                </span>
-              </div>
-
-              <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-semibold tracking-tight leading-[1.08] text-[#FAF6F0]">
-                {lang === 'ar' ? (
-                  <>
-                    حيث يلتقي الشوكولا
-                    <span className="block text-[#DFC291] mt-1">بالفن والأصالة</span>
-                  </>
-                ) : (
-                  <>
-                    Where Chocolate{' '}
-                    <span className="italic font-normal text-[#DFC291]">Meets Art</span>
-                  </>
-                )}
-              </h1>
-
-              <p className="text-sm sm:text-[15px] text-[#EAE0D2]/90 leading-relaxed max-w-lg">
-                {lang === 'ar'
-                  ? 'لكل إنسان إنجاز، وإنجازنا هو مؤسستنا التي تقدم لكم أفخر ما توصلت إليه خبرتنا في صناعة الشوكولا والسكاكر منذ عام 1996.'
-                  : 'Proudly crafted in Lebanon — inspired by its warmth, its gatherings, and its love for sharing sweetness. Compose your bespoke box by the 100g from over 215 handcrafted creations.'}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onStartBoxBuilder()}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#C4A472] hover:bg-[#B2905C] text-[#1D110C] font-semibold text-xs sm:text-sm shadow-md shadow-black/20 transition cursor-pointer"
-                >
-                  <Gift className="w-4 h-4" />
-                  <span>{lang === 'ar' ? 'صمّم علبتك الخاصة الآن' : 'Build Your Custom Box'}</span>
-                  <ArrowIcon className="w-4 h-4" />
-                </button>
-
-                <a
-                  href="#collections"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-[#FAF6F0] font-medium text-xs sm:text-sm transition"
-                >
-                  <span>{lang === 'ar' ? 'استكشف التشكيلات' : 'Explore Collections'}</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Slide switcher & Atelier Stats Strip */}
-            <div className="mt-10 sm:mt-12 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-8 flex-1">
-                {[
-                  {
-                    icon: Award,
-                    title: lang === 'ar' ? 'منذ 1996' : 'Since 1996',
-                    sub: lang === 'ar' ? 'تراث بيروتي عريق' : 'Beirut Craftsmanship',
-                  },
-                  {
-                    icon: Layers,
-                    title: lang === 'ar' ? '+215 صنفاً' : '215+ Creations',
-                    sub: lang === 'ar' ? '23 تشكيلة أصلية' : '23 Authentic Collections',
-                  },
-                  {
-                    icon: Scale,
-                    title: lang === 'ar' ? 'تشكيل بالـ 100غ' : '100g Precision',
-                    sub: lang === 'ar' ? 'من 0.5 كغ حتى الجملة' : '0.5 kg up to Bulk Orders',
-                  },
-                  {
-                    icon: Truck,
-                    title: lang === 'ar' ? 'ويش موني وتوصيل' : 'Whish & Delivery',
-                    sub: lang === 'ar' ? 'أو استلام من الطيونة' : 'Or Tayyouneh Pickup',
-                  },
-                ].map((stat, idx) => (
-                  <div key={idx} className="flex items-start gap-2.5">
-                    <stat.icon className="w-4 h-4 text-[#D4B684] mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-xs sm:text-sm font-semibold text-[#FAF6F0]">{stat.title}</p>
-                      <p className="text-[11px] text-[#DFD5C7]/75">{stat.sub}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {data.settings.siteMedia.heroSecondaryUrl && (
-                <div className="flex items-center gap-2 shrink-0">
-                  {[0, 1].map((idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setHeroSlide(idx as 0 | 1)}
-                      aria-label={`Hero slide ${idx + 1}`}
-                      className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                        heroSlide === idx ? 'w-8 bg-[#D4B684]' : 'w-2.5 bg-white/35 hover:bg-white/60'
-                      }`}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* EDITORIAL LUXURY MARQUEE RIBBON (from live homepage DNA) */}
-        <div
-          dir="ltr"
-          className="overflow-hidden bg-[#241610] text-[#E5CFA6] border-y border-[#967D59]/30 py-2.5"
-        >
-          <div className="animate-marquee flex items-center gap-7 text-[10px] sm:text-[11px] font-semibold tracking-[0.2em] uppercase whitespace-nowrap">
-            {[...marqueeItems, ...marqueeItems].map((txt, idx) => (
-              <span key={idx} className="inline-flex items-center gap-8">
-                <span>{txt}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-[#C4A472]/70" />
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 2. CUSTOMIZABLE COLLECTIONS GRID (Photo-First, Progressive Lazy Load + Staggered Reveal) */}
-      <section id="collections" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <Reveal>
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-                {lang === 'ar' ? 'تشكيلات قابلة للتخصيص بالوزن' : 'Customizable Box Collections'}
-              </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
-                {lang === 'ar' ? 'اختر تشكيلتك واملأ علبتك بالغرام' : 'Curate Your Signature Assortment'}
-              </h2>
-              <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
-                {lang === 'ar'
-                  ? 'اضغط على أي تشكيلة لاختيار نكهاتها بدقة 100غ داخل مصمم العلب، أو امزج بحرية بين جميع التشكيلات في علبة واحدة.'
-                  : 'Select any collection below to pick exact 100g portions inside our Custom Box Builder, or mix freely across every Peyrano tier.'}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onStartBoxBuilder()}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--ink-secondary)] text-sm font-semibold shadow-sm transition cursor-pointer shrink-0 self-start lg:self-auto"
-            >
-              <Sparkles className="w-4 h-4 text-[#DFC291]" />
+    <div className="pb-16 md:pb-0">
+      {/* =================================================================== */}
+      {/* 1. EDITORIAL SPLIT HERO — HIGH-CONTRAST CHOCOLATE-FIRST CANVAS      */}
+      {/* =================================================================== */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-8 sm:pb-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          {/* Editorial Copy Column */}
+          <div className="lg:col-span-5 space-y-5 animate-card-in">
+            <div className="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+              <span className="w-8 h-[2px] bg-[var(--accent)]" />
               <span>
-                {lang === 'ar' ? 'امزج بين جميع التشكيلات' : 'Mix & Match Across All Collections'}
+                {lang === 'ar'
+                  ? 'دار بيرانو · بيروت منذ 1996'
+                  : 'Beirut Maison · Est. 1996'}
               </span>
-              <ArrowIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </Reveal>
+            </div>
 
-        {/* Main Category Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedMainCat('all')}
-            className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
-              selectedMainCat === 'all'
-                ? 'bg-[var(--accent)] text-white shadow-sm'
-                : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
-            }`}
-          >
-            {lang === 'ar'
-              ? `جميع التشكيلات (${data.subcategories.filter((s) => s.defaultSellingMode === 'box_filling').length})`
-              : `All Collections (${data.subcategories.filter((s) => s.defaultSellingMode === 'box_filling').length})`}
-          </button>
-          {boxCategories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedMainCat(cat.id)}
-              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
-                selectedMainCat === cat.id
-                  ? 'bg-[var(--accent)] text-white shadow-sm'
-                  : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
-              }`}
-            >
-              {tLoc(cat.name, lang)}
-            </button>
-          ))}
-        </div>
-
-        {/* Photo-First Collection Cards with Progressive Lazy Load + Smooth Animation */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {displayedCollections.map((sub, idx) => {
-            const count = productCountBySub[sub.id] || 0;
-            return (
-              <button
-                key={`${selectedMainCat}-${sub.id}`}
-                type="button"
-                onClick={() => onStartBoxBuilder(sub.id)}
-                style={{ animationDelay: `${(idx % COLLECTION_BATCH_SIZE) * 55}ms` }}
-                className="group atelier-card animate-card-in rounded-2xl overflow-hidden text-start flex flex-col cursor-pointer"
-              >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--bg-soft)]">
-                  <SmartImage
-                    src={sub.imageUrl}
-                    alt={tLoc(sub.name, lang)}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#1D110C]/65 via-transparent to-transparent pointer-events-none" />
-                  <span className="absolute top-3 end-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/55 backdrop-blur-md text-[#FAF6F0] border border-white/15">
-                    {lang === 'ar' ? `${count} نكهة` : `${count} flavors`}
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.45rem] font-semibold tracking-tight leading-[1.03] text-[var(--ink-primary)]">
+              {lang === 'ar' ? (
+                <>
+                  فنّ الشوكولا
+                  <span className="block font-normal text-[var(--accent)] mt-1">
+                    من قلب بيروت
                   </span>
-                </div>
+                </>
+              ) : (
+                <>
+                  Beirut’s Art of{' '}
+                  <span className="italic font-normal text-[var(--accent)] block">
+                    Fine Chocolate
+                  </span>
+                </>
+              )}
+            </h1>
 
-                <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
-                  <div className="space-y-1">
-                    <h3 className="font-semibold text-sm sm:text-[15px] text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition leading-snug">
-                      {tLoc(sub.name, lang)}
-                    </h3>
-                    <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
-                      {tLoc(sub.description, lang)}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-semibold text-[var(--accent)]">
-                    <span>{lang === 'ar' ? 'ابدأ تعبئة العلبة' : 'Fill a Custom Box'}</span>
-                    <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5 transition" />
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-
-          {loadingMoreCols &&
-            Array.from({ length: Math.min(4, boxSubcategories.length - displayedCollections.length) }).map(
-              (_, i) => <CardSkeleton key={`sk-col-${i}`} />,
-            )}
-        </div>
-
-        {/* Lazy-Load Sentinel & Optional Manual Reveal */}
-        {hasMoreCollections && (
-          <div ref={colSentinelRef} className="pt-2 flex flex-col items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setVisibleColCount(boxSubcategories.length)}
-              className="px-6 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-semibold text-[var(--ink-primary)] transition cursor-pointer"
-            >
+            <p className="text-sm sm:text-[15px] text-[var(--ink-secondary)] leading-relaxed max-w-md">
               {lang === 'ar'
-                ? `عرض باقي التشكيلات (${boxSubcategories.length - displayedCollections.length} إضافية)`
-                : `Load Remaining Collections (${boxSubcategories.length - displayedCollections.length} more)`}
-            </button>
-          </div>
-        )}
-      </section>
+                ? 'صمّم علبتك الخاصة بدقة 100 غرام من أكثر من 215 صنفاً مصنوعاً يومياً في مصنعنا بالطيونة — من الكوفرتور البلجيكي إلى الملبن والتمور الفاخرة.'
+                : 'Compose a bespoke box down to the 100g from 215 handcrafted creations — Belgian couverture, Lebanese malban, stuffed dates, and celebration platters.'}
+            </p>
 
-      {/* 3. IMPACTFUL LIVE HOMEPAGE MARKETING: "AFFORDABLE LUXURY FOR EVERYONE" + GIFT ELEGANCE */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        {/* A. Affordable For Everyone Editorial Split (from live homepage collage) */}
-        <Reveal>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 atelier-card rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-5 bg-gradient-to-br from-[#FAF6F0] via-white to-[#F3ECE1]">
-              <div className="space-y-3">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
-                  <HeartHandshake className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'جودة فاخرة بمتناول الجميع' : 'Affordable For Everyone'}</span>
-                </span>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-snug">
-                  {lang === 'ar'
-                    ? 'شوكولا فاخرة من المصنع مباشرة إلى مائدتكم'
-                    : 'Factory-Direct Beirut Luxury, Crafted for Every Table'}
-                </h2>
-                <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
-                  {lang === 'ar'
-                    ? 'نؤمن في مصنع بيرانو أن الشوكولا الفاخرة يجب أن تجمع العائلة في كل مناسبة — ولأننا نصنّع كل قطعة مباشرة في مصنعنا في الطيونة، نقدم أعلى جودة بلجيكية بأسعار عادلة للجميع.'
-                    : 'Because every praline, malban roll, and celebration plate is crafted inside our own Tayyouneh factory, Peyrano delivers boutique Belgian-grade quality at honest factory-direct value.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => onStartBoxBuilder()}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] text-xs sm:text-sm font-semibold transition cursor-pointer"
-                >
-                  <span>{lang === 'ar' ? 'جرّب مصمم العلب' : 'Compose Your Box'}</span>
-                  <ArrowIcon className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenAbout}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent-soft)] text-xs sm:text-sm font-semibold transition cursor-pointer"
-                >
-                  <span>{lang === 'ar' ? 'اقرأ قصتنا' : 'Our Story'}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="group relative rounded-2xl overflow-hidden min-h-[250px] atelier-card">
-                <SmartImage
-                  src={'/media/ChatGPT_Image_Jan_22_2026_05_27_23_AM_570741.webp'}
-                  alt="Peyrano Signature Chocolate & Brownies Platter"
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
-                  <p className="text-[10px] uppercase tracking-widest text-[#DFC291] font-bold">
-                    {lang === 'ar' ? 'أصالة الضيافة' : 'Signature Craft'}
-                  </p>
-                  <p className="font-display text-lg sm:text-xl font-semibold">
-                    {lang === 'ar' ? 'تشكيلة الصواني والضيافة الفاخرة' : 'Celebration & Hosting Platters'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="group relative rounded-2xl overflow-hidden min-h-[250px] atelier-card">
-                <SmartImage
-                  src={'/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp'}
-                  alt="Peyrano Green Leaf Gastronomy Chocolate"
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#1A0F0A]/90 via-[#1A0F0A]/45 to-transparent text-[#FAF6F0]">
-                  <p className="text-[10px] uppercase tracking-widest text-[#DFC291] font-bold">
-                    {lang === 'ar' ? 'فن التقديم' : 'Gastronomy Edition'}
-                  </p>
-                  <p className="font-display text-lg sm:text-xl font-semibold">
-                    {lang === 'ar' ? 'لمسات فنية لكل مناسبة' : 'Every Time You Crave Chocolate'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Reveal>
-
-        {/* B. Peyrano Premium Gift Box & Chocolate Elegance 3-Tile Showcase */}
-        <Reveal delayMs={80}>
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-                  {lang === 'ar' ? 'تشكيلة الهدايا والأناقة' : 'Chocolate Elegance Collection'}
-                </span>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] mt-1">
-                  {lang === 'ar' ? 'علب هدايا بيرانو الفاخرة' : 'Peyrano Premium Gift Boxes'}
-                </h2>
-              </div>
+            {/* Primary CTA + Crisp Secondary Link */}
+            <div className="flex flex-wrap items-center gap-5 pt-1">
               <button
                 type="button"
                 onClick={() => onStartBoxBuilder()}
-                className="text-xs sm:text-sm font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-2.5 px-6 py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold tracking-wide transition shadow-md shadow-black/15 cursor-pointer"
               >
-                {lang === 'ar' ? 'اختر علبتك الآن ←' : 'Customize Your Gift Box →'}
+                <span>{lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Compose Your Box'}</span>
+                <ArrowIcon className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenFullCatalog()}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+              >
+                <span>
+                  {lang === 'ar'
+                    ? `تصفح الكتالوج (${data.products.length})`
+                    : `Browse All ${data.products.length} Creations`}
+                </span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {[
-                {
-                  img: '/media/R6II4633_d30f16.webp',
-                  titleEn: 'Peyrano Premium Gift Box',
-                  titleAr: 'علبة هدايا بيرانو الفاخرة',
-                  subEn: 'Hand-packed in Beirut with optional gift card & zero-price delivery receipt.',
-                  subAr: 'توضّب يدوياً في بيروت مع بطاقة إهداء وإخفاء الفاتورة عند الطلب.',
-                  targetSub: undefined,
-                },
-                {
-                  img: '/media/R6II4649_9cedd4.webp',
-                  titleEn: 'Chocolate Elegance Collection',
-                  titleAr: 'مجموعة أناقة الشوكولا',
-                  subEn: 'Satin-ribbon keepsake boxes tailored for engagements, Eid & Christmas.',
-                  subAr: 'علب هدايا فاخرة بشرائط الساتان للخطوبة والأعياد والزيارات الراقية.',
-                  targetSub: 'sub-belgian',
-                },
-                {
-                  img: '/media/R6II5019_9cf9c5.webp',
-                  titleEn: 'Luxury Dates & Peyrano Nuts',
-                  titleAr: 'التمور الفاخرة ومكسرات بيرانو',
-                  subEn: 'Plump dates stuffed with pistachio, cashew & almond or dipped in couverture.',
-                  subAr: 'تمور مختارة محشوة بالفستق الحلبي والكاجو واللوز ومغطسة بالشوكولا.',
-                  targetSub: 'sub-dates',
-                },
-              ].map((card, i) => (
+            {/* Crisp Architectural Metrics */}
+            <div className="pt-5 border-t border-[var(--border-subtle)] grid grid-cols-3 gap-4 max-w-md">
+              <div>
+                <p className="font-display text-2xl sm:text-[1.7rem] font-semibold text-[var(--ink-primary)]">
+                  1996
+                </p>
+                <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5">
+                  {lang === 'ar' ? 'تأسيس بيروت' : 'Beirut Atelier'}
+                </p>
+              </div>
+              <div className="border-s border-[var(--border-subtle)] ps-4">
+                <p className="font-display text-2xl sm:text-[1.7rem] font-semibold text-[var(--ink-primary)]">
+                  {data.products.length}
+                </p>
+                <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5">
+                  {lang === 'ar' ? 'صنفاً حرفياً' : 'House Creations'}
+                </p>
+              </div>
+              <div className="border-s border-[var(--border-subtle)] ps-4">
+                <p className="font-display text-2xl sm:text-[1.7rem] font-semibold text-[var(--accent)]">
+                  100g
+                </p>
+                <p className="text-[11px] font-medium text-[var(--ink-muted)] mt-0.5">
+                  {lang === 'ar' ? 'دقة التشكيل' : 'Mix Precision'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Asymmetric 3-Frame Editorial Photography Composition (Bounded Above-the-Fold) */}
+          <div className="lg:col-span-7 grid grid-cols-12 grid-rows-2 gap-3 sm:gap-4 h-[380px] sm:h-[460px] lg:h-[520px]">
+            <button
+              type="button"
+              onClick={() => onStartBoxBuilder('sub-belgian')}
+              className="col-span-7 row-span-2 min-w-0 min-h-0 group relative rounded-2xl overflow-hidden bg-[#1D120D] ring-1 ring-black/15 shadow-xl shadow-black/12 text-start cursor-pointer"
+            >
+              <SmartImage
+                src="/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp"
+                alt="Peyrano Signature Champagne Ribbon Chocolate Arrangement"
+                loading="eager"
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-700"
+              />
+              <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 bg-gradient-to-t from-[#120A06]/90 via-[#120A06]/40 to-transparent">
+                <span className="text-[10px] uppercase tracking-[0.22em] text-[#E8C584] font-bold">
+                  {lang === 'ar' ? 'تشكيلة الهدايا' : 'Signature Gifting'}
+                </span>
+                <p className="text-sm sm:text-base font-semibold text-white mt-0.5">
+                  {lang === 'ar' ? 'صمّم علبتك بالشريط الفاخر' : 'Ribbon Keepsake Boxes'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartBoxBuilder('sub-belgian')}
+              className="col-span-5 row-span-1 min-w-0 min-h-0 group relative rounded-2xl overflow-hidden bg-[#1D120D] ring-1 ring-black/15 shadow-lg shadow-black/10 text-start cursor-pointer"
+            >
+              <SmartImage
+                src="/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp"
+                alt="Belgian Couverture Pralines with Roasted Nuts"
+                loading="eager"
+                className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-700"
+              />
+              <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-[#120A06]/85 via-[#120A06]/25 to-transparent">
+                <p className="text-xs sm:text-sm font-semibold text-white">
+                  {lang === 'ar' ? 'البلجيكي الفاخر' : 'Belgian Couverture'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onStartBoxBuilder('sub-transparent')}
+              className="col-span-5 row-span-1 min-w-0 min-h-0 group relative rounded-2xl overflow-hidden bg-[#1D120D] ring-1 ring-black/15 shadow-lg shadow-black/10 text-start cursor-pointer"
+            >
+              <SmartImage
+                src="/media/ch_aef72a.webp"
+                alt="Handcrafted Open-Faced Nut and Rose Petal Chocolates"
+                loading="eager"
+                className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-700"
+              />
+              <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-[#120A06]/85 via-[#120A06]/25 to-transparent">
+                <p className="text-xs sm:text-sm font-semibold text-white">
+                  {lang === 'ar' ? 'الشوكولا المكشوفة' : 'Artisan Jewels'}
+                </p>
+              </div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================== */}
+      {/* 2. HIGH-CONTRAST DEEP CACAO QUICK-START BOX BAR (ABOVE THE FOLD)    */}
+      {/* =================================================================== */}
+      <section className="bg-[#180E09] text-[#FAF4EC] border-y border-[#D9AA5C]/30 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'ابدأ علبتك بالوزن:' : 'Quick-Start Box:'}</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {QUICK_WEIGHTS.map((w) => (
                 <button
-                  key={i}
+                  key={w.kg}
                   type="button"
-                  onClick={() => onStartBoxBuilder(card.targetSub)}
-                  className="group relative rounded-3xl overflow-hidden aspect-[4/3] text-start atelier-card cursor-pointer"
+                  onClick={() => onStartBoxBuilder(undefined, w.kg)}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#FAF4EC] bg-white/10 hover:bg-[#D9AA5C] hover:text-[#170D08] border border-white/15 hover:border-[#D9AA5C] transition cursor-pointer"
                 >
-                  <SmartImage
-                    src={card.img}
-                    alt={lang === 'ar' ? card.titleAr : card.titleEn}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#190E0A]/90 via-[#190E0A]/30 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-4 text-[#FAF6F0] space-y-1">
-                    <h3 className="font-display text-lg sm:text-xl font-semibold">
-                      {lang === 'ar' ? card.titleAr : card.titleEn}
-                    </h3>
-                    <p className="text-xs text-[#EAE0D2]/85 leading-relaxed">
-                      {lang === 'ar' ? card.subAr : card.subEn}
-                    </p>
-                  </div>
+                  {lang === 'ar' ? w.ar : w.en}
                 </button>
               ))}
             </div>
           </div>
-        </Reveal>
 
-        {/* C. LEBANESE COMMUNITY APPRECIATION BANNER (ISF 10% Special Discount — from live homepage) */}
-        <Reveal delayMs={100}>
-          <div className="rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-[#1C2A3A] via-[#223447] to-[#1A2533] text-[#F5EFE6] border border-[#C4A472]/35 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#C4A472]/20 border border-[#C4A472]/40 text-[#E5CFA6] flex items-center justify-center shrink-0">
-                <Shield className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-[#E5CFA6]">
-                  {lang === 'ar' ? 'تحية تقدير وامتنان · لبنان' : 'Community Appreciation · Lebanon'}
-                </span>
-                <h3 className="font-display text-xl sm:text-2xl font-semibold">
-                  {lang === 'ar'
-                    ? 'خصم خاص 10% لعناصر وضباط قوى الأمن الداخلي'
-                    : '10% Appreciation Discount for Lebanese ISF Personnel'}
-                </h3>
-                <p className="text-xs sm:text-sm text-[#DDE5EE]/85 max-w-2xl">
-                  {lang === 'ar'
-                    ? 'تقديراً لجهودكم وتضحياتكم، يقدّم مصنع بيرانو للشوكولا حسماً فورياً بقيمة 10% عند إبراز البطاقة في صالة العرض بالطيونة أو عبر واتساب.'
-                    : 'In gratitude for your service to Lebanon, Peyrano Chocolate Factory honors a 10% discount upon presenting ID at our Tayyouneh showroom or via WhatsApp.'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenContact}
-              className="px-5 py-3 rounded-full bg-[#C4A472] hover:bg-[#D4B684] text-[#1A130E] font-bold text-xs sm:text-sm transition shrink-0 cursor-pointer"
-            >
-              {lang === 'ar' ? 'تواصل معنا للاستفادة' : 'Claim via Boutique'}
-            </button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#DFCFC0]/85">
+            <span>{lang === 'ar' ? 'ويش موني أو عند الاستلام' : 'Whish Money & Cash'}</span>
+            <span className="text-[#D9AA5C]">·</span>
+            <span>{lang === 'ar' ? 'توصيل لكافة لبنان' : 'Lebanon Delivery'}</span>
+            <span className="text-[#D9AA5C]">·</span>
+            <span>{lang === 'ar' ? 'استلام مجاني من الطيونة' : 'Free Tayyouneh Pickup'}</span>
           </div>
-        </Reveal>
+        </div>
       </section>
 
-      {/* 4. ARTISAN CHOCOLATE BARS & READY-TO-GIFT PLATES (Unit Priced) */}
-      <section className="bg-[var(--bg-soft)]/70 border-y border-[var(--border-subtle)] py-12 sm:py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7">
+      {/* =================================================================== */}
+      {/* 3. CURATED SIGNATURE COLLECTIONS (HIGH-CONTRAST EDITORIAL BENTO)    */}
+      {/* =================================================================== */}
+      <section id="collections" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-10">
+        <Reveal>
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--border-subtle)]">
+            <div className="space-y-1.5 max-w-xl">
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+                {lang === 'ar' ? 'التشكيلات المختارة' : 'Signature Collections'}
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] tracking-tight">
+                {lang === 'ar' ? 'اختر نكهاتك بالـ 100 غرام' : 'Curated by the 100g'}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={() => setShowAllCollections((v) => !v)}
+                className="text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--ink-primary)]/30 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+              >
+                {showAllCollections
+                  ? lang === 'ar'
+                    ? 'عرض المختارات فقط'
+                    : 'Show Curated 6'
+                  : lang === 'ar'
+                    ? `عرض جميع التشكيلات (${allBoxSubcategories.length})`
+                    : `Explore All ${allBoxSubcategories.length} Collections`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartBoxBuilder()}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
+              >
+                <span>{lang === 'ar' ? 'امزج بحرية' : 'Mix Freely'}</span>
+                <ArrowIcon className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </Reveal>
+
+        {!showAllCollections ? (
+          /* Asymmetric 6-Tile Editorial Bento Grid */
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-6 sm:gap-7">
+            {featuredCollections.map((sub, idx) => {
+              const count = productCountBySub[sub.id] || 0;
+              const isWide = idx === 0 || idx === 3;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => onStartBoxBuilder(sub.id)}
+                  style={{ animationDelay: `${idx * 60}ms` }}
+                  className={`group animate-card-in text-start flex flex-col gap-3 cursor-pointer ${
+                    isWide ? 'lg:col-span-6' : 'lg:col-span-3'
+                  }`}
+                >
+                  <div
+                    className={`w-full overflow-hidden rounded-2xl bg-[var(--bg-soft)] ring-1 ring-[var(--border-subtle)] group-hover:ring-[var(--accent)] shadow-sm group-hover:shadow-lg transition duration-500 ${
+                      isWide ? 'aspect-[16/10]' : 'aspect-[4/5]'
+                    }`}
+                  >
+                    <SmartImage
+                      src={sub.imageUrl}
+                      alt={tLoc(sub.name, lang)}
+                      className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-700"
+                    />
+                  </div>
+                  <div className="flex items-start justify-between gap-3 px-0.5">
+                    <div>
+                      <h3 className="font-semibold text-sm sm:text-base text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition">
+                        {tLoc(sub.name, lang)}
+                      </h3>
+                      <p className="text-xs text-[var(--ink-muted)] line-clamp-1 mt-0.5">
+                        {tLoc(sub.description, lang)}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                      {lang === 'ar' ? `${count} صنف` : `${count}`}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          /* Expanded All-21 Grid with Crisp Category Tabs */
+          <div className="space-y-6 animate-card-in">
+            <div className="flex flex-wrap items-center gap-5 border-b border-[var(--border-subtle)] pb-3">
+              <button
+                type="button"
+                onClick={() => setSelectedMainCat('all')}
+                className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition cursor-pointer ${
+                  selectedMainCat === 'all'
+                    ? 'border-[var(--accent)] text-[var(--ink-primary)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {lang === 'ar'
+                  ? `الكل (${allBoxSubcategories.length})`
+                  : `All (${allBoxSubcategories.length})`}
+              </button>
+              {boxCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedMainCat(cat.id)}
+                  className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition cursor-pointer ${
+                    selectedMainCat === cat.id
+                      ? 'border-[var(--accent)] text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {tLoc(cat.name, lang)}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8">
+              {filteredAllCollections.map((sub, idx) => {
+                const count = productCountBySub[sub.id] || 0;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => onStartBoxBuilder(sub.id)}
+                    style={{ animationDelay: `${(idx % 8) * 35}ms` }}
+                    className="group animate-card-in text-start flex flex-col gap-2.5 cursor-pointer"
+                  >
+                    <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[var(--bg-soft)] ring-1 ring-[var(--border-subtle)] group-hover:ring-[var(--accent)] transition">
+                      <SmartImage
+                        src={sub.imageUrl}
+                        alt={tLoc(sub.name, lang)}
+                        className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-500"
+                      />
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="font-semibold text-xs sm:text-sm text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition">
+                        {tLoc(sub.name, lang)}
+                      </h3>
+                      <span className="text-[11px] font-bold text-[var(--accent)] shrink-0">
+                        {count}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* =================================================================== */}
+      {/* 4. READY TO GIFT: BARS & EVENT PLATES (CRISP ELEVATED CONTRAST)     */}
+      {/* =================================================================== */}
+      <section className="border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-14 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
           <Reveal>
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-1.5 max-w-2xl">
-                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-                  {lang === 'ar' ? 'جديد بيرانو · تُطلب بالقطعة مباشرة' : 'New Items Peyrano · Ready By Piece'}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+                  {lang === 'ar' ? 'جاهزة للطلب المباشر' : 'Ready to Gift'}
                 </span>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
-                  {lang === 'ar' ? 'ألواح الشوكولا وصواني المناسبات' : 'Artisan Bars & Luxury Plates'}
+                <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] tracking-tight">
+                  {lang === 'ar' ? 'ألواح الشوكولا وصواني المناسبات' : 'Artisan Bars & Event Plates'}
                 </h2>
-                <p className="text-xs sm:text-sm text-[var(--ink-muted)]">
-                  {lang === 'ar'
-                    ? 'أضف لوح الكنافة بالفستق وألواح بيرانو الحرفية أو صواني الضيافة المنسقة مباشرة إلى سلتك بضغطة زر.'
-                    : 'Add our signature Dubai Kunafa bar, tempered Peyrano tablets, or arranged Beirut event plates straight to your cart.'}
-                </p>
               </div>
 
-              <div className="inline-flex p-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] self-start">
+              {/* Minimal Underlined Tab Switcher */}
+              <div className="flex items-center gap-6 border-b border-[var(--border-subtle)]">
                 <button
                   type="button"
                   onClick={() => setUnitTab('bars')}
-                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                  className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition cursor-pointer ${
                     unitTab === 'bars'
-                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      ? 'border-[var(--accent)] text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {lang === 'ar' ? `ألواح الشوكولا (${barProducts.length})` : `Chocolate Bars (${barProducts.length})`}
+                  {lang === 'ar'
+                    ? `ألواح الشوكولا (${barProducts.length})`
+                    : `Chocolate Bars (${barProducts.length})`}
                 </button>
                 <button
                   type="button"
                   onClick={() => setUnitTab('plates')}
-                  className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                  className={`pb-2.5 text-xs sm:text-sm font-semibold border-b-2 -mb-px transition cursor-pointer ${
                     unitTab === 'plates'
-                      ? 'bg-[var(--ink-primary)] text-[#FAF6F0]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                      ? 'border-[var(--accent)] text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {lang === 'ar' ? `صواني الضيافة (${plateProducts.length})` : `Event Plates (${plateProducts.length})`}
+                  {lang === 'ar'
+                    ? `صواني الضيافة (${plateProducts.length})`
+                    : `Event Plates (${plateProducts.length})`}
                 </button>
               </div>
             </div>
           </Reveal>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-9">
             {displayedUnitItems.map((item, idx) => {
               const chosenVariant = selectedVariants[item.id] || item.variants?.[0];
               const qty = getCartQty(item);
               return (
                 <div
                   key={`${unitTab}-${item.id}`}
-                  style={{ animationDelay: `${(idx % 8) * 50}ms` }}
-                  className="atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col"
+                  style={{ animationDelay: `${(idx % 8) * 45}ms` }}
+                  className="group animate-card-in flex flex-col justify-between gap-3"
                 >
-                  <div className="relative aspect-square bg-white overflow-hidden">
-                    <SmartImage
-                      src={item.imageUrl}
-                      alt={tLoc(item.name, lang)}
-                      className="w-full h-full object-cover hover:scale-105 transition duration-500"
-                    />
-                    {item.unitWeightGrams && (
-                      <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#241610]/80 backdrop-blur-sm text-[#FAF6F0]">
-                        {formatWeight(item.unitWeightGrams, lang)}
-                      </span>
-                    )}
-                  </div>
+                  <div className="space-y-3">
+                    <div className="relative aspect-square rounded-2xl overflow-hidden bg-[var(--bg-soft)] ring-1 ring-[var(--border-subtle)] group-hover:ring-[var(--accent)] transition">
+                      <SmartImage
+                        src={item.imageUrl}
+                        alt={tLoc(item.name, lang)}
+                        className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-500"
+                      />
+                      {item.unitWeightGrams && (
+                        <span className="absolute top-2.5 start-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#170D08]/85 text-[#FAF4EC] backdrop-blur-xs">
+                          {formatWeight(item.unitWeightGrams, lang)}
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
                     <div className="space-y-1">
-                      <h3 className="font-semibold text-sm sm:text-[15px] text-[var(--ink-primary)] leading-snug">
+                      <h3 className="font-semibold text-xs sm:text-sm text-[var(--ink-primary)] leading-snug line-clamp-2">
                         {tLoc(item.name, lang)}
                       </h3>
-                      <p className="text-xs text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
-                        {tLoc(item.description, lang)}
-                      </p>
-
                       {item.variants && item.variants.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-2">
+                        <div className="flex flex-wrap gap-1 pt-1">
                           {item.variants.map((variant) => {
                             const active = chosenVariant === variant;
                             return (
@@ -710,10 +560,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
                                 onClick={() =>
                                   setSelectedVariants((prev) => ({ ...prev, [item.id]: variant }))
                                 }
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
                                   active
-                                    ? 'bg-[var(--ink-primary)] text-[#FAF6F0] border-[var(--ink-primary)]'
-                                    : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                                    ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)]'
+                                    : 'text-[var(--ink-muted)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
                                 }`}
                               >
                                 {variant}
@@ -723,184 +573,224 @@ export const Storefront: React.FC<StorefrontProps> = ({
                         </div>
                       )}
                     </div>
+                  </div>
 
-                    <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                      <div>
-                        {showPrices ? (
-                          <span className="text-base font-bold text-[var(--ink-primary)]">
-                            {formatUsd(item.pricePerUnit ?? 0)}
-                          </span>
-                        ) : (
-                          <span className="text-xs font-semibold text-[var(--accent)]">
-                            {lang === 'ar' ? 'التسعير عند التأكيد' : 'Custom Quote'}
-                          </span>
-                        )}
-                      </div>
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                    {showPrices ? (
+                      <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
+                        {formatUsd(item.pricePerUnit ?? 0)}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-[var(--accent)]">
+                        {lang === 'ar' ? 'عند التأكيد' : 'Custom Quote'}
+                      </span>
+                    )}
 
-                      {qty === 0 ? (
+                    {qty === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => updateUnitBarQuantity(item, 1, chosenVariant)}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{lang === 'ar' ? 'أضف' : 'Add'}</span>
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 px-1 py-0.5 rounded-full bg-[var(--bg-soft)] border border-[var(--border-subtle)]">
+                        <button
+                          type="button"
+                          onClick={() => updateUnitBarQuantity(item, -1, chosenVariant)}
+                          aria-label="Decrease quantity"
+                          className="p-1 rounded-full bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] transition cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="min-w-[16px] text-center text-xs font-bold text-[var(--ink-primary)]">
+                          {qty}
+                        </span>
                         <button
                           type="button"
                           onClick={() => updateUnitBarQuantity(item, 1, chosenVariant)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[#FAF6F0] text-xs font-semibold transition cursor-pointer"
+                          aria-label="Increase quantity"
+                          className="p-1 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] hover:text-[#170D08] transition cursor-pointer"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{lang === 'ar' ? 'أضف للسلة' : 'Add'}</span>
+                          <Plus className="w-3 h-3" />
                         </button>
-                      ) : (
-                        <div className="inline-flex items-center gap-2 px-1.5 py-1 rounded-full bg-[var(--bg-soft)] border border-[var(--border-subtle)]">
-                          <button
-                            type="button"
-                            onClick={() => updateUnitBarQuantity(item, -1, chosenVariant)}
-                            aria-label="Decrease quantity"
-                            className="p-1.5 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--ink-primary)] hover:text-white transition cursor-pointer"
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="min-w-[20px] text-center text-xs font-bold text-[var(--ink-primary)]">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => updateUnitBarQuantity(item, 1, chosenVariant)}
-                            aria-label="Increase quantity"
-                            className="p-1.5 rounded-full bg-[var(--ink-primary)] text-white hover:bg-[var(--accent)] transition cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {unitTab === 'plates' && plateProducts.length > 8 && (
-            <div className="text-center pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAllPlates((s) => !s)}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-sm font-semibold text-[var(--ink-primary)] transition cursor-pointer"
-              >
-                {showAllPlates
-                  ? lang === 'ar'
-                    ? 'عرض عدد أقل'
-                    : 'Show Fewer Plates'
-                  : lang === 'ar'
-                    ? `عرض جميع صواني الضيافة (${plateProducts.length})`
-                    : `View All ${plateProducts.length} Presentation Plates`}
-              </button>
-            </div>
-          )}
-
-          <div className="text-center">
+          <div className="pt-2 flex justify-center">
             <button
               type="button"
-              onClick={() => onOpenFullCatalog()}
-              className="text-xs sm:text-sm font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+              onClick={() => onOpenFullCatalog(unitTab === 'bars' ? 'sub-bars' : 'sub-plates')}
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/50 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
             >
-              {lang === 'ar'
-                ? `تصفح الكتالوج الكامل لجميع الأصناف (${data.products.length} صنفاً) ←`
-                : `Browse the Complete Photo Catalog (${data.products.length} items) →`}
+              <span>
+                {lang === 'ar'
+                  ? `عرض كامل الكتالوج (${data.products.length} منتجاً)`
+                  : `View Full Catalog (${data.products.length} Items)`}
+              </span>
+              <ArrowIcon className="w-4 h-4" />
             </button>
           </div>
         </div>
       </section>
 
-      {/* 5. HERITAGE & BEIRUT SHOWROOM SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      {/* =================================================================== */}
+      {/* 5. DEEP CACAO EDITORIAL BAND — NUMBERED ATELIER PHILOSOPHY          */}
+      {/* =================================================================== */}
+      <section className="bg-[#180E09] text-[#FAF4EC] border-b border-[#D9AA5C]/25 py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <Reveal>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#E5C282]">
+                  {lang === 'ar' ? 'معايير دار بيرانو' : 'The Peyrano Standard'}
+                </span>
+                <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[#FAF4EC] tracking-tight">
+                  {lang === 'ar'
+                    ? 'لماذا يختارنا عشّاق الشوكولا منذ 1996'
+                    : 'Crafted Direct in Beirut Since 1996'}
+                </h2>
+              </div>
+            </div>
+          </Reveal>
+
+          <Reveal delayMs={60}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-10">
+              {[
+                {
+                  num: '01',
+                  titleEn: 'Factory-Direct Luxury',
+                  titleAr: 'فخامة مباشرة من المصنع',
+                  descEn:
+                    'Crafted daily inside our Tayyouneh, Beirut factory — bringing fine Belgian couverture and roasted nuts to every table at honest factory-direct value.',
+                  descAr:
+                    'تُصنع يومياً في مصنعنا بالطيونة، بيروت — لتجمع بين جودة الكوفرتور البلجيكي والمكسرات المحمصة بسعر عادل مباشر من المصنع.',
+                },
+                {
+                  num: '02',
+                  titleEn: '100g Precision Mixing',
+                  titleAr: 'تشكيل دقيق بالـ 100 غرام',
+                  descEn:
+                    'Choose any weight from 0.5 kg to bulk event orders and blend Belgian pralines, Malban, Marzipan, and stuffed dates in exact 100g portions.',
+                  descAr:
+                    'اختر أي وزن من 0.5 كغ حتى كميات المناسبات وامزج البلجيكي والملبن والمرصبان والتمور بوحدات 100 غرام دقيقة.',
+                },
+                {
+                  num: '03',
+                  titleEn: 'Beirut Gifting & Events',
+                  titleAr: 'هدايا وأعراس ومناسبات بيروت',
+                  descEn:
+                    'Satin-ribbon keepsake boxes with complimentary gift cards, zero-price gift receipts, and custom reception trays for weddings and corporate hosts.',
+                  descAr:
+                    'علب هدايا بشرائط الساتان مع بطاقة إهداء مجانية وإخفاء السعر، إضافة إلى صواني الضيافة الفاخرة للأعراس والشركات.',
+                },
+              ].map((pillar) => (
+                <div key={pillar.num} className="pt-5 border-t border-[#D9AA5C]/35 space-y-2.5">
+                  <span className="font-display text-lg italic text-[#E5C282]">{pillar.num}</span>
+                  <h3 className="font-display text-2xl font-semibold text-[#FAF4EC]">
+                    {lang === 'ar' ? pillar.titleAr : pillar.titleEn}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#DACBBE]/80 leading-relaxed">
+                    {lang === 'ar' ? pillar.descAr : pillar.descEn}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* =================================================================== */}
+      {/* 6. UNIFIED MAGAZINE SPREAD: HERITAGE, SHOWROOM & WHOLESALE          */}
+      {/* =================================================================== */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
         <Reveal>
-          <div className="atelier-card rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-2">
-            <div className="relative min-h-[300px] lg:min-h-[460px]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <div className="lg:col-span-6 relative rounded-2xl overflow-hidden aspect-[4/3] bg-[#1D120D] ring-1 ring-[var(--border-subtle)] shadow-xl shadow-black/10">
               <SmartImage
-                src={data.settings.siteMedia.heritagePhotoUrl}
-                alt="Peyrano Luxury Dates and Nuts Heritage"
+                src="/media/ChatGPT_Image_Jan_22_2026_05_27_23_AM_570741.webp"
+                alt="Peyrano Beirut Brass Chocolate Reception Platter"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute bottom-4 start-4 end-4 p-4 rounded-2xl bg-[#1F120D]/80 backdrop-blur-md text-[#FAF6F0] border border-white/10">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="font-display text-2xl sm:text-3xl font-semibold text-[#DFC291]">500+</p>
-                    <p className="text-xs text-[#EAE0D2]/85">
-                      {lang === 'ar' ? 'طن سنوياً من الإنتاج الحرفي' : 'Tons crafted annually'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-display text-2xl sm:text-3xl font-semibold text-[#DFC291]">20M+</p>
-                    <p className="text-xs text-[#EAE0D2]/85">
-                      {lang === 'ar' ? 'قطعة شوكولا تُشارك كل عام' : 'Artisanal bites shared yearly'}
-                    </p>
-                  </div>
-                </div>
+              <div className="absolute bottom-4 start-4 px-4 py-2.5 rounded-xl bg-[#180E09]/90 backdrop-blur-md border border-[#D9AA5C]/35 text-[#FAF4EC]">
+                <p className="font-display text-lg font-semibold text-[#E5C282] leading-none">
+                  500+ {lang === 'ar' ? 'طن سنوياً' : 'Tons / Year'}
+                </p>
+                <p className="text-[11px] text-[#E4D6C8]/85 mt-1">
+                  {lang === 'ar' ? 'صُنع في بيروت منذ 1996' : 'Handcrafted in Beirut Since 1996'}
+                </p>
               </div>
             </div>
 
-            <div className="p-6 sm:p-8 lg:p-10 flex flex-col justify-center space-y-5">
+            <div className="lg:col-span-6 space-y-6">
               <div className="space-y-2.5">
-                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
-                  {lang === 'ar' ? 'تراثنا منذ 1996' : 'Our Heritage · Est. 1996'}
+                <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+                  {lang === 'ar'
+                    ? 'مؤسسة شلوف · الطيونة، بيروت'
+                    : 'Challouf Establishment · Tayyouneh, Beirut'}
                 </span>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] leading-snug">
+                <h2 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)] leading-[1.1]">
                   {lang === 'ar'
-                    ? 'مؤسسة شلوف — فخر صناعة الشوكولا في بيروت'
-                    : 'Challouf Establishment — Beirut’s Atelier of Fine Chocolate'}
+                    ? 'ثلاثة عقود من الضيافة، الأعراس، وطلبات الجملة'
+                    : 'Three Decades of Beirut Hosting, Weddings & Private Label'}
                 </h2>
-                <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
                   {lang === 'ar'
-                    ? 'منذ عام 1996 في قلب الطيونة، نجمع بين أفخر الكاكاو البلجيكي ونكهات الضيافة اللبنانية الأصيلة — من المفروكة والقشطة والملبن إلى المكسرات المحمصة والمرصبان المنحوت يدوياً.'
-                    : 'Rooted in Tayyouneh, Beirut since 1996, Peyrano Chocolate Factory blends fine Belgian couverture with authentic Lebanese hospitality — from Mafrooke, Ashta, and Malban to hand-sculpted marzipan and roasted nuts.'}
+                    ? 'ننتج سنوياً أكثر من 500 طن من الشوكولا والسكاكر الحرفية، مع صالة عرض مفتوحة يومياً في الطيونة وخدمة مخصصة للأعراس والفنادق والموزعين.'
+                    : 'Producing over 500 tons of artisanal chocolate annually in Beirut — visit our Tayyouneh flagship showroom or partner with our factory for weddings, hotels, and corporate gifting.'}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                <div className="p-4 rounded-2xl bg-[var(--bg-soft)]/70 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                    <MapPin className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'صالة العرض' : 'Flagship Showroom'}</span>
-                  </div>
-                  <p className="text-sm font-medium text-[var(--ink-primary)]">
-                    {lang === 'ar' ? 'الطيونة، بيروت، لبنان' : 'Tayyouneh, Beirut, Lebanon'}
-                  </p>
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-                    <Clock className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {lang === 'ar'
-                        ? 'الإثنين–السبت 9ص–8م · الأحد 9ص–5م'
-                        : 'Mon–Sat 9 AM–8 PM · Sun 9 AM–5 PM'}
-                    </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-y border-[var(--border-subtle)] text-xs sm:text-sm">
+                <div className="flex items-start gap-2.5">
+                  <MapPin className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-[var(--ink-primary)]">
+                      {lang === 'ar' ? 'صالة عرض الطيونة' : 'Tayyouneh Showroom'}
+                    </p>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      {lang === 'ar' ? 'بيروت، لبنان' : 'Beirut, Lebanon'}
+                    </p>
                   </div>
                 </div>
-
-                <div className="p-4 rounded-2xl bg-[var(--bg-soft)]/70 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                    <Phone className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'تواصل مباشر' : 'Direct Boutique Lines'}</span>
+                <div className="flex items-start gap-2.5">
+                  <Clock className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold text-[var(--ink-primary)]">
+                      {lang === 'ar' ? 'الإثنين – السبت: 9ص – 8م' : 'Mon – Sat: 9 AM – 8 PM'}
+                    </p>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      {lang === 'ar' ? 'الأحد: 9ص – 5م' : 'Sunday: 9 AM – 5 PM'}
+                    </p>
                   </div>
-                  <p className="text-xs sm:text-sm font-medium text-[var(--ink-primary)]" dir="ltr">
-                    {data.settings.landlines.join(' · ')}
-                  </p>
-                  <p className="text-xs text-[var(--ink-muted)]" dir="ltr">
-                    WhatsApp: {data.settings.whatsappNumber}
-                  </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-4">
+                <a
+                  href={wholesaleWhatsapp}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold transition shadow-sm"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>
+                    {lang === 'ar' ? 'استفسار الجملة والأعراس' : 'Wholesale & Events Concierge'}
+                  </span>
+                </a>
                 <button
                   type="button"
                   onClick={onOpenAbout}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--ink-primary)] text-[#FAF6F0] hover:bg-[var(--accent)] text-xs sm:text-sm font-semibold transition cursor-pointer"
+                  className="text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/50 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
                 >
-                  <span>{lang === 'ar' ? 'اكتشف قصة بيرانو الكاملة' : 'Read Our Full Story'}</span>
-                  <ArrowIcon className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenContact}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent-soft)] text-xs sm:text-sm font-semibold transition cursor-pointer"
-                >
-                  <span>{lang === 'ar' ? 'زيارة أو تواصل معنا' : 'Visit & Contact Us'}</span>
+                  {lang === 'ar' ? 'اقرأ قصتنا منذ 1996' : 'Read Our Story'}
                 </button>
               </div>
             </div>
@@ -908,98 +798,124 @@ export const Storefront: React.FC<StorefrontProps> = ({
         </Reveal>
       </section>
 
-      {/* 6. WHOLESALE, EVENTS & PRIVATE LABEL CALLOUT */}
-      <section id="wholesale" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <Reveal>
-          <div className="relative rounded-3xl overflow-hidden bg-[#241610] text-[#FAF6F0] border border-[#967D59]/30 shadow-2xl">
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-              <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 space-y-4">
-                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#C4A472]/15 border border-[#C4A472]/35 text-[#E5CFA6] text-[11px] font-semibold uppercase tracking-widest">
-                  {lang === 'ar' ? 'للشركات والفنادق والمناسبات الكبرى' : 'Wholesale · Events · Private Label'}
-                </span>
-                <h2 className="font-display text-2xl sm:text-3xl font-semibold leading-snug">
-                  {lang === 'ar'
-                    ? 'طلبات الجملة، الأعراس، والهدايا المؤسسية الفاخرة'
-                    : 'Bespoke Wholesale, Weddings & Corporate Gifting'}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#EAE0D2]/85 leading-relaxed max-w-xl">
-                  {lang === 'ar'
-                    ? 'نوفّر إنتاجاً مباشراً من المصنع للأعراس، الفنادق، الموزعين، وهدايا الشركات بشعاركم الخاص وبأسعار جملة مدروسة.'
-                    : 'Direct factory production for luxury weddings, hotels, retail distributors, and custom private-label corporate gifting — crafted fresh in Beirut to your exact volume.'}
-                </p>
-                <div className="pt-2 flex flex-wrap gap-3">
-                  <a
-                    href={wholesaleWhatsapp}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-bold text-sm transition shadow-lg"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>
-                      {lang === 'ar' ? 'استفسر عبر واتساب للجملة' : 'Inquire via WhatsApp Wholesale'}
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={onOpenContact}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-sm font-semibold transition cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'تواصل مع فريق المبيعات' : 'Contact Sales Team'}</span>
-                  </button>
-                </div>
-              </div>
+      {/* =================================================================== */}
+      {/* 7. CHAMPAGNE-TINTED ISF 10% APPRECIATION STRIP                      */}
+      {/* =================================================================== */}
+      <section className="border-t border-[var(--accent)]/30 bg-[var(--accent-soft)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Shield className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+              <strong className="text-[var(--ink-primary)]">
+                {lang === 'ar'
+                  ? 'تحية تقدير لقوى الأمن الداخلي — خصم 10%:'
+                  : '10% Lebanese ISF Appreciation Privilege:'}
+              </strong>{' '}
+              {lang === 'ar'
+                ? 'عند إبراز البطاقة في صالة العرض بالطيونة أو عبر واتساب.'
+                : 'Honored upon presenting ID at our Tayyouneh showroom or via WhatsApp.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenContact}
+            className="text-xs font-bold text-[var(--accent)] hover:text-[var(--ink-primary)] shrink-0 self-start sm:self-auto cursor-pointer"
+          >
+            {lang === 'ar' ? 'تواصل معنا ←' : 'Contact Showroom →'}
+          </button>
+        </div>
+      </section>
 
-              <div className="lg:col-span-5 h-64 lg:h-full min-h-[280px] relative">
-                <SmartImage
-                  src={data.settings.siteMedia.wholesalePhotoUrl}
-                  alt="Peyrano Wholesale & Luxury Gift Boxes"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#241610] via-transparent to-transparent pointer-events-none" />
+      {/* =================================================================== */}
+      {/* 8. DEEP ESPRESSO ARCHITECTURAL FOOTER                               */}
+      {/* =================================================================== */}
+      <footer className="bg-[#120A06] text-[#D8CBBF] border-t border-[#D9AA5C]/25">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-8 space-y-8 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="space-y-2">
+              <p className="font-display text-lg font-semibold text-[#FAF4EC]">
+                {lang === 'ar' ? 'مصنع بيرانو للشوكولا' : 'Peyrano Chocolate Factory'}
+              </p>
+              <p className="leading-relaxed text-[#C7B8AA]">
+                {lang === 'ar'
+                  ? 'مؤسسة شلوف — الطيونة، بيروت، لبنان. صناعة الشوكولا والسكاكر الفاخرة منذ 1996.'
+                  : 'Challouf Establishment — Tayyouneh, Beirut, Lebanon. Handcrafted chocolate & confections since 1996.'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
+                {lang === 'ar' ? 'تصفح' : 'Explore'}
+              </p>
+              <div className="flex flex-col gap-1.5 items-start">
+                <button type="button" onClick={() => onStartBoxBuilder()} className="hover:text-[#E5C282] transition cursor-pointer">
+                  {lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Build a Custom Box'}
+                </button>
+                <button type="button" onClick={() => onOpenFullCatalog()} className="hover:text-[#E5C282] transition cursor-pointer">
+                  {lang === 'ar' ? 'الكتالوج الكامل' : 'Full Catalog'}
+                </button>
+                <button type="button" onClick={onOpenAbout} className="hover:text-[#E5C282] transition cursor-pointer">
+                  {lang === 'ar' ? 'من نحن' : 'About Us'}
+                </button>
+                <button type="button" onClick={onOpenContact} className="hover:text-[#E5C282] transition cursor-pointer">
+                  {lang === 'ar' ? 'اتصل بنا' : 'Contact Us'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
+                {lang === 'ar' ? 'تواصل مباشر' : 'Direct Concierge'}
+              </p>
+              <div className="space-y-1 text-[#C7B8AA]" dir="ltr">
+                <p>WhatsApp: {data.settings.whatsappNumber}</p>
+                <p>{data.settings.landlines.join(' · ')}</p>
+                <p>{data.settings.adminEmail}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
+                {lang === 'ar' ? 'تابعنا' : 'Connect'}
+              </p>
+              <div className="flex flex-col gap-1.5 items-start">
+                <a
+                  href="https://www.instagram.com/chocolatepeyrano/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-[#E5C282] transition"
+                >
+                  Instagram
+                </a>
+                <a
+                  href="https://www.facebook.com/profile.php?id=61579405877771"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-[#E5C282] transition"
+                >
+                  Facebook
+                </a>
+                <a
+                  href="https://www.tiktok.com/@peyranochocolate?lang=en"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-[#E5C282] transition"
+                >
+                  TikTok
+                </a>
               </div>
             </div>
           </div>
-        </Reveal>
-      </section>
 
-      {/* SLEEK FOOTER */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 border-t border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--ink-muted)] space-y-4">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>
-            © {new Date().getFullYear()}{' '}
-            {lang === 'ar'
-              ? 'مصنع بيرانو للشوكولا (مؤسسة شلوف) — الطيونة، بيروت، لبنان.'
-              : 'Peyrano Chocolate Factory (Challouf Establishment) — Tayyouneh, Beirut, Lebanon.'}
-          </p>
-          <div className="flex flex-wrap items-center gap-4 font-semibold">
-            <button type="button" onClick={onOpenAbout} className="hover:text-[var(--accent)] cursor-pointer">
-              {lang === 'ar' ? 'من نحن' : 'About Us'}
-            </button>
-            <button type="button" onClick={onOpenContact} className="hover:text-[var(--accent)] cursor-pointer">
-              {lang === 'ar' ? 'اتصل بنا' : 'Contact Us'}
-            </button>
-            <a
-              href="https://www.instagram.com/chocolatepeyrano/"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-[var(--accent)]"
-            >
-              Instagram
-            </a>
-            <a
-              href="https://www.tiktok.com/@peyranochocolate?lang=en"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-[var(--accent)]"
-            >
-              TikTok
-            </a>
-            <span className="opacity-30">·</span>
-            <Link
-              to="/admin"
-              className="text-[var(--ink-muted)]/75 hover:text-[var(--accent)] transition"
-            >
-              {lang === 'ar' ? 'بوابة الإدارة' : 'Admin'}
+          <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[#A8988A]">
+            <p>
+              © {new Date().getFullYear()}{' '}
+              {lang === 'ar'
+                ? 'مصنع بيرانو للشوكولا (مؤسسة شلوف) — بيروت، لبنان.'
+                : 'Peyrano Chocolate Factory (Challouf Establishment) — Beirut, Lebanon.'}
+            </p>
+            <Link to="/admin" className="hover:text-[#E5C282] transition">
+              {lang === 'ar' ? 'بوابة الإدارة' : 'Admin Portal'}
             </Link>
           </div>
         </div>

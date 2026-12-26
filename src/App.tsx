@@ -34,16 +34,21 @@ const PageLoader: React.FC = () => (
 const BuildBoxRoute: React.FC<{ onBoxAdded: () => void }> = ({ onBoxAdded }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const collection = searchParams.get('collection') || undefined;
+  const weightParam = searchParams.get('weight');
+  const initialWeightKg = weightParam ? Number(weightParam) : undefined;
 
   return (
     <BoxBuilder
       initialSubcategoryId={collection}
+      initialWeightKg={initialWeightKg && Number.isFinite(initialWeightKg) ? initialWeightKg : undefined}
       onSubcategoryChange={(subId) => {
+        const next = new URLSearchParams(searchParams);
         if (!subId || subId === 'all') {
-          setSearchParams({}, { replace: true });
+          next.delete('collection');
         } else {
-          setSearchParams({ collection: subId }, { replace: true });
+          next.set('collection', subId);
         }
+        setSearchParams(next, { replace: true });
       }}
       onBoxAdded={onBoxAdded}
     />
@@ -110,8 +115,12 @@ const AppShell: React.FC = () => {
     document.title = lang === 'ar' ? match.ar : match.en;
   }, [location.pathname, lang]);
 
-  const goToBoxBuilder = (subId?: string) => {
-    navigate(subId ? `/build-box?collection=${encodeURIComponent(subId)}` : '/build-box');
+  const goToBoxBuilder = (subId?: string, weightKg?: number) => {
+    const params = new URLSearchParams();
+    if (subId) params.set('collection', subId);
+    if (weightKg && Number.isFinite(weightKg)) params.set('weight', String(weightKg));
+    const qs = params.toString();
+    navigate(qs ? `/build-box?${qs}` : '/build-box');
   };
 
   const goToCatalog = (subId?: string) => {
