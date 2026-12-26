@@ -1,0 +1,408 @@
+import React, { useState } from 'react';
+import {
+  Banknote,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  Gift,
+  MapPin,
+  MessageCircle,
+  Package,
+  Phone,
+  Receipt,
+  Store,
+  Truck,
+  Wallet,
+  X,
+} from 'lucide-react';
+import type { DeliveryZone, Language, Order, OrderStatus, PaymentStatus } from '../types';
+import { formatUsd, formatWeight, tLoc } from '../utils/calculations';
+
+interface OrderStatusMeta {
+  id: OrderStatus;
+  ar: string;
+  en: string;
+  pill: string;
+  next?: OrderStatus;
+  nextLabelAr?: string;
+  nextLabelEn?: string;
+}
+
+interface AdminOrderDetailModalProps {
+  order: Order | null;
+  lang: Language;
+  trainingMode: boolean;
+  deliveryZones: DeliveryZone[];
+  orderStatuses: OrderStatusMeta[];
+  onClose: () => void;
+  onChangeStatus: (orderId: string, status: OrderStatus) => void;
+  onChangePayment: (orderId: string, paymentStatus: PaymentStatus) => void;
+  onOpenReceipt: (url: string) => void;
+  onOpenWhatsapp: (order: Order) => void;
+}
+
+export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
+  order,
+  lang,
+  trainingMode,
+  deliveryZones,
+  orderStatuses,
+  onClose,
+  onChangeStatus,
+  onChangePayment,
+  onOpenReceipt,
+  onOpenWhatsapp,
+}) => {
+  const isAr = lang === 'ar';
+  const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
+
+  if (!order) return null;
+
+  const stMeta = orderStatuses.find((s) => s.id === order.status) || orderStatuses[0];
+  const zone = deliveryZones.find((z) => z.id === order.deliveryZoneId);
+  const needsWhishVerify = order.paymentMethod === 'whish' && order.paymentStatus !== 'whish_paid';
+  const canMarkCodPaid = order.paymentMethod === 'cod' && order.paymentStatus !== 'cod_paid';
+
+  const toggleCheck = (key: string) => {
+    setCheckedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+    >
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl max-h-[90vh] rounded-3xl bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl flex flex-col overflow-hidden animate-card-in"
+      >
+        {/* Modal Header */}
+        <div className="px-5 py-4 bg-[#180E09] text-[#FAF4EC] border-b border-[#D9AA5C]/25 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {trainingMode && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-600 text-white">
+                  PRACTICE
+                </span>
+              )}
+              <span className="font-mono text-base sm:text-lg font-extrabold tracking-tight" dir="ltr">
+                {order.id}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stMeta.pill}`}>
+                {isAr ? stMeta.ar : stMeta.en}
+              </span>
+            </div>
+            <p className="text-xs text-[#DFCFC0]/80">
+              {order.customer.name} · {formatWeight(order.totalWeightGrams, lang)} ·{' '}
+              <span dir="ltr">{new Date(order.createdAt).toLocaleString()}</span>
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="text-end">
+              <span className="block text-[10px] uppercase tracking-wider text-[#E5C282]">
+                {order.placedWithPricesHidden
+                  ? isAr
+                    ? 'تقدير داخلي'
+                    : 'Internal Est.'
+                  : isAr
+                    ? 'الإجمالي'
+                    : 'Total'}
+              </span>
+              <span className="text-lg font-extrabold text-white" dir="ltr">
+                {formatUsd(order.internalEstimateTotalUsd)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close details"
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Action Strip */}
+        <div className="px-5 py-3 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {needsWhishVerify && (
+              <button
+                type="button"
+                onClick={() => onChangePayment(order.id, 'whish_paid')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D61F4B] hover:bg-[#B8183F] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isAr ? 'تأكيد استلام ويش ✓' : 'Verify Whish Paid'}</span>
+              </button>
+            )}
+
+            {canMarkCodPaid && (
+              <button
+                type="button"
+                onClick={() => onChangePayment(order.id, 'cod_paid')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Banknote className="w-4 h-4" />
+                <span>{isAr ? 'تم التحصيل نقداً' : 'Mark Cash Paid'}</span>
+              </button>
+            )}
+
+            {stMeta.next && (
+              <button
+                type="button"
+                onClick={() => onChangeStatus(order.id, stMeta.next!)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>{isAr ? stMeta.nextLabelAr : stMeta.nextLabelEn}</span>
+              </button>
+            )}
+
+            <select
+              value={order.status}
+              onChange={(e) => onChangeStatus(order.id, e.target.value as OrderStatus)}
+              aria-label="Order status"
+              className="px-3 py-2 rounded-xl text-xs font-bold bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer"
+            >
+              {orderStatuses.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {isAr ? s.ar : s.en}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenWhatsapp(order);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-white text-xs font-bold transition cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-[#25D366]" />
+            <span>{isAr ? 'محادثة واتساب' : 'WhatsApp History'}</span>
+          </button>
+        </div>
+
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Whish Transfer Reference & Receipt */}
+          {order.paymentMethod === 'whish' && (order.whishReference || order.whishReceiptUrl) && (
+            <div className="p-3.5 rounded-2xl bg-[#FFF4F6] border border-[#D61F4B]/25 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-bold text-[#8A1431] inline-flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-[#D61F4B]" />
+                  {isAr ? 'مرجع ويش موني:' : 'Whish Reference:'}
+                </span>
+                {order.whishReference && (
+                  <span
+                    className="px-2.5 py-1 rounded-lg bg-white border border-[#D61F4B]/25 font-mono font-bold text-[#170D08]"
+                    dir="ltr"
+                  >
+                    {order.whishReference}
+                  </span>
+                )}
+              </div>
+              {order.whishReceiptUrl && (
+                <button
+                  type="button"
+                  onClick={() => onOpenReceipt(order.whishReceiptUrl!)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D61F4B] hover:bg-[#B8183F] text-white font-bold transition cursor-pointer"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'عرض صورة الإيصال' : 'View Receipt Photo'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Production Picking Ticket (Checkable Items) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                {isAr ? 'تذكرة التحضير والتعبئة (اضغط لتحديد كل صنف)' : 'Packing Ticket (Tap Flavors to Check Off)'}
+              </h3>
+              <span className="text-xs font-semibold text-[var(--ink-muted)]">
+                {formatWeight(order.totalWeightGrams, lang)}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {order.items.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3"
+                >
+                  {item.type === 'custom_box' ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+                        <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
+                          <Package className="w-4 h-4 text-[var(--accent)]" />
+                          <span>
+                            {isAr ? 'علبة خاصة' : 'Custom Box'} (
+                            {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
+                            {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
+                              ? ` / ${formatWeight(item.targetWeightGrams, lang)}`
+                              : ''}
+                            ) — {tLoc(item.packagingNameSnapshot, lang)}
+                          </span>
+                        </span>
+                        <span className="font-extrabold text-sm text-[var(--ink-primary)]" dir="ltr">
+                          {formatUsd(item.computedSubtotalUsd)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {item.flavors.map((f) => {
+                          const key = `${order.id}-${idx}-${f.productId}`;
+                          const done = Boolean(checkedKeys[key]);
+                          return (
+                            <button
+                              key={f.productId}
+                              type="button"
+                              onClick={() => toggleCheck(key)}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs text-start transition cursor-pointer ${
+                                done
+                                  ? 'bg-emerald-500/15 border-emerald-500/45 line-through opacity-75'
+                                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                    done
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : 'border-[var(--ink-muted)]/50'
+                                  }`}
+                                >
+                                  {done && <Check className="w-3 h-3" />}
+                                </span>
+                                <span className="font-semibold text-[var(--ink-primary)] truncate">
+                                  {tLoc(f.nameSnapshot, lang)}
+                                </span>
+                              </span>
+                              <span className="font-extrabold text-[var(--accent)] shrink-0">
+                                {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
+                                {formatWeight(f.grams, lang)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {item.isGift && (
+                        <div className="p-3 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-xs font-semibold text-[var(--ink-primary)] flex items-start gap-2">
+                          <Gift className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+                          <span>
+                            {isAr ? 'هدية (إخفاء الفاتورة): ' : 'Gift (Omit prices on slip): '}
+                            {item.giftMessage || (isAr ? 'بطاقة بيرانو' : 'Complimentary Peyrano Card')}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 font-bold text-sm text-[var(--ink-primary)]">
+                      <span>
+                        {item.quantity} × {tLoc(item.nameSnapshot, lang)}
+                        {item.variant ? ` (${item.variant})` : ''}
+                      </span>
+                      <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Customer & Delivery Details */}
+          <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent)]">
+              {isAr ? 'بيانات العميل والعنوان' : 'Customer & Delivery Details'}
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[var(--ink-secondary)]">
+              <div className="space-y-1.5">
+                <p className="text-sm font-bold text-[var(--ink-primary)]">{order.customer.name}</p>
+                <p className="flex items-center gap-2">
+                  <Phone className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span dir="ltr">{order.customer.phone}</span>
+                </p>
+                {order.customer.email && (
+                  <p className="text-[var(--ink-muted)]" dir="ltr">
+                    {order.customer.email}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="flex items-center gap-2 font-semibold text-[var(--ink-primary)]">
+                  {order.fulfillmentMethod === 'pickup' ? (
+                    <Store className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  ) : (
+                    <Truck className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  )}
+                  <span>
+                    {order.fulfillmentMethod === 'pickup'
+                      ? isAr
+                        ? 'استلام من صالة الطيونة (مجاني)'
+                        : 'Tayyouneh Showroom Pickup (Free)'
+                      : `${tLoc(zone?.name, lang)} (${formatUsd(order.deliveryFeeUsd)})`}
+                  </span>
+                </p>
+
+                {order.fulfillmentMethod === 'delivery' && (
+                  <p className="flex items-start gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
+                    <span>
+                      {[
+                        order.customer.area,
+                        order.customer.building,
+                        order.customer.floor,
+                        order.customer.landmark,
+                      ]
+                        .filter(Boolean)
+                        .join(' — ')}
+                    </span>
+                  </p>
+                )}
+
+                {order.customer.preferredDate && (
+                  <p className="flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span>
+                      {isAr ? 'التاريخ المفضل: ' : 'Preferred Date: '}
+                      <strong dir="ltr">{order.customer.preferredDate}</strong>
+                    </span>
+                  </p>
+                )}
+
+                {order.customer.mapsLink && (
+                  <a
+                    href={order.customer.mapsLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--accent)] font-bold hover:underline"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'فتح رابط خرائط Google' : 'Open Google Maps Pin'}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {order.customer.notes && (
+              <p className="p-3 rounded-xl bg-[var(--bg-soft)]/70 text-xs text-[var(--ink-secondary)] italic">
+                “{order.customer.notes}”
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

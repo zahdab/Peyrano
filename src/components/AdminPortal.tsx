@@ -57,6 +57,7 @@ import {
   createTrainingOrder,
   playTrainingChime,
 } from '../utils/trainingOrders';
+import { AdminOrderDetailModal } from './AdminOrderDetailModal';
 import { AdminWhatsappDrawer } from './AdminWhatsappDrawer';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
@@ -164,6 +165,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [orderSearch, setOrderSearch] = useState('');
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
 
   // Isolated Staff Training Mode (100% in-memory, NEVER touches Cloudflare D1)
   const [trainingMode, setTrainingMode] = useState(false);
@@ -949,7 +951,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             </div>
           </div>
 
-          {/* ORDER CARDS LIST */}
+          {/* COMPACT, COLOR-CODED SCANNABLE ORDER CARDS LIST */}
           {filteredOrders.length === 0 ? (
             <div className="atelier-card rounded-2xl p-12 text-center space-y-2 text-[var(--ink-muted)]">
               <ShoppingBag className="w-8 h-8 mx-auto opacity-45" />
@@ -958,7 +960,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {filteredOrders.map((order) => {
                 const stMeta = ORDER_STATUSES.find((s) => s.id === order.status) || ORDER_STATUSES[0];
                 const zone = data.deliveryZones.find((z) => z.id === order.deliveryZoneId);
@@ -967,345 +969,201 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 const canMarkCodPaid =
                   order.paymentMethod === 'cod' && order.paymentStatus !== 'cod_paid';
 
+                const stripeClass = needsWhishVerify
+                  ? 'border-s-[#D61F4B]'
+                  : order.status === 'new'
+                    ? 'border-s-sky-500'
+                    : order.status === 'confirmed'
+                      ? 'border-s-indigo-500'
+                      : order.status === 'preparing'
+                        ? 'border-s-amber-500'
+                        : order.status === 'ready_or_delivering'
+                          ? 'border-s-violet-500'
+                          : order.status === 'completed'
+                            ? 'border-s-emerald-500'
+                            : 'border-s-rose-400';
+
+                const boxCount = order.items.filter((i) => i.type === 'custom_box').length;
+                const unitCount = order.items
+                  .filter((i) => i.type === 'unit_bar')
+                  .reduce((sum, i) => sum + (i.type === 'unit_bar' ? i.quantity : 0), 0);
+                const flavorCount = order.items.reduce(
+                  (sum, i) => sum + (i.type === 'custom_box' ? i.flavors.length : 0),
+                  0,
+                );
+                const hasGift = order.items.some((i) => i.type === 'custom_box' && i.isGift);
+                const itemSummaryParts: string[] = [];
+                if (boxCount > 0) {
+                  itemSummaryParts.push(
+                    isAr
+                      ? `${boxCount} علبة (${flavorCount} نكهات)`
+                      : `${boxCount} Box${boxCount > 1 ? 'es' : ''} (${flavorCount} flavors)`,
+                  );
+                }
+                if (unitCount > 0) {
+                  itemSummaryParts.push(
+                    isAr ? `${unitCount} ألواح/صواني` : `${unitCount} Bar/Plate${unitCount > 1 ? 's' : ''}`,
+                  );
+                }
+
                 return (
                   <div
                     key={order.id}
-                    className={`atelier-card rounded-3xl overflow-hidden border-2 transition ${
-                      needsWhishVerify
-                        ? 'border-[#D61F4B]/35'
-                        : order.paymentStatus === 'whish_paid'
-                          ? 'border-emerald-300/60'
-                          : 'border-[var(--border-subtle)]'
-                    }`}
+                    className={`rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] border-s-[6px] ${stripeClass} shadow-sm hover:shadow-md transition px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5`}
                   >
-                    {/* Card Top Banner: ID, Payment Status, Order Status & Total */}
-                    <div className="p-4 sm:p-5 bg-[var(--bg-soft)]/55 border-b border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {trainingMode && (
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-violet-600 text-white">
-                              {isAr ? 'تدريب · PRACTICE' : 'PRACTICE'}
-                            </span>
-                          )}
-                          <span className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)]" dir="ltr">
-                            {order.id}
+                    {/* Left: Pertinent Scannable Processing Summary (clickable to open Details) */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setDetailOrderId(order.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setDetailOrderId(order.id);
+                        }
+                      }}
+                      className="flex-1 min-w-0 space-y-1.5 cursor-pointer group"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        {trainingMode && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-violet-600 text-white">
+                            PRACTICE
                           </span>
+                        )}
+                        <span
+                          className="px-2 py-0.5 rounded-md bg-[var(--bg-soft)] font-mono text-xs font-extrabold text-[var(--ink-primary)] group-hover:bg-[var(--accent-soft)] transition"
+                          dir="ltr"
+                        >
+                          {order.id}
+                        </span>
+                        <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition truncate">
+                          {order.customer.name}
+                        </span>
 
-                          {/* Prominent Payment Badge */}
-                          {renderPaymentBadge(order)}
+                        {renderPaymentBadge(order)}
 
-                          {/* Order Status Pill */}
-                          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${stMeta.pill}`}>
-                            {isAr ? stMeta.ar : stMeta.en}
+                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stMeta.pill}`}>
+                          {isAr ? stMeta.ar : stMeta.en}
+                        </span>
+
+                        {hasGift && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--accent)]">
+                            <Gift className="w-3 h-3" />
+                            <span>{isAr ? 'هدية' : 'Gift'}</span>
                           </span>
+                        )}
 
-                          {order.placedWithPricesHidden && (
-                            <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-950 border border-amber-300">
-                              {isAr ? 'تسعير عبر واتساب' : 'Prices Hidden Quote'}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)]">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink-primary)]">
-                            {order.fulfillmentMethod === 'pickup' ? (
-                              <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
-                            ) : (
-                              <Truck className="w-3.5 h-3.5 text-[var(--accent)]" />
-                            )}
-                            {order.fulfillmentMethod === 'pickup'
-                              ? isAr
-                                ? 'استلام من صالة الطيونة'
-                                : 'Tayyouneh Pickup'
-                              : `${isAr ? 'توصيل' : 'Delivery'} · ${tLoc(zone?.name, adminLang)}`}
+                        {order.placedWithPricesHidden && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                            {isAr ? 'تسعير واتساب' : 'Quote'}
                           </span>
-                          <span>•</span>
-                          <span className="font-bold text-[var(--ink-secondary)]">
-                            {formatWeight(order.totalWeightGrams, adminLang)}
-                          </span>
-                          <span>•</span>
-                          <span dir="ltr">{new Date(order.createdAt).toLocaleString()}</span>
-                        </div>
+                        )}
                       </div>
 
-                      {/* Price + Quick Action Controls */}
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="px-4 py-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center min-w-[110px]">
-                          <span className="block text-[10px] font-bold text-[var(--ink-muted)]">
-                            {order.placedWithPricesHidden
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
+                        <span className="font-semibold text-[var(--ink-secondary)]">
+                          {itemSummaryParts.join(' + ')}
+                        </span>
+                        <span>·</span>
+                        <span className="font-bold text-[var(--ink-primary)]">
+                          {formatWeight(order.totalWeightGrams, adminLang)}
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          {order.fulfillmentMethod === 'pickup' ? (
+                            <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          ) : (
+                            <Truck className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          )}
+                          <span>
+                            {order.fulfillmentMethod === 'pickup'
                               ? isAr
-                                ? 'التقدير الداخلي'
-                                : 'Internal Est.'
-                              : isAr
-                                ? 'المبلغ الإجمالي'
-                                : 'Total'}
+                                ? 'استلام الطيونة'
+                                : 'Tayyouneh Pickup'
+                              : order.customer.area || tLoc(zone?.name, adminLang)}
                           </span>
-                          <span className="text-lg font-extrabold text-[var(--ink-primary)]" dir="ltr">
-                            {formatUsd(order.internalEstimateTotalUsd)}
-                          </span>
-                        </div>
-
-                        {/* 1-Click Whish Verification Button */}
-                        {needsWhishVerify && (
-                          <button
-                            type="button"
-                            onClick={() => handleOrderPaymentChange(order.id, 'whish_paid')}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D61F4B] hover:bg-[#B8183F] text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>{isAr ? 'تأكيد استلام ويش ✓' : 'Verify Whish Paid'}</span>
-                          </button>
+                        </span>
+                        {order.whishReference && (
+                          <>
+                            <span>·</span>
+                            <span className="font-mono text-[11px] font-bold text-[#A8163A]" dir="ltr">
+                              {order.whishReference}
+                            </span>
+                          </>
                         )}
-
-                        {/* 1-Click Mark COD Paid */}
-                        {canMarkCodPaid && (
-                          <button
-                            type="button"
-                            onClick={() => handleOrderPaymentChange(order.id, 'cod_paid')}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                          >
-                            <Banknote className="w-4 h-4" />
-                            <span>{isAr ? 'تم التحصيل نقداً' : 'Mark Cash Paid'}</span>
-                          </button>
-                        )}
-
-                        {/* 1-Click Advance Order Status */}
-                        {stMeta.next && (
-                          <button
-                            type="button"
-                            onClick={() => handleOrderStatusChange(order.id, stMeta.next!)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#241610] hover:bg-[var(--accent)] text-[#FAF6F0] text-xs font-bold transition cursor-pointer"
-                          >
-                            <Check className="w-4 h-4" />
-                            <span>{isAr ? stMeta.nextLabelAr : stMeta.nextLabelEn}</span>
-                          </button>
-                        )}
-
-                        {/* Status Dropdown */}
-                        <select
-                          value={order.status}
-                          onChange={(e) => handleOrderStatusChange(order.id, e.target.value as OrderStatus)}
-                          aria-label="Order status"
-                          className="px-3 py-2.5 rounded-xl text-xs font-bold bg-[var(--bg-elevated)] border border-[var(--border-subtle)] cursor-pointer"
-                        >
-                          {ORDER_STATUSES.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {isAr ? s.ar : s.en}
-                            </option>
-                          ))}
-                        </select>
                       </div>
                     </div>
 
-                    {/* Whish Money Reference & Receipt Strip (when paid/submitted via Whish) */}
-                    {order.paymentMethod === 'whish' && (order.whishReference || order.whishReceiptUrl) && (
-                      <div className="px-5 py-3 bg-[#FFF6F8] border-b border-[#D61F4B]/15 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <span className="font-bold text-[#8A1431] inline-flex items-center gap-1.5">
-                            <Wallet className="w-4 h-4 text-[#D61F4B]" />
-                            {isAr ? 'تفاصيل تحويل ويش موني:' : 'Whish Transfer Details:'}
-                          </span>
-                          {order.whishReference && (
-                            <span className="px-2.5 py-1 rounded-lg bg-white border border-[#D61F4B]/20 font-mono font-bold text-[#241610]" dir="ltr">
-                              {order.whishReference}
-                            </span>
-                          )}
-                        </div>
-                        {order.whishReceiptUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setReceiptModalUrl(order.whishReceiptUrl!)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#D61F4B]/30 text-[#B8183F] hover:bg-[#D61F4B] hover:text-white font-bold transition cursor-pointer"
-                          >
-                            <Receipt className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'عرض إيصال ويش' : 'View Whish Receipt'}</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
+                    {/* Right: Price + Focused Action Strip */}
+                    <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-[var(--border-subtle)] shrink-0">
+                      <span
+                        className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)] me-1"
+                        dir="ltr"
+                      >
+                        {formatUsd(order.internalEstimateTotalUsd)}
+                      </span>
 
-                    {/* Card Body: Clean 2-Column Layout (Items & Customer) */}
-                    <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs sm:text-sm">
-                      {/* Items & Gram Breakdown */}
-                      <div className="lg:col-span-7 space-y-3">
-                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          {isAr ? 'محتويات الطلب والتوزيع بالغرام' : 'Order Items & Gram Breakdown'}
-                        </h3>
+                      {needsWhishVerify && (
+                        <button
+                          type="button"
+                          onClick={() => handleOrderPaymentChange(order.id, 'whish_paid')}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#D61F4B] hover:bg-[#B8183F] text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'تأكيد ويش ✓' : 'Verify Whish'}</span>
+                        </button>
+                      )}
 
-                        <div className="space-y-2.5">
-                          {order.items.map((item, idx) => (
-                            <div
-                              key={idx}
-                              className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
-                            >
-                              {item.type === 'custom_box' ? (
-                                <>
-                                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[var(--ink-primary)]">
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Package className="w-4 h-4 text-[var(--accent)]" />
-                                      {isAr ? 'علبة خاصة' : 'Custom Box'} (
-                                      {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, adminLang)}
-                                      {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
-                                        ? ` / ${formatWeight(item.targetWeightGrams, adminLang)}`
-                                        : ''}
-                                      ) — {tLoc(item.packagingNameSnapshot, adminLang)}
-                                    </span>
-                                    <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
-                                  </div>
+                      {!needsWhishVerify && canMarkCodPaid && order.status === 'ready_or_delivering' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOrderPaymentChange(order.id, 'cod_paid')}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                        >
+                          <Banknote className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'تم التحصيل' : 'Cash Paid'}</span>
+                        </button>
+                      )}
 
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                                    {item.flavors.map((f) => (
-                                      <div
-                                        key={f.productId}
-                                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs"
-                                      >
-                                        <span className="font-semibold text-[var(--ink-primary)] truncate">
-                                          {tLoc(f.nameSnapshot, adminLang)}
-                                        </span>
-                                        <span className="font-extrabold text-[var(--accent)] shrink-0">
-                                          {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
-                                          {formatWeight(f.grams, adminLang)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
+                      {stMeta.next && (
+                        <button
+                          type="button"
+                          onClick={() => handleOrderStatusChange(order.id, stMeta.next!)}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{isAr ? stMeta.nextLabelAr : stMeta.nextLabelEn}</span>
+                        </button>
+                      )}
 
-                                  {item.isGift && (
-                                    <div className="p-2.5 rounded-xl bg-[var(--accent-soft)]/80 text-xs font-semibold text-[var(--ink-secondary)] flex items-start gap-2">
-                                      <Gift className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
-                                      <span>
-                                        {isAr ? 'هدية (إخفاء الفاتورة): ' : 'Gift (No price receipt): '}
-                                        {item.giftMessage || (isAr ? 'بطاقة بيرانو' : 'Peyrano Card')}
-                                      </span>
-                                    </div>
-                                  )}
-                                </>
-                              ) : (
-                                <div className="flex items-center justify-between gap-2 font-bold text-[var(--ink-primary)]">
-                                  <span>
-                                    {item.quantity} × {tLoc(item.nameSnapshot, adminLang)}
-                                    {item.variant ? ` (${item.variant})` : ''}
-                                  </span>
-                                  <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                      {order.whishReceiptUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setReceiptModalUrl(order.whishReceiptUrl!)}
+                          title={isAr ? 'عرض إيصال ويش' : 'View Whish Receipt'}
+                          className="p-2 rounded-xl bg-[#FFF0F3] text-[#B8183F] hover:bg-[#D61F4B] hover:text-white border border-[#D61F4B]/25 transition cursor-pointer"
+                        >
+                          <Receipt className="w-4 h-4" />
+                        </button>
+                      )}
 
-                      {/* Customer & Delivery Details */}
-                      <div className="lg:col-span-5 flex flex-col justify-between gap-4 p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-                        <div className="space-y-2.5">
-                          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                            {isAr ? 'بيانات العميل والتوصيل' : 'Customer & Delivery'}
-                          </h3>
+                      <button
+                        type="button"
+                        onClick={() => setWhatsappOrder(order)}
+                        title={isAr ? 'سجل محادثة واتساب' : 'WhatsApp History & Reply'}
+                        className="p-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-[#25D366] transition cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </button>
 
-                          <p className="text-base font-bold text-[var(--ink-primary)]">
-                            {order.customer.name}
-                          </p>
-
-                          <div className="space-y-1.5 text-xs text-[var(--ink-secondary)]">
-                            <p className="flex items-center gap-2">
-                              <Phone className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                              <span dir="ltr">{order.customer.phone}</span>
-                            </p>
-
-                            {order.fulfillmentMethod === 'delivery' && (
-                              <p className="flex items-start gap-2">
-                                <MapPin className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
-                                <span>
-                                  {[
-                                    order.customer.area,
-                                    order.customer.building,
-                                    order.customer.floor,
-                                    order.customer.landmark,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' — ')}
-                                </span>
-                              </p>
-                            )}
-
-                            {order.customer.preferredDate && (
-                              <p className="flex items-center gap-2">
-                                <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                                <span>
-                                  {isAr ? 'التاريخ المفضل: ' : 'Preferred Date: '}
-                                  <strong dir="ltr">{order.customer.preferredDate}</strong>
-                                </span>
-                              </p>
-                            )}
-
-                            {order.customer.mapsLink && (
-                              <a
-                                href={order.customer.mapsLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[var(--accent)] font-bold hover:underline"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'فتح الموقع على الخريطة' : 'Open Google Maps Pin'}</span>
-                              </a>
-                            )}
-
-                            {order.customer.notes && (
-                              <p className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] italic">
-                                “{order.customer.notes}”
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => setWhatsappOrder(order)}
-                            className="w-full py-2.5 px-4 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-white font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs"
-                          >
-                            <MessageCircle className="w-4 h-4 text-[#25D366]" />
-                            <span>
-                              {isAr
-                                ? 'سجل محادثة واتساب والرد'
-                                : 'WhatsApp History & Reply'}
-                            </span>
-                          </button>
-
-                          {trainingMode ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                showToast(
-                                  isAr
-                                    ? `محاكاة واتساب ناجحة للعميل ${order.customer.name} (لم يتم إرسال رسالة حقيقية).`
-                                    : `Simulated WhatsApp confirmation to ${order.customer.name} (no real message sent).`,
-                                )
-                              }
-                              className="w-full py-2 px-4 rounded-xl bg-violet-600/15 hover:bg-violet-600 hover:text-white text-violet-700 font-bold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span>
-                                {isAr ? 'محاكاة إرسال سريع (تدريب)' : 'Quick Simulate (Practice)'}
-                              </span>
-                            </button>
-                          ) : (
-                            <a
-                              href={buildWhatsappUrl(
-                                order.customer.phone,
-                                isAr
-                                  ? `مرحباً ${order.customer.name}، من مصنع بيرانو للشوكولا بخصوص طلبك رقم ${order.id} (${formatWeight(order.totalWeightGrams, 'ar')}): الإجمالي هو ${formatUsd(order.internalEstimateTotalUsd)}.`
-                                  : `Hello ${order.customer.name}, from Peyrano Chocolate Factory regarding order ${order.id} (${formatWeight(order.totalWeightGrams, 'en')}): total is ${formatUsd(order.internalEstimateTotalUsd)}.`,
-                              )}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="w-full py-2 px-4 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366] text-[#116932] hover:text-[#0D2917] font-bold text-[11px] flex items-center justify-center gap-1.5 transition"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>{isAr ? 'فتح في تطبيق واتساب' : 'Open in WhatsApp App'}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDetailOrderId(order.id)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--border-subtle)] text-xs font-bold transition cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>{isAr ? 'التفاصيل' : 'Details'}</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -2115,6 +1973,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           )}
         </div>
       )}
+
+      {/* ORDER DETAIL & PACKING TICKET MODAL */}
+      <AdminOrderDetailModal
+        order={activeOrders.find((o) => o.id === detailOrderId) || null}
+        lang={adminLang}
+        trainingMode={trainingMode}
+        deliveryZones={data.deliveryZones}
+        orderStatuses={ORDER_STATUSES}
+        onClose={() => setDetailOrderId(null)}
+        onChangeStatus={handleOrderStatusChange}
+        onChangePayment={handleOrderPaymentChange}
+        onOpenReceipt={(url) => setReceiptModalUrl(url)}
+        onOpenWhatsapp={(ord) => setWhatsappOrder(ord)}
+      />
 
       {/* WHATSAPP CONVERSATION HISTORY DRAWER (PER CUSTOMER PHONE NUMBER) */}
       <AdminWhatsappDrawer
