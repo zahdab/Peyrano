@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Banknote,
   BellRing,
   Calendar,
@@ -166,6 +169,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    | { kind: 'status'; order: Order; nextStatus: OrderStatus }
+    | { kind: 'payment'; order: Order; nextPayment: Order['paymentStatus'] }
+    | null
+  >(null);
 
   // Isolated Staff Training Mode (100% in-memory, NEVER touches Cloudflare D1)
   const [trainingMode, setTrainingMode] = useState(false);
@@ -236,7 +244,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
   const activeOrders = trainingMode ? trainingOrders : data.orders;
 
-  const handleOrderStatusChange = (orderId: string, status: OrderStatus) => {
+  const commitOrderStatusChange = (orderId: string, status: OrderStatus) => {
     if (trainingMode) {
       setTrainingOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
       setTrainingProgress((p) => ({
@@ -249,7 +257,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     updateOrderStatus(orderId, status);
   };
 
-  const handleOrderPaymentChange = (orderId: string, paymentStatus: Order['paymentStatus']) => {
+  const commitOrderPaymentChange = (orderId: string, paymentStatus: Order['paymentStatus']) => {
     if (trainingMode) {
       setTrainingOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, paymentStatus } : o)),
@@ -263,6 +271,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     }
     updateOrderPaymentStatus(orderId, paymentStatus);
   };
+
+  const handleOrderStatusChange = (orderId: string, nextStatus: OrderStatus) => {
+    const target = activeOrders.find((o) => o.id === orderId);
+    if (!target || target.status === nextStatus) return;
+    setPendingAction({ kind: 'status', order: target, nextStatus });
+  };
+
+  const handleOrderPaymentChange = (orderId: string, nextPayment: Order['paymentStatus']) => {
+    const target = activeOrders.find((o) => o.id === orderId);
+    if (!target || target.paymentStatus === nextPayment) return;
+    setPendingAction({ kind: 'payment', order: target, nextPayment });
+  };
+
+  const confirmPendingAction = () => {
+    if (!pendingAction) return;
+    if (pendingAction.kind === 'status') {
+      commitOrderStatusChange(pendingAction.order.id, pendingAction.nextStatus);
+    } else {
+      commitOrderPaymentChange(pendingAction.order.id, pendingAction.nextPayment);
+    }
+    setPendingAction(null);
+  };
+
+  useEffect(() => {
+    if (!pendingAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingAction(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingAction]);
 
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogSubFilter, setCatalogSubFilter] = useState('all');
@@ -1987,6 +2026,173 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         onOpenReceipt={(url) => setReceiptModalUrl(url)}
         onOpenWhatsapp={(ord) => setWhatsappOrder(ord)}
       />
+
+      {/* DELIBERATE ACTION CONFIRMATION DIALOG (PREVENTS ACCIDENTAL TRANSITIONS) */}
+      {pendingAction && (() => {
+        const ord = pendingAction.order;
+        const isStatus = pendingAction.kind === 'status';
+        const fromMeta = ORDER_STATUSES.find((s) => s.id === ord.status) || ORDER_STATUSES[0];
+        const toMeta = isStatus
+          ? ORDER_STATUSES.find((s) => s.id === pendingAction.nextStatus) || ORDER_STATUSES[0]
+          : null;
+        const isDestructive = isStatus && pendingAction.nextStatus === 'cancelled';
+        const isWhishConfirm = !isStatus && pendingAction.nextPayment === 'whish_paid';
+        const ArrowStep = isAr ? ArrowLeft : ArrowRight;
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPendingAction(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              dir={isAr ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+            >
+              <div
+                className={`px-5 py-4 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] ${
+                  isDestructive
+                    ? 'bg-rose-600 text-white'
+                    : isWhishConfirm
+                      ? 'bg-[#D61F4B] text-white'
+                      : 'bg-[#180E09] text-[#FAF4EC]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {isDestructive ? (
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                  ) : isWhishConfirm ? (
+                    <Wallet className="w-5 h-5 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-[#E5C282] shrink-0" />
+                  )}
+                  <h3 className="font-bold text-sm sm:text-base">
+                    {isStatus
+                      ? isDestructive
+                        ? isAr
+                          ? 'تأكيد إلغاء الطلب'
+                          : 'Confirm Order Cancellation'
+                        : isAr
+                          ? 'تأكيد تغيير حالة الطلب'
+                          : 'Confirm Status Change'
+                      : isWhishConfirm
+                        ? isAr
+                          ? 'تأكيد استلام تحويل ويش موني'
+                          : 'Confirm Whish Money Payment'
+                        : isAr
+                          ? 'تأكيد التحصيل النقدي'
+                          : 'Confirm Cash Collection'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingAction(null)}
+                  aria-label="Close confirmation"
+                  className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-mono font-extrabold text-[var(--ink-primary)]" dir="ltr">
+                      {ord.id}
+                    </span>
+                    <p className="font-semibold text-[var(--ink-secondary)] truncate mt-0.5">
+                      {ord.customer.name}
+                    </p>
+                  </div>
+                  <span className="text-base font-extrabold text-[var(--ink-primary)] shrink-0" dir="ltr">
+                    {formatUsd(ord.internalEstimateTotalUsd)}
+                  </span>
+                </div>
+
+                {isStatus && toMeta ? (
+                  <div className="space-y-2.5 text-center">
+                    <div className="flex items-center justify-center gap-2.5 py-2">
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold border ${fromMeta.pill}`}>
+                        {isAr ? fromMeta.ar : fromMeta.en}
+                      </span>
+                      <ArrowStep className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                      <span className={`px-3 py-1 rounded-full text-xs font-bold border ${toMeta.pill}`}>
+                        {isAr ? toMeta.ar : toMeta.en}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+                      {isDestructive
+                        ? isAr
+                          ? 'هل أنت متأكد من إلغاء هذا الطلب؟'
+                          : 'Are you sure you want to mark this order as Cancelled?'
+                        : isAr
+                          ? `هل تريد نقل الطلب إلى حالة «${toMeta.ar}»؟`
+                          : `Move this order to "${toMeta.en}"?`}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+                    {isWhishConfirm ? (
+                      <>
+                        <p>
+                          {isAr
+                            ? `هل تأكدت من وصول مبلغ ${formatUsd(ord.internalEstimateTotalUsd)} إلى حساب ويش موني؟`
+                            : `Have you verified receipt of ${formatUsd(ord.internalEstimateTotalUsd)} in your Whish Money account?`}
+                        </p>
+                        {ord.whishReference && (
+                          <p className="px-3 py-2 rounded-xl bg-[#FFF4F6] border border-[#D61F4B]/25 font-mono text-xs font-bold text-[#8A1431]" dir="ltr">
+                            Ref: {ord.whishReference}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p>
+                        {isAr
+                          ? `هل تأكدت من استلام المبلغ النقدي (${formatUsd(ord.internalEstimateTotalUsd)}) لهذا الطلب؟`
+                          : `Confirm cash payment of ${formatUsd(ord.internalEstimateTotalUsd)} has been collected for this order?`}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingAction(null)}
+                    className="px-4 py-2.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--border-subtle)] text-[var(--ink-primary)] text-xs font-bold transition cursor-pointer"
+                  >
+                    {isAr ? 'إلغاء' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmPendingAction}
+                    className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-sm transition cursor-pointer ${
+                      isDestructive
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        : isWhishConfirm
+                          ? 'bg-[#D61F4B] hover:bg-[#B8183F] text-white'
+                          : 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08]'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>
+                      {isDestructive
+                        ? isAr
+                          ? 'نعم، إلغاء الطلب'
+                          : 'Yes, Cancel Order'
+                        : isAr
+                          ? 'تأكيد التحديث'
+                          : 'Confirm Change'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* WHATSAPP CONVERSATION HISTORY DRAWER (PER CUSTOMER PHONE NUMBER) */}
       <AdminWhatsappDrawer
