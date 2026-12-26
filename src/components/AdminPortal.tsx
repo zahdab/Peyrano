@@ -825,37 +825,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               type="button"
               onClick={() => {
                 setOrderStatusFilter('all');
-                setPaymentFilter(paymentFilter === 'whish_paid' ? 'all' : 'whish_paid');
-              }}
-              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
-                paymentFilter === 'whish_paid'
-                  ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300'
-                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-emerald-300'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[var(--ink-muted)]">
-                  {isAr ? 'مدفوع عبر ويش موني' : 'Whish Paid'}
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-[#D61F4B] text-white font-black text-sm flex items-center justify-center">
-                  W
-                </span>
-              </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">
-                {orderStats.whishPaidCount}
-              </p>
-              <p className="text-[11px] font-semibold text-emerald-800/80 mt-0.5">
-                {isAr ? 'المجموع: ' : 'Total: '}
-                <span dir="ltr" className="inline-block font-bold">
-                  {formatUsd(orderStats.whishPaidSum)}
-                </span>
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOrderStatusFilter('all');
                 setPaymentFilter(paymentFilter === 'whish_pending' ? 'all' : 'whish_pending');
               }}
               className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
@@ -879,6 +848,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 {isAr ? 'بقيمة: ' : 'Value: '}
                 <span dir="ltr" className="inline-block font-bold">
                   {formatUsd(orderStats.whishPendingSum)}
+                </span>
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOrderStatusFilter('all');
+                setPaymentFilter(paymentFilter === 'whish_paid' ? 'all' : 'whish_paid');
+              }}
+              className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
+                paymentFilter === 'whish_paid'
+                  ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-emerald-300'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'مدفوع عبر ويش موني' : 'Whish Paid'}
+                </span>
+                <span className="w-8 h-8 rounded-xl bg-[#D61F4B] text-white font-black text-sm flex items-center justify-center">
+                  W
+                </span>
+              </div>
+              <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">
+                {orderStats.whishPaidCount}
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-800/80 mt-0.5">
+                {isAr ? 'المجموع: ' : 'Total: '}
+                <span dir="ltr" className="inline-block font-bold">
+                  {formatUsd(orderStats.whishPaidSum)}
                 </span>
               </p>
             </button>
@@ -938,8 +938,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 {(
                   [
                     { id: 'all', ar: 'جميع طرق الدفع', en: 'All Payments' },
-                    { id: 'whish_paid', ar: 'ويش مدفوع ✓', en: 'Whish Paid ✓' },
                     { id: 'whish_pending', ar: 'تحقق من ويش', en: 'Verify Whish' },
+                    { id: 'whish_paid', ar: 'ويش مدفوع ✓', en: 'Whish Paid ✓' },
                     { id: 'cod', ar: 'الدفع عند الاستلام', en: 'Pay on Delivery' },
                     { id: 'hidden_quote', ar: 'تسعير واتساب', en: 'WhatsApp Quote' },
                   ] as Array<{ id: PaymentFilter; ar: string; en: string }>
