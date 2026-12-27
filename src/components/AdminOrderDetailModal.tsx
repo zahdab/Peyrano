@@ -10,14 +10,21 @@ import {
   MessageCircle,
   Package,
   Phone,
+  Printer,
   Receipt,
   Store,
   Truck,
   Wallet,
   X,
 } from 'lucide-react';
-import type { DeliveryZone, Language, Order, OrderStatus, PaymentStatus } from '../types';
-import { formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import type { DeliveryZone, Language, Order, OrderStatus, PaymentStatus, Product } from '../types';
+import {
+  computeBoxTotalPieces,
+  formatUsd,
+  formatWeight,
+  resolveFlavorPieces,
+  tLoc,
+} from '../utils/calculations';
 
 interface OrderStatusMeta {
   id: OrderStatus;
@@ -31,6 +38,7 @@ interface OrderStatusMeta {
 
 interface AdminOrderDetailModalProps {
   order: Order | null;
+  products: Product[];
   lang: Language;
   trainingMode: boolean;
   deliveryZones: DeliveryZone[];
@@ -40,10 +48,12 @@ interface AdminOrderDetailModalProps {
   onChangePayment: (orderId: string, paymentStatus: PaymentStatus) => void;
   onOpenReceipt: (url: string) => void;
   onOpenWhatsapp: (order: Order) => void;
+  onPrintPackingSlip: (order: Order) => void;
 }
 
 export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
   order,
+  products,
   lang,
   trainingMode,
   deliveryZones,
@@ -53,6 +63,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
   onChangePayment,
   onOpenReceipt,
   onOpenWhatsapp,
+  onPrintPackingSlip,
 }) => {
   const isAr = lang === 'ar';
   const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
@@ -176,17 +187,28 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenWhatsapp(order);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-white text-xs font-bold transition cursor-pointer"
-          >
-            <MessageCircle className="w-4 h-4 text-[#25D366]" />
-            <span>{isAr ? 'محادثة واتساب' : 'WhatsApp History'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onPrintPackingSlip(order)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[#170D08] hover:text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{isAr ? 'طباعة ورقة التعبئة' : 'Print Packing Slip'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenWhatsapp(order);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-white text-xs font-bold transition cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-[#25D366]" />
+              <span>{isAr ? 'سجل واتساب' : 'WhatsApp History'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Modal Body */}
@@ -241,15 +263,19 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                   {item.type === 'custom_box' ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-                        <span className="inline-flex items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
+                        <span className="inline-flex flex-wrap items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
                           <Package className="w-4 h-4 text-[var(--accent)]" />
                           <span>
-                            {isAr ? 'علبة خاصة' : 'Custom Box'} (
+                            {isAr ? `علبة #${idx + 1}` : `Box #${idx + 1}`} (
                             {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
                             {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
                               ? ` / ${formatWeight(item.targetWeightGrams, lang)}`
                               : ''}
                             ) — {tLoc(item.packagingNameSnapshot, lang)}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
+                            {computeBoxTotalPieces(item.flavors, products)}{' '}
+                            {isAr ? 'قطعة إجمالاً' : 'pcs total'}
                           </span>
                         </span>
                         <span className="font-extrabold text-sm text-[var(--ink-primary)]" dir="ltr">
@@ -257,22 +283,24 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {item.flavors.map((f) => {
                           const key = `${order.id}-${idx}-${f.productId}`;
                           const done = Boolean(checkedKeys[key]);
+                          const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
+                          const matched = products.find((p) => p.id === f.productId);
                           return (
                             <button
                               key={f.productId}
                               type="button"
                               onClick={() => toggleCheck(key)}
-                              className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs text-start transition cursor-pointer ${
+                              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs text-start transition cursor-pointer ${
                                 done
                                   ? 'bg-emerald-500/15 border-emerald-500/45 line-through opacity-75'
                                   : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-2 min-w-0">
+                              <span className="inline-flex items-center gap-2.5 min-w-0">
                                 <span
                                   className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
                                     done
@@ -282,13 +310,19 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                 >
                                   {done && <Check className="w-3 h-3" />}
                                 </span>
-                                <span className="font-semibold text-[var(--ink-primary)] truncate">
-                                  {tLoc(f.nameSnapshot, lang)}
+                                <span className="min-w-0">
+                                  <span className="font-bold text-[var(--ink-primary)] block truncate">
+                                    {tLoc(f.nameSnapshot, lang)}
+                                  </span>
+                                  <span className="text-[10px] text-[var(--ink-muted)] block truncate" dir="ltr">
+                                    {matched?.skuCode ? `[${matched.skuCode}] · ` : ''}
+                                    {formatWeight(f.grams, lang)} ({pieceWeightGrams}g/pc)
+                                  </span>
                                 </span>
                               </span>
-                              <span className="font-extrabold text-[var(--accent)] shrink-0">
-                                {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
-                                {formatWeight(f.grams, lang)}
+
+                              <span className="px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-[var(--ink-primary)] font-black text-xs shrink-0 whitespace-nowrap">
+                                {pieces} {isAr ? 'قطعة' : 'pcs'}
                               </span>
                             </button>
                           );

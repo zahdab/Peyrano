@@ -29,6 +29,7 @@ import {
   Phone,
   Play,
   Plus,
+  Printer,
   Receipt,
   RotateCcw,
   Search,
@@ -57,7 +58,13 @@ import type {
   SellingMode,
   Subcategory,
 } from '../types';
-import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import {
+  buildWhatsappUrl,
+  computeBoxTotalPieces,
+  formatUsd,
+  formatWeight,
+  tLoc,
+} from '../utils/calculations';
 import {
   createInitialTrainingDeck,
   createTrainingOrder,
@@ -65,6 +72,7 @@ import {
 } from '../utils/trainingOrders';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { AdminOrderDetailModal } from './AdminOrderDetailModal';
+import { AdminPackingSlipModal } from './AdminPackingSlipModal';
 import { AdminWhatsappDrawer } from './AdminWhatsappDrawer';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
@@ -192,6 +200,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
+  const [packingSlipOrder, setPackingSlipOrder] = useState<Order | null>(null);
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'status'; order: Order; nextStatus: OrderStatus }
     | { kind: 'payment'; order: Order; nextPayment: Order['paymentStatus'] }
@@ -1154,13 +1163,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   (sum, i) => sum + (i.type === 'custom_box' ? i.flavors.length : 0),
                   0,
                 );
+                const totalPiecesCount = order.items.reduce(
+                  (sum, i) =>
+                    sum + (i.type === 'custom_box' ? computeBoxTotalPieces(i.flavors, data.products) : 0),
+                  0,
+                );
                 const hasGift = order.items.some((i) => i.type === 'custom_box' && i.isGift);
                 const itemSummaryParts: string[] = [];
                 if (boxCount > 0) {
                   itemSummaryParts.push(
                     isAr
-                      ? `${boxCount} علبة (${flavorCount} نكهات)`
-                      : `${boxCount} Box${boxCount > 1 ? 'es' : ''} (${flavorCount} flavors)`,
+                      ? `${boxCount} علبة (${flavorCount} نكهات · ${totalPiecesCount} قطعة)`
+                      : `${boxCount} Box${boxCount > 1 ? 'es' : ''} (${flavorCount} flavors · ${totalPiecesCount} pcs)`,
                   );
                 }
                 if (unitCount > 0) {
@@ -1309,6 +1323,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           <Receipt className="w-4 h-4" />
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => setPackingSlipOrder(order)}
+                        title={isAr ? 'طباعة ورقة التعبئة (عدد القطع)' : 'Print Box Packing Slip (Piece Counts)'}
+                        className="p-2 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-white border border-[var(--accent)]/30 transition cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
 
                       <button
                         type="button"
@@ -2355,6 +2378,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       {/* ORDER DETAIL & PACKING TICKET MODAL */}
       <AdminOrderDetailModal
         order={activeOrders.find((o) => o.id === detailOrderId) || null}
+        products={data.products}
         lang={adminLang}
         trainingMode={trainingMode}
         deliveryZones={data.deliveryZones}
@@ -2364,6 +2388,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         onChangePayment={handleOrderPaymentChange}
         onOpenReceipt={(url) => setReceiptModalUrl(url)}
         onOpenWhatsapp={(ord) => setWhatsappOrder(ord)}
+        onPrintPackingSlip={(ord) => setPackingSlipOrder(ord)}
+      />
+
+      {/* PRINTABLE BOX-FILLER PACKING SLIP MODAL */}
+      <AdminPackingSlipModal
+        order={packingSlipOrder}
+        products={data.products}
+        deliveryZones={data.deliveryZones}
+        lang={adminLang}
+        trainingMode={trainingMode}
+        onClose={() => setPackingSlipOrder(null)}
       />
 
       {/* DELIBERATE ACTION CONFIRMATION DIALOG (PREVENTS ACCIDENTAL TRANSITIONS) */}

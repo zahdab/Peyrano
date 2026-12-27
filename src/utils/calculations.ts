@@ -10,6 +10,36 @@ export function getPieceWeightGrams(product: Pick<Product, 'pieceWeightGrams'>):
   return Number.isFinite(w) && w >= 1 ? Math.round(w * 10) / 10 : 18;
 }
 
+/**
+ * Always resolves the exact whole number of chocolate pieces the packer needs to place
+ * in the box — whether the customer ordered via ~100g increments, individual pieces,
+ * or a legacy order where only grams were stored.
+ */
+export function resolveFlavorPieces(
+  flavor: CustomBoxFlavorSelection,
+  products?: Product[],
+): { pieces: number; pieceWeightGrams: number } {
+  const matched = products?.find((p) => p.id === flavor.productId);
+  const unitWeight =
+    flavor.pieceWeightGrams && flavor.pieceWeightGrams > 0
+      ? flavor.pieceWeightGrams
+      : matched
+        ? getPieceWeightGrams(matched)
+        : 18;
+  const pieces =
+    flavor.pieces && flavor.pieces > 0
+      ? Math.round(flavor.pieces)
+      : Math.max(1, Math.round(flavor.grams / unitWeight));
+  return { pieces, pieceWeightGrams: unitWeight };
+}
+
+export function computeBoxTotalPieces(
+  flavors: CustomBoxFlavorSelection[],
+  products?: Product[],
+): number {
+  return flavors.reduce((sum, f) => sum + resolveFlavorPieces(f, products).pieces, 0);
+}
+
 /** Number of whole chocolate pieces whose total weight is closest to 100g. */
 export function getApprox100gPieces(pieceWeightGrams: number): number {
   const w = Math.max(1, pieceWeightGrams);

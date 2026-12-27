@@ -264,3 +264,43 @@ html[data-color-mode='dark'] .atelier-shimmer {
     animation: none !important;
   }
 }
+
+/* Clean print layout for the Box Packer's Packing Slip (#peyrano-packing-slip-sheet) */
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  body.peyrano-printing-slip * {
+    visibility: hidden !important;
+  }
+
+  body.peyrano-printing-slip #peyrano-packing-slip-sheet,
+  body.peyrano-printing-slip #peyrano-packing-slip-sheet * {
+    visibility: visible !important;
+  }
+
+  body.peyrano-printing-slip #peyrano-packing-slip-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    z-index: 99999 !important;
+  }
+
+  body.peyrano-printing-slip .no-print {
+    display: none !important;
+  }
+
+  body.peyrano-printing-slip .print-break-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
