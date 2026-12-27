@@ -15,6 +15,7 @@ import {
 } from './auth';
 import {
   ensureDatabaseReady,
+  findOrderById,
   findOrderByIdAndPhone,
   findUserByEmail,
   findUserById,
@@ -68,6 +69,142 @@ export interface WorkerEnv {
   WHATSAPP_WEBHOOK_VERIFY_TOKEN?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  WHISH_CHANNEL?: string;
+  WHISH_SECRET?: string;
+  WHISH_WEBSITE_URL?: string;
+  WHISH_ENV?: string;
+}
+
+function isWhishApiConfigured(env: WorkerEnv): boolean {
+  return Boolean(env.WHISH_CHANNEL?.trim() && env.WHISH_SECRET?.trim());
+}
+
+function getWhishApiBaseUrl(env: WorkerEnv): string {
+  return env.WHISH_ENV?.trim().toLowerCase() === 'sandbox'
+    ? 'https://lb.sandbox.whish.money/itel-service/api'
+    : 'https://whish.money/itel-service/api';
+}
+
+function getWhishHeaders(env: WorkerEnv, origin: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    channel: env.WHISH_CHANNEL!.trim(),
+    secret: env.WHISH_SECRET!.trim(),
+    websiteurl: (env.WHISH_WEBSITE_URL || origin).trim(),
+  };
+}
+
+async function createWhishCollectSession(
+  env: WorkerEnv,
+  origin: string,
+  order: Order,
+  externalId: number,
+): Promise<{ collectUrl: string }> {
+  const base = getWhishApiBaseUrl(env);
+  const res = await fetch(`${base}/payment/whish`, {
+    method: 'POST',
+    headers: getWhishHeaders(env, origin),
+    body: JSON.stringify({
+      amount: Number(order.internalEstimateTotalUsd.toFixed(2)),
+      currency: 'USD',
+      invoice: `Peyrano Chocolate Factory — Order ${order.id}`,
+      externalId,
+      successCallbackUrl: `${origin}/api/webhooks/whish?orderId=${encodeURIComponent(order.id)}&outcome=success`,
+      failureCallbackUrl: `${origin}/api/webhooks/whish?orderId=${encodeURIComponent(order.id)}&outcome=failure`,
+      successRedirectUrl: `${origin}/?whish_status=success&orderId=${encodeURIComponent(order.id)}`,
+      failureRedirectUrl: `${origin}/?whish_status=failure&orderId=${encodeURIComponent(order.id)}`,
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    status?: boolean;
+    code?: string | null;
+    dialog?: { message?: string } | null;
+    data?: { collectUrl?: string } | null;
+  };
+  const collectUrl = payload?.data?.collectUrl;
+  if (!res.ok || !payload?.status || !collectUrl) {
+    throw new Error(
+      payload?.dialog?.message || payload?.code || `Whish API error (${res.status})`,
+    );
+  }
+  return { collectUrl };
+}
+
+async function verifyWhishCollectStatus(
+  env: WorkerEnv,
+  origin: string,
+  externalId: string,
+): Promise<{ collectStatus: 'success' | 'failed' | 'pending'; raw: unknown }> {
+  const base = getWhishApiBaseUrl(env);
+  const numericExtId = /^\d+$/.test(externalId) ? Number(externalId) : externalId;
+  const res = await fetch(`${base}/payment/collect/status`, {
+    method: 'POST',
+    headers: getWhishHeaders(env, origin),
+    body: JSON.stringify({
+      currency: 'USD',
+      externalId: numericExtId,
+    }),
+  });
+  const payload = (await res.json().catch(() => ({}))) as {
+    status?: boolean;
+    data?: { collectStatus?: string } | null;
+  };
+  const st = String(payload?.data?.collectStatus || '').toLowerCase();
+  if (st === 'success') return { collectStatus: 'success', raw: payload };
+  if (st === 'failed' || st === 'declined' || st === 'cancelled') {
+    return { collectStatus: 'failed', raw: payload };
+  }
+  return { collectStatus: 'pending', raw: payload };
+}
+
+async function reconcileWhishOrderPayment(
+  env: WorkerEnv,
+  origin: string,
+  orderId: string,
+): Promise<{
+  ok: boolean;
+  collectStatus: 'success' | 'failed' | 'pending' | 'unconfigured';
+  paymentStatus: PaymentStatus;
+  order?: Order;
+}> {
+  const order = await findOrderById(env.DB, orderId);
+  if (!order) {
+    return { ok: false, collectStatus: 'failed', paymentStatus: 'unpaid' };
+  }
+  if (order.paymentStatus === 'whish_paid') {
+    return { ok: true, collectStatus: 'success', paymentStatus: 'whish_paid', order };
+  }
+  if (!isWhishApiConfigured(env) || !order.whishExternalId) {
+    return {
+      ok: false,
+      collectStatus: 'unconfigured',
+      paymentStatus: order.paymentStatus,
+      order,
+    };
+  }
+
+  const check = await verifyWhishCollectStatus(env, origin, order.whishExternalId);
+  if (check.collectStatus === 'success') {
+    const autoRef = `WHISH-AUTO-${order.whishExternalId}`;
+    await env.DB.prepare(
+      'UPDATE orders SET payment_status = ?, whish_reference = COALESCE(whish_reference, ?) WHERE id = ?',
+    )
+      .bind('whish_paid', autoRef, order.id)
+      .run();
+    const updated: Order = {
+      ...order,
+      paymentStatus: 'whish_paid',
+      whishReference: order.whishReference || autoRef,
+    };
+    return { ok: true, collectStatus: 'success', paymentStatus: 'whish_paid', order: updated };
+  }
+
+  return {
+    ok: true,
+    collectStatus: check.collectStatus,
+    paymentStatus: order.paymentStatus,
+    order,
+  };
 }
 
 const ALLOWED_BOX_WEIGHTS_GRAMS = new Set([500, 1000, 1500, 2000]);
@@ -519,11 +656,54 @@ export default {
       }
 
       // ------------------------------------------------------------------
+      // WHISH MONEY SERVER-TO-SERVER CALLBACK & PUBLIC VERIFICATION
+      // ------------------------------------------------------------------
+      if (pathname === '/api/webhooks/whish' && (method === 'GET' || method === 'POST')) {
+        let orderId = url.searchParams.get('orderId') || '';
+        if (!orderId && method === 'POST') {
+          const body = (await request.json().catch(() => ({}))) as {
+            orderId?: string;
+            externalId?: string | number;
+          };
+          orderId = String(body.orderId || '');
+          if (!orderId && body.externalId) {
+            const row = await env.DB.prepare('SELECT id FROM orders WHERE whish_external_id = ?')
+              .bind(String(body.externalId))
+              .first<{ id: string }>();
+            if (row?.id) orderId = row.id;
+          }
+        }
+        if (orderId) {
+          await reconcileWhishOrderPayment(env, url.origin, orderId);
+        }
+        return json({ ok: true });
+      }
+
+      if (pathname === '/api/payments/whish/verify' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { orderId?: string };
+        const orderId = (body.orderId || '').trim();
+        if (!orderId) return json({ error: 'orderId is required' }, 400);
+        const result = await reconcileWhishOrderPayment(env, url.origin, orderId);
+        if (!result.order) return json({ error: 'Order not found' }, 404);
+        return json({
+          ok: result.ok,
+          collectStatus: result.collectStatus,
+          paymentStatus: result.paymentStatus,
+          orderId: result.order.id,
+          whishReference: result.order.whishReference,
+        });
+      }
+
+      // ------------------------------------------------------------------
       // PUBLIC STOREFRONT BOOTSTRAP: GET /api/store
       // ------------------------------------------------------------------
       if (pathname === '/api/store' && method === 'GET') {
         const store = await loadPublicStoreData(env.DB);
-        return json(store);
+        return json({
+          ...store,
+          whishApiConfigured: isWhishApiConfigured(env),
+          whishEnv: env.WHISH_ENV?.trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
+        });
       }
 
       // ------------------------------------------------------------------
@@ -726,10 +906,19 @@ export default {
 
         const paymentMethod: PaymentMethod =
           payload.paymentMethod === 'whish' && store.settings.whishEnabled ? 'whish' : 'cod';
-        const paymentStatus: PaymentStatus =
+        const useWhishAutoApi =
           paymentMethod === 'whish' &&
-          payload.whishAlreadySent &&
-          (payload.whishReference?.trim() || payload.whishReceiptUrl)
+          isWhishApiConfigured(env) &&
+          store.settings.showPrices &&
+          internalEstimateTotalUsd > 0;
+        const whishExternalNumericId = useWhishAutoApi
+          ? Number(`${Date.now()}${Math.floor(100 + Math.random() * 899)}`)
+          : undefined;
+        const paymentStatus: PaymentStatus = useWhishAutoApi
+          ? 'whish_pending_verification'
+          : paymentMethod === 'whish' &&
+              payload.whishAlreadySent &&
+              (payload.whishReference?.trim() || payload.whishReceiptUrl)
             ? 'whish_pending_verification'
             : 'unpaid';
 
@@ -752,6 +941,7 @@ export default {
           fulfillmentMethod,
           paymentMethod,
           paymentStatus,
+          whishExternalId: whishExternalNumericId ? String(whishExternalNumericId) : undefined,
           whishReference: paymentMethod === 'whish' ? payload.whishReference?.trim() || undefined : undefined,
           whishReceiptUrl: paymentMethod === 'whish' ? payload.whishReceiptUrl || undefined : undefined,
           totalWeightGrams,
@@ -773,13 +963,24 @@ export default {
           },
         };
 
+        let whishCollectUrl: string | undefined;
+        if (useWhishAutoApi && whishExternalNumericId) {
+          const whishSession = await createWhishCollectSession(
+            env,
+            url.origin,
+            order,
+            whishExternalNumericId,
+          );
+          whishCollectUrl = whishSession.collectUrl;
+        }
+
         await env.DB.prepare(
           `INSERT INTO orders (
             id, created_at, status, placed_with_prices_hidden, fulfillment_method,
-            payment_method, payment_status, whish_reference, whish_receipt_url,
+            payment_method, payment_status, whish_external_id, whish_reference, whish_receipt_url,
             total_weight_grams, items_json, delivery_zone_id, delivery_fee_usd,
             internal_estimate_total_usd, customer_json, user_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             order.id,
@@ -789,6 +990,7 @@ export default {
             order.fulfillmentMethod,
             order.paymentMethod,
             order.paymentStatus,
+            order.whishExternalId ?? null,
             order.whishReference ?? null,
             order.whishReceiptUrl ?? null,
             order.totalWeightGrams,
@@ -806,6 +1008,7 @@ export default {
             event: 'order_created',
             orderId: order.id,
             paymentMethod: order.paymentMethod,
+            whishAutoApi: useWhishAutoApi,
             weightGrams: order.totalWeightGrams,
             totalUsd: order.internalEstimateTotalUsd,
           }),
@@ -813,7 +1016,7 @@ export default {
 
         ctx.waitUntil(dispatchOrderEmails(env, order, store.settings));
 
-        return json({ order }, 201);
+        return json({ order, whishCollectUrl }, 201);
       }
 
       // ------------------------------------------------------------------
@@ -1147,7 +1350,15 @@ export default {
             loadNotificationLogs(env.DB),
             getMonthlyWhatsappQuota(env.DB),
           ]);
-          return json({ ...store, orders, inquiries, notificationLogs, whatsappQuota });
+          return json({
+            ...store,
+            orders,
+            inquiries,
+            notificationLogs,
+            whatsappQuota,
+            whishApiConfigured: isWhishApiConfigured(env),
+            whishEnv: env.WHISH_ENV?.trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'production',
+          });
         }
 
         if (pathname === '/api/admin/settings' && method === 'PUT') {
@@ -1322,6 +1533,24 @@ export default {
             .bind(body.paymentStatus, orderId)
             .run();
           return json({ ok: true });
+        }
+
+        const orderVerifyWhishMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/verify-whish$/);
+        if (orderVerifyWhishMatch && method === 'POST') {
+          const orderId = decodeURIComponent(orderVerifyWhishMatch[1]);
+          const result = await reconcileWhishOrderPayment(env, url.origin, orderId);
+          return json(
+            {
+              ok: result.ok,
+              collectStatus: result.collectStatus,
+              paymentStatus: result.paymentStatus,
+              order: result.order,
+              ...(result.ok
+                ? {}
+                : { error: `Whish verification returned status: ${result.collectStatus}` }),
+            },
+            result.ok ? 200 : 400,
+          );
         }
 
         const inqMatch = pathname.match(/^\/api\/admin\/inquiries\/([^/]+)$/);

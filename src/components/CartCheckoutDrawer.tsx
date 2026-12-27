@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Store,
   Trash2,
@@ -53,6 +54,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     lang,
     cart,
     currentUser,
+    whishApiConfigured,
+    whishEnv,
     removeCartItem,
     updateUnitBarQuantity,
     submitCheckoutOrder,
@@ -87,6 +90,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
   const showPrices = data.settings.showPrices;
   const whishEnabled = data.settings.whishEnabled;
+  const useWhishAutoApi = whishEnabled && whishApiConfigured && showPrices;
   const totalGrams = computeCartWeightGrams(cart);
   const totalKg = totalGrams / 1000;
   const subtotalUsd = computeCartSubtotalUsd(cart);
@@ -236,7 +240,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       );
       return;
     }
-    if (paymentMethod === 'whish' && whishAlreadySent && showPrices && !whishRef.trim() && !whishReceiptUrl) {
+    if (
+      paymentMethod === 'whish' &&
+      !useWhishAutoApi &&
+      whishAlreadySent &&
+      showPrices &&
+      !whishRef.trim() &&
+      !whishReceiptUrl
+    ) {
       setErrorMsg(
         lang === 'ar'
           ? 'يرجى إدخال رقم عملية ويش موني أو إرفاق لقطة شاشة الإيصال، أو اختيار الدفع بعد التأكيد.'
@@ -247,12 +258,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
     setSubmittingOrder(true);
     try {
-      const savedOrder = await submitCheckoutOrder({
+      const { order: savedOrder, whishCollectUrl } = await submitCheckoutOrder({
         fulfillmentMethod: deliveryLockedToPickup ? 'pickup' : fulfillment,
         paymentMethod,
-        whishAlreadySent,
-        whishReference: paymentMethod === 'whish' && whishRef.trim() ? whishRef.trim() : undefined,
-        whishReceiptUrl: paymentMethod === 'whish' && whishReceiptUrl ? whishReceiptUrl : undefined,
+        whishAlreadySent: useWhishAutoApi ? false : whishAlreadySent,
+        whishReference:
+          !useWhishAutoApi && paymentMethod === 'whish' && whishRef.trim() ? whishRef.trim() : undefined,
+        whishReceiptUrl:
+          !useWhishAutoApi && paymentMethod === 'whish' && whishReceiptUrl ? whishReceiptUrl : undefined,
         deliveryZoneId: fulfillment === 'delivery' ? selectedZone?.id : undefined,
         customer: {
           name: name.trim(),
@@ -267,6 +280,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           notes: notes.trim() || undefined,
         },
       });
+      if (whishCollectUrl) {
+        window.location.href = whishCollectUrl;
+        return;
+      }
       setConfirmedOrder(savedOrder);
       setWhishRef('');
       setWhishReceiptUrl('');
@@ -647,7 +664,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                           {lang === 'ar' ? 'ويش موني (Whish Money)' : 'Whish Money'}
                         </span>
                         <span className="block text-[11px] text-[#7B4B57] mt-0.5">
-                          {lang === 'ar' ? 'تحويل فوري وآمن داخل لبنان' : 'Instant Whish-to-Whish transfer'}
+                          {useWhishAutoApi
+                            ? lang === 'ar'
+                              ? 'دفع فوري وتحقق تلقائي عبر بوابة ويش'
+                              : 'Instant OTP checkout · Auto-verified'
+                            : lang === 'ar'
+                              ? 'تحويل فوري وآمن داخل لبنان'
+                              : 'Instant Whish-to-Whish transfer'}
                         </span>
                       </div>
                     </button>
@@ -682,8 +705,38 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   </button>
                 </div>
 
-                {/* WHISH MONEY TRANSFER INSTRUCTIONS & RECEIPT CAPTURE */}
-                {paymentMethod === 'whish' && whishEnabled && (
+                {/* WHISH MONEY: AUTO-VERIFY API GATEWAY OR MANUAL TRANSFER FALLBACK */}
+                {paymentMethod === 'whish' && whishEnabled && useWhishAutoApi && (
+                  <div className="p-4 rounded-2xl bg-[#FFF6F8] border border-[#D61F4B]/30 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#D61F4B]" />
+                        <span className="text-xs font-extrabold text-[#8A1431]">
+                          {lang === 'ar'
+                            ? 'بوابة ويش موني الرسمية — تحقق تلقائي فوري'
+                            : 'Official Whish Pay Gateway — Automatic Verification'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {whishEnv === 'sandbox' && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">
+                            Sandbox
+                          </span>
+                        )}
+                        <span className="px-2.5 py-1 rounded-full bg-[#D61F4B] text-white text-xs font-bold" dir="ltr">
+                          {formatUsd(grandTotalUsd)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#6E2638] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'عند الضغط على زر الدفع، سيتم توجيهك بأمان إلى صفحة ويش موني الرسمية لإتمام الدفع عبر رمز التحقق (OTP). لا حاجة لإرفاق صورة الإيصال — يتم تأكيد الدفع تلقائياً فور عودتك!'
+                        : 'You will be securely redirected to Whish Money to approve payment via OTP. No receipt upload needed — your order is automatically verified the instant payment completes!'}
+                    </p>
+                  </div>
+                )}
+
+                {paymentMethod === 'whish' && whishEnabled && !useWhishAutoApi && (
                   <div className="p-4 rounded-2xl bg-[#FFF6F8] border border-[#D61F4B]/25 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -1196,14 +1249,22 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 }`}
               >
                 {submittingOrder
-                  ? lang === 'ar'
-                    ? 'جاري تسجيل الطلب...'
-                    : 'Saving Order...'
+                  ? useWhishAutoApi && paymentMethod === 'whish'
+                    ? lang === 'ar'
+                      ? 'جاري التحويل إلى بوابة ويش موني...'
+                      : 'Redirecting to Whish Money...'
+                    : lang === 'ar'
+                      ? 'جاري تسجيل الطلب...'
+                      : 'Saving Order...'
                   : showPrices
                     ? paymentMethod === 'whish'
-                      ? lang === 'ar'
-                        ? `تأكيد الطلب عبر ويش موني · ${formatUsd(grandTotalUsd)}`
-                        : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
+                      ? useWhishAutoApi
+                        ? lang === 'ar'
+                          ? `الدفع الفوري عبر ويش موني · ${formatUsd(grandTotalUsd)}`
+                          : `Pay Instantly with Whish Money · ${formatUsd(grandTotalUsd)}`
+                        : lang === 'ar'
+                          ? `تأكيد الطلب عبر ويش موني · ${formatUsd(grandTotalUsd)}`
+                          : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
                       : lang === 'ar'
                         ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
                         : `Confirm Cash Order · ${formatUsd(grandTotalUsd)}`

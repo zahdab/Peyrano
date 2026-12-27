@@ -38,6 +38,13 @@ export interface AdminBootstrapResponse extends StoreData {
   inquiries: ContactInquiry[];
   notificationLogs: NotificationLogRecord[];
   whatsappQuota: WhatsappQuotaStatus;
+  whishApiConfigured?: boolean;
+  whishEnv?: 'production' | 'sandbox';
+}
+
+export interface PublicStoreResponse extends Omit<StoreData, 'orders'> {
+  whishApiConfigured?: boolean;
+  whishEnv?: 'production' | 'sandbox';
 }
 
 export interface CustomerAuthMeResponse {
@@ -90,7 +97,7 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  fetchPublicStore: () => apiJson<Omit<StoreData, 'orders'>>('/api/store'),
+  fetchPublicStore: () => apiJson<PublicStoreResponse>('/api/store'),
 
   uploadImageDataUrl: (dataUrl: string) =>
     apiJson<{ url: string }>('/api/uploads', {
@@ -108,9 +115,21 @@ export const api = {
     items: CartItem[];
     customer: Order['customer'];
   }) =>
-    apiJson<{ order: Order }>('/api/orders', {
+    apiJson<{ order: Order; whishCollectUrl?: string }>('/api/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  verifyWhishPayment: (orderId: string) =>
+    apiJson<{
+      ok: boolean;
+      collectStatus: string;
+      paymentStatus: PaymentStatus;
+      orderId: string;
+      whishReference?: string;
+    }>('/api/payments/whish/verify', {
+      method: 'POST',
+      body: JSON.stringify({ orderId }),
     }),
 
   submitContactInquiry: (payload: {
@@ -215,6 +234,15 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/admin/orders/${encodeURIComponent(orderId)}/payment`, {
       method: 'PATCH',
       body: JSON.stringify({ paymentStatus }),
+    }),
+  adminVerifyWhishOrder: (orderId: string) =>
+    apiJson<{
+      ok: boolean;
+      collectStatus: string;
+      paymentStatus?: PaymentStatus;
+      order?: Order;
+    }>(`/api/admin/orders/${encodeURIComponent(orderId)}/verify-whish`, {
+      method: 'POST',
     }),
   markInquiryReplied: (id: string, status: 'new' | 'replied') =>
     apiJson<{ ok: boolean }>(`/api/admin/inquiries/${encodeURIComponent(id)}`, {

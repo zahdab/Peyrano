@@ -1,5 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { api } from './api/client';
 import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
 import { FestiveBanner } from './components/FestiveBanner';
 import { Navbar } from './components/Navbar';
@@ -88,6 +90,44 @@ const AppShell: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [cartOpen, setCartOpen] = useState(false);
+  const [whishBanner, setWhishBanner] = useState<{
+    state: 'verifying' | 'paid' | 'pending' | 'failed';
+    orderId: string;
+    ref?: string;
+  } | null>(null);
+
+  // Verify Whish Money redirect return server-to-server (?whish_status=success|failure&orderId=...)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const whishStatus = params.get('whish_status');
+    const orderId = params.get('orderId');
+    if (!whishStatus || !orderId) return;
+
+    // Clean query params immediately so refresh doesn't re-trigger
+    params.delete('whish_status');
+    params.delete('orderId');
+    const nextSearch = params.toString();
+    navigate(nextSearch ? `${location.pathname}?${nextSearch}` : location.pathname, { replace: true });
+
+    setWhishBanner({ state: 'verifying', orderId });
+    api
+      .verifyWhishPayment(orderId)
+      .then((res) => {
+        if (res.paymentStatus === 'whish_paid' || res.collectStatus === 'success') {
+          setWhishBanner({ state: 'paid', orderId, ref: res.whishReference });
+        } else if (whishStatus === 'failure' || res.collectStatus === 'failed') {
+          setWhishBanner({ state: 'failed', orderId });
+        } else {
+          setWhishBanner({ state: 'pending', orderId });
+        }
+      })
+      .catch(() => {
+        setWhishBanner({
+          state: whishStatus === 'failure' ? 'failed' : 'pending',
+          orderId,
+        });
+      });
+  }, [location.pathname, location.search, navigate]);
 
   useEffect(() => {
     if (catalogOnly && cartOpen) {
@@ -156,6 +196,72 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors duration-300">
       <FestiveBanner />
       <Navbar onOpenCart={() => setCartOpen(true)} />
+
+      {whishBanner && (
+        <div className="max-w-5xl mx-auto px-4 pt-3">
+          <div
+            className={`rounded-2xl px-4 py-3.5 border shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm ${
+              whishBanner.state === 'paid'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                : whishBanner.state === 'failed'
+                  ? 'bg-rose-50 border-rose-300 text-rose-950'
+                  : 'bg-amber-50 border-amber-300 text-amber-950'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {whishBanner.state === 'verifying' ? (
+                <Loader2 className="w-5 h-5 animate-spin shrink-0 text-amber-700" />
+              ) : whishBanner.state === 'paid' ? (
+                <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="w-5 h-5 shrink-0 text-rose-600" />
+              )}
+              <div className="space-y-0.5">
+                <p className="font-extrabold">
+                  {whishBanner.state === 'verifying'
+                    ? lang === 'ar'
+                      ? `جاري التحقق التلقائي من دفعة ويش موني للطلب ${whishBanner.orderId}...`
+                      : `Verifying Whish Money payment for order ${whishBanner.orderId}...`
+                    : whishBanner.state === 'paid'
+                      ? lang === 'ar'
+                        ? `تم تأكيد الدفع عبر ويش موني تلقائياً للطلب ${whishBanner.orderId} ✓`
+                        : `Whish Money Payment Verified Automatically for ${whishBanner.orderId} ✓`
+                      : whishBanner.state === 'failed'
+                        ? lang === 'ar'
+                          ? `لم تكتمل عملية الدفع عبر ويش موني للطلب ${whishBanner.orderId}. طلبك محفوظ ويمكنك التواصل معنا عبر واتساب.`
+                          : `Whish Money payment was not completed for ${whishBanner.orderId}. Your order is saved — contact us on WhatsApp if needed.`
+                        : lang === 'ar'
+                          ? `عملية ويش موني للطلب ${whishBanner.orderId} قيد المعالجة وسيتم تأكيدها تلقائياً فور اكتمالها.`
+                          : `Whish Money payment for ${whishBanner.orderId} is still pending and will auto-verify once completed.`}
+                </p>
+                {whishBanner.ref && (
+                  <p className="text-[11px] opacity-80 font-mono" dir="ltr">
+                    Ref: {whishBanner.ref}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                to="/account"
+                onClick={() => setWhishBanner(null)}
+                className="px-3.5 py-1.5 rounded-full bg-[#170D08] text-white text-xs font-bold hover:opacity-90 transition"
+              >
+                {lang === 'ar' ? 'تتبع طلبي' : 'Track My Order'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setWhishBanner(null)}
+                aria-label="Dismiss payment notice"
+                className="p-1.5 rounded-full hover:bg-black/10 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main>
         <Suspense fallback={<PageLoader />}>

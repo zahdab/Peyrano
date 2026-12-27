@@ -44,6 +44,8 @@ interface StoreContextValue {
   whatsappQuota: WhatsappQuotaStatus | null;
   currentUser: UserAccount | null;
   googleSsoEnabled: boolean;
+  whishApiConfigured: boolean;
+  whishEnv: 'production' | 'sandbox';
   refreshCustomerAuth: () => Promise<void>;
   logoutCustomer: () => Promise<void>;
   setNotificationLogs: React.Dispatch<React.SetStateAction<NotificationLogRecord[]>>;
@@ -61,7 +63,8 @@ interface StoreContextValue {
   updateUnitBarQuantity: (product: Product, delta: number, variant?: string) => void;
   removeCartItem: (index: number) => void;
   clearCart: () => void;
-  submitCheckoutOrder: (input: SubmitOrderInput) => Promise<Order>;
+  submitCheckoutOrder: (input: SubmitOrderInput) => Promise<{ order: Order; whishCollectUrl?: string }>;
+  syncWhishOrderPayment: (orderId: string) => Promise<{ ok: boolean; collectStatus: string; paymentStatus?: PaymentStatus }>;
   refreshPublicStore: () => Promise<void>;
   loadAdminBootstrap: () => Promise<void>;
   // Admin mutations (persisted to Cloudflare D1)
@@ -96,6 +99,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [whatsappQuota, setWhatsappQuota] = useState<WhatsappQuotaStatus | null>(null);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [googleSsoEnabled, setGoogleSsoEnabled] = useState(false);
+  const [whishApiConfigured, setWhishApiConfigured] = useState(false);
+  const [whishEnv, setWhishEnv] = useState<'production' | 'sandbox'>('production');
   const [loadingStore, setLoadingStore] = useState(true);
   const [dbConnected, setDbConnected] = useState(false);
 
@@ -123,8 +128,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const remote = await api.fetchPublicStore();
       setData((prev) => ({
         ...prev,
-        ...remote,
+        categories: remote.categories,
+        subcategories: remote.subcategories,
+        products: remote.products,
+        packagingOptions: remote.packagingOptions,
+        deliveryZones: remote.deliveryZones,
+        settings: remote.settings,
       }));
+      setWhishApiConfigured(Boolean(remote.whishApiConfigured));
+      setWhishEnv(remote.whishEnv === 'sandbox' ? 'sandbox' : 'production');
       setDbConnected(true);
     } catch {
       setDbConnected(false);
@@ -147,6 +159,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setInquiries(full.inquiries || []);
     setNotificationLogs(full.notificationLogs || []);
     if (full.whatsappQuota) setWhatsappQuota(full.whatsappQuota);
+    setWhishApiConfigured(Boolean(full.whishApiConfigured));
+    setWhishEnv(full.whishEnv === 'sandbox' ? 'sandbox' : 'production');
     setDbConnected(true);
   }, []);
 
@@ -285,14 +299,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const clearCart = () => setCart([]);
 
-  const submitCheckoutOrder = async (input: SubmitOrderInput): Promise<Order> => {
-    const { order } = await api.submitOrder({
+  const submitCheckoutOrder = async (
+    input: SubmitOrderInput,
+  ): Promise<{ order: Order; whishCollectUrl?: string }> => {
+    const result = await api.submitOrder({
       ...input,
       items: cart,
     });
-    setData((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
+    setData((prev) => ({ ...prev, orders: [result.order, ...prev.orders] }));
     clearCart();
-    return order;
+    return result;
+  };
+
+  const syncWhishOrderPayment = async (orderId: string) => {
+    const result = await api.adminVerifyWhishOrder(orderId);
+    if (result.order) {
+      setData((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === orderId ? result.order! : o)),
+      }));
+    }
+    return {
+      ok: result.ok,
+      collectStatus: result.collectStatus,
+      paymentStatus: result.paymentStatus,
+    };
   };
 
   const updateSettings = (patch: Partial<StoreSettings>) => {
@@ -439,6 +470,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       whatsappQuota,
       currentUser,
       googleSsoEnabled,
+      whishApiConfigured,
+      whishEnv,
       refreshCustomerAuth,
       logoutCustomer,
       setNotificationLogs,
@@ -457,6 +490,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       removeCartItem,
       clearCart,
       submitCheckoutOrder,
+      syncWhishOrderPayment,
       refreshPublicStore,
       loadAdminBootstrap,
       updateSettings,
@@ -482,6 +516,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       whatsappQuota,
       currentUser,
       googleSsoEnabled,
+      whishApiConfigured,
+      whishEnv,
       loadingStore,
       dbConnected,
       lang,

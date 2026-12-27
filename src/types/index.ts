@@ -190,6 +190,7 @@ export interface Order {
   fulfillmentMethod: 'delivery' | 'pickup';
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  whishExternalId?: string;
   whishReference?: string;
   whishReceiptUrl?: string;
   totalWeightGrams: number;

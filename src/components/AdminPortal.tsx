@@ -33,9 +33,11 @@ import {
   Plus,
   Printer,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings as SettingsIcon,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Store,
@@ -181,6 +183,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     whatsappQuota,
     setNotificationLogs,
     setWhatsappQuota,
+    whishApiConfigured,
+    whishEnv,
     dbConnected,
     lang,
     toggleLang,
@@ -197,6 +201,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     updateDeliveryZones,
     updateOrderStatus,
     updateOrderPaymentStatus,
+    syncWhishOrderPayment,
     updateInquiryStatus,
     resetStoreData,
   } = useStore();
@@ -214,6 +219,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [packingSlipOrder, setPackingSlipOrder] = useState<Order | null>(null);
+  const [syncingWhishOrderId, setSyncingWhishOrderId] = useState<string | null>(null);
+  const [whishSyncNotice, setWhishSyncNotice] = useState<string>('');
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'status'; order: Order; nextStatus: OrderStatus }
     | { kind: 'payment'; order: Order; nextPayment: Order['paymentStatus'] }
@@ -327,6 +334,34 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     const target = activeOrders.find((o) => o.id === orderId);
     if (!target || target.paymentStatus === nextPayment) return;
     setPendingAction({ kind: 'payment', order: target, nextPayment });
+  };
+
+  const handleSyncWhishOrder = async (orderId: string) => {
+    setSyncingWhishOrderId(orderId);
+    setWhishSyncNotice('');
+    try {
+      const res = await syncWhishOrderPayment(orderId);
+      setWhishSyncNotice(
+        res.paymentStatus === 'whish_paid'
+          ? isAr
+            ? `تم التحقق تلقائياً من دفعة ويش موني للطلب ${orderId} ✓`
+            : `Whish API confirmed payment for ${orderId} ✓`
+          : isAr
+            ? `حالة ويش موني للطلب ${orderId}: ${res.collectStatus || 'pending'}`
+            : `Whish API status for ${orderId}: ${res.collectStatus || 'pending'}`,
+      );
+    } catch (err) {
+      setWhishSyncNotice(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذر التحقق من حالة ويش حالياً.'
+            : 'Could not query Whish status right now.',
+      );
+    } finally {
+      setSyncingWhishOrderId(null);
+      setTimeout(() => setWhishSyncNotice(''), 5000);
+    }
   };
 
   const confirmPendingAction = () => {
@@ -1165,6 +1200,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
 
           {/* COMPACT, COLOR-CODED SCANNABLE ORDER CARDS LIST */}
+          {whishSyncNotice && (
+            <div className="px-4 py-2.5 rounded-2xl bg-[#FFF4F6] border border-[#D61F4B]/30 text-[#8A1431] text-xs font-bold flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#D61F4B] shrink-0" />
+                <span>{whishSyncNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setWhishSyncNotice('')}
+                className="p-1 rounded-full hover:bg-black/5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {filteredOrders.length === 0 ? (
             <div className="atelier-card rounded-2xl p-12 text-center space-y-2 text-[var(--ink-muted)]">
               <ShoppingBag className="w-8 h-8 mx-auto opacity-45" />
@@ -1338,6 +1389,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       >
                         {formatUsd(order.internalEstimateTotalUsd)}
                       </span>
+
+                      {needsWhishVerify && whishApiConfigured && !trainingMode && order.whishExternalId && (
+                        <button
+                          type="button"
+                          disabled={syncingWhishOrderId === order.id}
+                          onClick={() => handleSyncWhishOrder(order.id)}
+                          title={
+                            isAr
+                              ? 'فحص حالة الدفع تلقائياً من خوادم ويش موني'
+                              : 'Check live payment status from Whish Money API'
+                          }
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white hover:bg-[#FFF0F3] text-[#B8183F] border border-[#D61F4B]/35 text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${syncingWhishOrderId === order.id ? 'animate-spin' : ''}`}
+                          />
+                          <span>{isAr ? 'تحديث من ويش' : 'Sync Whish'}</span>
+                        </button>
+                      )}
 
                       {needsWhishVerify && (
                         <button
@@ -2236,6 +2306,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D61F4B]/25 text-sm"
                 />
               </div>
+            </div>
+
+            {/* Automatic Whish Money Collect API Status Box */}
+            <div className="p-4 rounded-2xl bg-white border border-[#D61F4B]/20 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className={`w-4 h-4 ${whishApiConfigured ? 'text-emerald-600' : 'text-[#D61F4B]'}`}
+                  />
+                  <span className="text-xs sm:text-sm font-extrabold text-[#241610]">
+                    {isAr
+                      ? 'التحقق التلقائي عبر API ويش موني (Pay with Whish)'
+                      : 'Automatic Whish Money Verification API (Pay with Whish)'}
+                  </span>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                    whishApiConfigured
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : 'bg-amber-50 text-amber-900 border border-amber-300'
+                  }`}
+                >
+                  {whishApiConfigured
+                    ? isAr
+                      ? `متصل تلقائياً ✓ (${whishEnv === 'sandbox' ? 'تجريبي Sandbox' : 'إنتاج Live'})`
+                      : `Auto-Verify LIVE ✓ (${whishEnv === 'sandbox' ? 'Sandbox' : 'Production'})`
+                    : isAr
+                      ? 'الوضع اليدوي (بانتظار مفاتيح API)'
+                      : 'Manual Mode — Ready for API Keys'}
+                </span>
+              </div>
+
+              <p className="text-xs text-[#6E2638]/90 leading-relaxed">
+                {whishApiConfigured
+                  ? isAr
+                    ? 'يتم توجيه العملاء تلقائياً إلى صفحة ويش موني الرسمية والتحقق من الدفع مباشرة من خوادم ويش (POST /payment/collect/status) وتحويل الطلب إلى «مدفوع عبر ويش موني ✓» دون أي تدخل يدوي.'
+                    : 'Customers are redirected straight to Whish Pay and every payment is verified server-to-server (POST /payment/collect/status) to automatically mark orders Whish Paid ✓.'
+                  : isAr
+                    ? 'لتفعيل التحقق التلقائي بدلاً من التحقق اليدوي من الإيصالات، أضف المتغيرات التالية في إعدادات Cloudflare Workers Secrets وسيتفعّل النظام تلقائياً:'
+                    : 'To replace manual receipt verification with instant automatic verification, add these Cloudflare Worker Secrets and Auto-Verify activates immediately:'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono" dir="ltr">
+                <span className="px-2 py-1 rounded-lg bg-[#FFF4F6] border border-[#D61F4B]/20 font-bold text-[#8A1431]">
+                  WHISH_CHANNEL
+                </span>
+                <span className="px-2 py-1 rounded-lg bg-[#FFF4F6] border border-[#D61F4B]/20 font-bold text-[#8A1431]">
+                  WHISH_SECRET
+                </span>
+                <span className="px-2 py-1 rounded-lg bg-stone-100 border border-stone-200 text-stone-700">
+                  WHISH_WEBSITE_URL
+                </span>
+                <span className="px-2 py-1 rounded-lg bg-stone-100 border border-stone-200 text-stone-700">
+                  WHISH_ENV=sandbox|production
+                </span>
+              </div>
+
+              <p className="text-[11px] text-[#7B4B57]" dir="ltr">
+                Webhook Callback URL:{' '}
+                <code className="px-1.5 py-0.5 rounded bg-stone-100 text-[#241610] font-semibold">
+                  {typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/whish` : '/api/webhooks/whish'}
+                </code>
+              </p>
             </div>
           </div>
 

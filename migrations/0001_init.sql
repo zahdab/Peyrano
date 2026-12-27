@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS orders (
   fulfillment_method TEXT NOT NULL,
   payment_method TEXT NOT NULL DEFAULT 'cod',
   payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  whish_external_id TEXT,
   whish_reference TEXT,
   whish_receipt_url TEXT,
   total_weight_grams INTEGER NOT NULL,

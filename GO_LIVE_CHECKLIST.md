@@ -38,6 +38,10 @@ All secrets are configured in your **second Cloudflare account (Microsoft Edge)*
 | `WHATSAPP_ACCESS_TOKEN` | Secret | **Required for WA API** | Permanent System User token from Meta Business Suite |
 | `WHATSAPP_PHONE_NUMBER_ID` | Secret | **Required for WA API** | Meta WhatsApp Business Phone Number ID |
 | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Secret | **Required for WA Webhook** | Any random secret phrase you create to verify Meta's webhook handshake |
+| `WHISH_CHANNEL` | Secret | **Required for Auto Whish** | Merchant Channel ID issued by Whish Money Lebanon (`Pay with Whish` API) |
+| `WHISH_SECRET` | Secret | **Required for Auto Whish** | Merchant Secret Key issued by Whish Money Lebanon |
+| `WHISH_WEBSITE_URL` | Text | Optional (Recommended) | Your registered store domain sent in Whish `websiteurl` header (defaults to request origin) |
+| `WHISH_ENV` | Text | Optional | Set to `sandbox` during testing (`lb.sandbox.whish.money`), or `production` / omit for live (`whish.money`) |
 
 ---
 
@@ -109,7 +113,30 @@ Uses **Resend** (free tier: 3,000 emails/month, 100/day).
 
 ---
 
-## 5. Whish Money, Pricing, Weights & Showroom Settings (Inside `/admin`)
+## 5. Whish Money Automatic Verification API (`Pay with Whish`)
+
+> **Zero-Downtime Fallback:** Until you add `WHISH_CHANNEL` and `WHISH_SECRET` in Cloudflare, checkout automatically uses the **Manual Whish Transfer + Receipt Upload** flow. The moment you save both secrets in Cloudflare, checkout switches seamlessly to **Instant Auto-Verified Whish Pay** — redirecting customers to Whish Money's official payment screen and verifying `POST /payment/collect/status` server-to-server before automatically marking the order **Whish Paid ✓** in D1!
+
+- [ ] **Request Merchant API Access from Whish Money Lebanon:**
+  - Contact Whish Money merchant onboarding to activate **Pay with Whish (Collect API)** for Challouf Establishment / Peyrano Chocolate Factory.
+  - Whish will provide your **Sandbox** and **Production** `channel` and `secret` credentials and whitelist your store domain (`websiteurl`).
+- [ ] **Add Secrets in Cloudflare (`Workers & Pages → peyrano → Settings → Variables and Secrets`):**
+  - `WHISH_CHANNEL` *(Secret)*
+  - `WHISH_SECRET` *(Secret)*
+  - `WHISH_WEBSITE_URL` *(Text — e.g. `https://peyranochocolatefactory.com`)*
+  - `WHISH_ENV` *(Text — `sandbox` while testing, then change to `production` for launch)*
+- [ ] **Callback / Webhook URL (Sent Automatically Per Order):**
+  - `https://<your-domain>/api/webhooks/whish` — verifies every callback server-to-server against `POST /payment/collect/status` (spoofed browser redirects are ignored).
+- [ ] **Test in Sandbox Before Switching to Production:**
+  - Set `WHISH_ENV=sandbox`, place a test order selecting **Whish Money**, and approve on the Whish Sandbox page using Whish's official test credentials:
+    - **Test Phone:** `96170902894`
+    - **Test OTP:** `111111` *(any other phone/OTP tests failure)*
+  - Confirm you return to Peyrano with the green **Whish Money Payment Verified Automatically ✓** banner and the order automatically appears as **Whish Paid ✓** (`WHISH-AUTO-...`) in `/admin`.
+  - Switch `WHISH_ENV` to `production` and update `WHISH_CHANNEL` & `WHISH_SECRET` to your live production keys.
+
+---
+
+## 6. Showroom, Pricing, Weights & Printer Settings (Inside `/admin`)
 
 Before opening to customers, do a quick 5-minute pass inside `/admin`:
 
@@ -133,7 +160,7 @@ Before opening to customers, do a quick 5-minute pass inside `/admin`:
 
 ---
 
-## 6. Final Pre-Launch Smoke Test (5 Minutes)
+## 7. Final Pre-Launch Smoke Test (5 Minutes)
 
 1. Place **1 real test order** (`0.5 kg` box mixing `+1 pc` and `+~100g`) from a mobile phone while signed into `/account`.
 2. Confirm the order appears in `/account` with live status tracking AND triggers the notification email to `info@pyrano.com`.

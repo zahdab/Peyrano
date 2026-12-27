@@ -40,12 +40,20 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
   trainingMode,
   onClose,
 }) => {
-  const isAr = lang === 'ar';
+  const [slipLang, setSlipLang] = useState<Language>(lang);
+  const isAr = slipLang === 'ar';
   const [format, setFormat] = useState<PrintFormat>('a4');
   const [showPhotos, setShowPhotos] = useState(true);
   const [savingPdf, setSavingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const sheetRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (order) {
+      setSlipLang(lang);
+      setPdfError('');
+    }
+  }, [order?.id, lang]);
 
   useEffect(() => {
     if (!order) return;
@@ -219,6 +227,28 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Quick Language Selector for Printing / PDF (AR vs EN) */}
+            <div className="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/15 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setSlipLang('ar')}
+                className={`px-2.5 py-1.5 rounded-lg cursor-pointer ${
+                  isAr ? 'bg-[#FAF6F0] !text-[#180E09]' : 'bg-transparent !text-[#FAF6F0] hover:bg-white/10'
+                }`}
+              >
+                عربي
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlipLang('en')}
+                className={`px-2.5 py-1.5 rounded-lg cursor-pointer ${
+                  !isAr ? 'bg-[#FAF6F0] !text-[#180E09]' : 'bg-transparent !text-[#FAF6F0] hover:bg-white/10'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
             {/* Format Selector: A4 Sheet vs 80mm Thermal */}
             <div className="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/15 text-xs font-bold">
               <button
@@ -384,7 +414,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                   ) : (
                     <>
                       <Truck className="w-3.5 h-3.5 shrink-0" />
-                      <span>{order.customer.area || tLoc(zone?.name, lang)}</span>
+                      <span>{order.customer.area || tLoc(zone?.name, slipLang)}</span>
                     </>
                   )}
                 </span>
@@ -400,7 +430,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                   {isAr ? 'الوزن الإجمالي / Total Weight' : 'Total Weight / الوزن'}
                 </span>
                 <span className="font-black text-base block">
-                  {formatWeight(order.totalWeightGrams, lang)}
+                  {formatWeight(order.totalWeightGrams, slipLang)}
                 </span>
                 <span className="text-[11px] text-neutral-700">
                   {customBoxes.length > 0
@@ -451,7 +481,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                           {boxPieces} {isAr ? 'قطعة' : 'PCS'}
                         </span>
                         <span>
-                          {formatWeight(actualWeight, lang)} / {formatWeight(item.targetWeightGrams, lang)}
+                          {formatWeight(actualWeight, slipLang)} / {formatWeight(item.targetWeightGrams, slipLang)}
                         </span>
                       </div>
                     </div>
@@ -656,7 +686,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                                   />
                                 )}
                                 <span>
-                                  {tLoc(item.nameSnapshot, lang)}
+                                  {tLoc(item.nameSnapshot, slipLang)}
                                   {item.variant ? ` (${item.variant})` : ''}
                                 </span>
                               </div>

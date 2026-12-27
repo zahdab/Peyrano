@@ -183,6 +183,7 @@ const SCHEMA_STATEMENTS = [
     fulfillment_method TEXT NOT NULL,
     payment_method TEXT NOT NULL DEFAULT 'cod',
     payment_status TEXT NOT NULL DEFAULT 'unpaid',
+    whish_external_id TEXT,
     whish_reference TEXT,
     whish_receipt_url TEXT,
     total_weight_grams INTEGER NOT NULL,
@@ -268,6 +269,7 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
         "ALTER TABLE products ADD COLUMN product_status TEXT NOT NULL DEFAULT 'active'",
         'ALTER TABLE products ADD COLUMN default_chocolate_type TEXT',
         'ALTER TABLE orders ADD COLUMN user_id TEXT',
+        'ALTER TABLE orders ADD COLUMN whish_external_id TEXT',
       ]) {
         try {
           await db.prepare(alterSql).run();
@@ -559,6 +561,7 @@ function mapOrderRow(r: Record<string, unknown>): Order {
     fulfillmentMethod: r.fulfillment_method === 'pickup' ? 'pickup' : 'delivery',
     paymentMethod: r.payment_method === 'whish' ? 'whish' : 'cod',
     paymentStatus: String(r.payment_status) as PaymentStatus,
+    whishExternalId: r.whish_external_id ? String(r.whish_external_id) : undefined,
     whishReference: r.whish_reference ? String(r.whish_reference) : undefined,
     whishReceiptUrl: r.whish_receipt_url ? String(r.whish_receipt_url) : undefined,
     totalWeightGrams: Number(r.total_weight_grams || 0),
@@ -582,6 +585,15 @@ export async function loadOrdersForUser(
       o.userId === userId ||
       (normEmail && o.customer.email.trim().toLowerCase() === normEmail),
   );
+}
+
+export async function findOrderById(db: D1Database, orderId: string): Promise<Order | null> {
+  const row = await db
+    .prepare('SELECT * FROM orders WHERE UPPER(id) = UPPER(?)')
+    .bind(orderId.trim())
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  return mapOrderRow(row);
 }
 
 export async function findOrderByIdAndPhone(
