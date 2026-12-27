@@ -3,7 +3,12 @@ import { BookOpen, Eye, Gift, MessageCircle, Plus, Search, X } from 'lucide-reac
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
-import { PEYRANO_CHOCOLATE_TYPES, supportsChocolateTypeSelection } from '../utils/chocolateTypes';
+import {
+  getChocolateTypePrices,
+  getEffectivePricePerKg,
+  PEYRANO_CHOCOLATE_TYPES,
+  supportsChocolateTypeSelection,
+} from '../utils/chocolateTypes';
 import { CardSkeleton } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -235,7 +240,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     <span className="text-xs font-bold text-[var(--ink-primary)]">
                       {prod.sellingMode === 'unit_bar'
                         ? formatUsd(prod.pricePerUnit ?? 0)
-                        : `${formatUsd((prod.pricePerKg ?? 0) / 10)}/100g`}
+                        : `${formatUsd(getEffectivePricePerKg(prod, data.settings) / 10)}/100g`}
                     </span>
                   ) : (
                     <span className="text-[11px] font-semibold text-[var(--accent)]">
@@ -384,7 +389,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                       {showPrices
                         ? activeProduct.sellingMode === 'unit_bar'
                           ? formatUsd(activeProduct.pricePerUnit ?? 0)
-                          : `${formatUsd((activeProduct.pricePerKg ?? 0) / 10)} / 100g (${formatUsd(activeProduct.pricePerKg ?? 0)}/kg)`
+                          : `${formatUsd(getEffectivePricePerKg(activeProduct, data.settings) / 10)} / 100g (${formatUsd(getEffectivePricePerKg(activeProduct, data.settings))}/kg)`
                         : lang === 'ar'
                           ? 'التسعير عند التأكيد'
                           : 'Custom Quote'}
@@ -400,20 +405,28 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                         : 'Customizable Chocolate Types:'}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
-                        <span
-                          key={ct.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-                        >
+                      {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                        const rate = getChocolateTypePrices(data.settings)[ct.id];
+                        return (
                           <span
-                            className={`w-2.5 h-2.5 rounded-full border ${
-                              ct.isSpecial ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60' : 'border-black/25'
-                            }`}
-                            style={{ backgroundColor: ct.swatch }}
-                          />
-                          <span>{tLoc(ct.name, lang)}</span>
-                        </span>
-                      ))}
+                            key={ct.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full border ${
+                                ct.isSpecial ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60' : 'border-black/25'
+                              }`}
+                              style={{ backgroundColor: ct.swatch }}
+                            />
+                            <span>{tLoc(ct.name, lang)}</span>
+                            {showPrices && (
+                              <span className="font-bold text-[var(--accent)]" dir="ltr">
+                                ${rate}/kg
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

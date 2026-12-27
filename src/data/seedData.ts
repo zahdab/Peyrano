@@ -7,6 +7,7 @@ import type {
   StoreSettings,
   Subcategory,
 } from '../types';
+import { DEFAULT_CHOCOLATE_TYPE_PRICES } from '../utils/chocolateTypes';
 import { RAW_PEYRANO_PRODUCTS } from './rawPeyranoProducts';
 
 
@@ -433,6 +434,7 @@ export const INITIAL_DELIVERY_ZONES: DeliveryZone[] = [
 export const INITIAL_SETTINGS: StoreSettings = {
   showPrices: true,
   catalogOnlyMode: false,
+  chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
   deliveryWeightThresholdKg: 15,
   bulkDepositThresholdKg: 10,
   activeTheme: 'classic',

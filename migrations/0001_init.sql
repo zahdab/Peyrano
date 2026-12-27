@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS products (
   unit_weight_grams INTEGER,
   in_stock INTEGER NOT NULL DEFAULT 1,
   product_status TEXT NOT NULL DEFAULT 'active',
+  default_chocolate_type TEXT,
   image_url TEXT DEFAULT '',
   gallery_json TEXT,
   variants_json TEXT,

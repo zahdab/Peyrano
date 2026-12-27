@@ -29,7 +29,9 @@ import {
 } from '../utils/calculations';
 import {
   getChocolateTypeOption,
+  getChocolateTypePrices,
   getDefaultChocolateType,
+  getEffectivePricePerKg,
   PEYRANO_CHOCOLATE_TYPES,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
@@ -201,6 +203,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
       const pieceW = getPieceWeightGrams(prod);
       const grams = Math.round(pieces * pieceW);
       const chocOpt = getChocolateTypeOption(chocolateType);
+      const effectiveKgPrice = getEffectivePricePerKg(prod, data.settings, chocOpt?.id);
       list.push({
         productId,
         nameSnapshot: prod.name,
@@ -209,12 +212,12 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
         pieces,
         pieceWeightGrams: pieceW,
         grams,
-        unitPricePer100g: (prod.pricePerKg ?? 0) / 10,
+        unitPricePer100g: effectiveKgPrice / 10,
         imageUrl: prod.imageUrl,
       });
     }
     return list;
-  }, [allocations, data.products]);
+  }, [allocations, data.products, data.settings]);
 
   const filledGrams = useMemo(
     () => selectedFlavors.reduce((sum, f) => sum + f.grams, 0),
@@ -905,7 +908,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 const nextAddGrams = Math.round(nextAddPcs * pieceW);
                 const fillRestPcs = canAddMore ? Math.max(1, Math.ceil(remainingGrams / pieceW)) : 0;
                 const fillRestGrams = Math.round(fillRestPcs * pieceW);
-                const per100g = (prod.pricePerKg ?? 0) / 10;
+                const activeKgPrice = getEffectivePricePerKg(prod, data.settings, activeChocType);
+                const per100g = activeKgPrice / 10;
+                const chocTypePrices = getChocolateTypePrices(data.settings);
                 return (
                   <div
                     key={`${selectedSub}-${prod.id}`}
@@ -958,7 +963,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                             <span className="text-xs font-bold text-[var(--accent)]">
                               {formatUsd(per100g)} / 100g{' '}
                               <span className="font-normal text-[var(--ink-muted)]">
-                                ({formatUsd(prod.pricePerKg ?? 0)}/kg)
+                                ({formatUsd(activeKgPrice)}/kg)
                               </span>
                             </span>
                           ) : (
@@ -991,7 +996,11 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                                       [prod.id]: ct.id,
                                     }))
                                   }
-                                  title={tLoc(ct.name, lang)}
+                                  title={
+                                    showPrices
+                                      ? `${tLoc(ct.name, lang)} — ${formatUsd(chocTypePrices[ct.id])}/kg`
+                                      : tLoc(ct.name, lang)
+                                  }
                                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
                                     isSelected
                                       ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)] shadow-xs'
@@ -1007,6 +1016,11 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                                     style={{ backgroundColor: ct.swatch }}
                                   />
                                   <span>{tLoc(ct.shortName, lang)}</span>
+                                  {showPrices && (
+                                    <span className={isSelected ? 'opacity-80' : 'text-[var(--ink-muted)]'}>
+                                      ${chocTypePrices[ct.id]}
+                                    </span>
+                                  )}
                                   {ctPieces > 0 && (
                                     <span
                                       className={`px-1 rounded text-[9px] font-black ${

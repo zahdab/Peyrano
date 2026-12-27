@@ -9,6 +9,7 @@ import {
 } from '../src/data/seedData';
 import type {
   Category,
+  ChocolateTypeId,
   DeliveryZone,
   NotificationLogRecord,
   Order,
@@ -22,6 +23,7 @@ import type {
   Subcategory,
   UserAccount,
 } from '../src/types';
+import { isValidChocolateTypeId } from '../src/utils/chocolateTypes';
 
 export interface ContactInquiry {
   id: string;
@@ -143,6 +145,7 @@ const SCHEMA_STATEMENTS = [
     unit_weight_grams INTEGER,
     in_stock INTEGER NOT NULL DEFAULT 1,
     product_status TEXT NOT NULL DEFAULT 'active',
+    default_chocolate_type TEXT,
     image_url TEXT DEFAULT '',
     gallery_json TEXT,
     variants_json TEXT,
@@ -263,6 +266,7 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
       for (const alterSql of [
         'ALTER TABLE products ADD COLUMN piece_weight_grams REAL',
         "ALTER TABLE products ADD COLUMN product_status TEXT NOT NULL DEFAULT 'active'",
+        'ALTER TABLE products ADD COLUMN default_chocolate_type TEXT',
         'ALTER TABLE orders ADD COLUMN user_id TEXT',
       ]) {
         try {
@@ -489,6 +493,10 @@ export async function loadPublicStoreData(
         unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
         inStock: status === 'active',
         status,
+        defaultChocolateType:
+          r.default_chocolate_type && isValidChocolateTypeId(String(r.default_chocolate_type))
+            ? (String(r.default_chocolate_type) as ChocolateTypeId)
+            : undefined,
         imageUrl: String(r.image_url || ''),
         gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
         variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
@@ -512,13 +520,21 @@ export async function loadPublicStoreData(
     feeUsd: Number(r.fee_usd || 0),
   }));
 
-  const settings: StoreSettings = settingsRow
+  const parsedSettings = settingsRow
+    ? (JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>)
+    : null;
+
+  const settings: StoreSettings = parsedSettings
     ? {
         ...INITIAL_SETTINGS,
-        ...(JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>),
+        ...parsedSettings,
+        chocolateTypePrices: {
+          ...INITIAL_SETTINGS.chocolateTypePrices!,
+          ...(parsedSettings.chocolateTypePrices || {}),
+        },
         siteMedia: {
           ...INITIAL_SETTINGS.siteMedia,
-          ...((JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>).siteMedia || {}),
+          ...(parsedSettings.siteMedia || {}),
         },
       }
     : INITIAL_SETTINGS;

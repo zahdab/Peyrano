@@ -47,7 +47,13 @@ import type {
   Subcategory,
   UnitBarOrderItem,
 } from '../src/types';
-import { getChocolateTypeOption } from '../src/utils/chocolateTypes';
+import {
+  getChocolateTypeOption,
+  getDefaultChocolateType,
+  getEffectivePricePerKg,
+  isValidChocolateTypeId,
+  supportsChocolateTypeSelection,
+} from '../src/utils/chocolateTypes';
 
 export interface WorkerEnv {
   DB: D1Database;
@@ -625,8 +631,17 @@ export default {
                 return json({ error: 'Invalid flavor piece count' }, 400);
               }
               const actualGrams = Math.round(pieces * pieceWeight);
-              const unitPricePer100g = (dbProd.pricePerKg ?? 0) / 10;
-              const chocOpt = getChocolateTypeOption(f.chocolateType);
+              const chocOpt =
+                getChocolateTypeOption(f.chocolateType) ||
+                (supportsChocolateTypeSelection(dbProd)
+                  ? getChocolateTypeOption(getDefaultChocolateType(dbProd))
+                  : undefined);
+              const effectivePricePerKg = getEffectivePricePerKg(
+                dbProd,
+                store.settings,
+                chocOpt?.id,
+              );
+              const unitPricePer100g = effectivePricePerKg / 10;
               filled += actualGrams;
               boxContentsCost += unitPricePer100g * (actualGrams / 100);
               verifiedFlavors.push({
@@ -1215,12 +1230,25 @@ export default {
               : p.inStock
                 ? 'active'
                 : 'out_of_stock';
+          const defaultChocType =
+            p.defaultChocolateType && isValidChocolateTypeId(p.defaultChocolateType)
+              ? p.defaultChocolateType
+              : null;
+          // Auto-sync price_per_kg from chocolate type pricing for chocolate-type pieces
+          const currentStore = await loadPublicStoreData(env.DB, true);
+          const resolvedPricePerKg =
+            p.sellingMode === 'box_filling' && supportsChocolateTypeSelection(p)
+              ? getEffectivePricePerKg(
+                  { ...p, defaultChocolateType: defaultChocType || undefined },
+                  currentStore.settings,
+                )
+              : p.pricePerKg ?? null;
           await env.DB.prepare(
             `INSERT OR REPLACE INTO products (
               id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
               selling_mode, price_per_kg, piece_weight_grams, price_per_unit, unit_weight_grams,
-              in_stock, product_status, image_url, gallery_json, variants_json, sku_code
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              in_stock, product_status, default_chocolate_type, image_url, gallery_json, variants_json, sku_code
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
             .bind(
               p.id,
@@ -1231,12 +1259,13 @@ export default {
               p.description.en,
               p.description.ar,
               p.sellingMode,
-              p.pricePerKg ?? null,
+              resolvedPricePerKg,
               p.pieceWeightGrams ?? null,
               p.pricePerUnit ?? null,
               p.unitWeightGrams ?? null,
               productStatus === 'active' ? 1 : 0,
               productStatus,
+              defaultChocType,
               p.imageUrl,
               p.gallery ? JSON.stringify(p.gallery) : null,
               p.variants ? JSON.stringify(p.variants) : null,

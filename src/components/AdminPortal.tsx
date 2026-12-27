@@ -20,6 +20,7 @@ import {
   Gift,
   GraduationCap,
   Layers,
+  Lock,
   LogOut,
   Mail,
   MapPin,
@@ -49,6 +50,7 @@ import { DEFAULT_BRAND_MEDIA } from '../data/seedData';
 import { FESTIVE_THEMES } from '../styles/themes';
 import type {
   Category,
+  ChocolateTypeId,
   FestiveThemeId,
   Language,
   Order,
@@ -66,6 +68,15 @@ import {
   formatWeight,
   tLoc,
 } from '../utils/calculations';
+import {
+  DEFAULT_CHOCOLATE_TYPE_PRICES,
+  getChocolateTypeOption,
+  getChocolateTypePrices,
+  getDefaultChocolateType,
+  getEffectivePricePerKg,
+  PEYRANO_CHOCOLATE_TYPES,
+  supportsChocolateTypeSelection,
+} from '../utils/chocolateTypes';
 import {
   createInitialTrainingDeck,
   createTrainingOrder,
@@ -1407,10 +1418,95 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 2: CATALOG & ITEMS (3-STATE: ACTIVE / OUT OF STOCK / INACTIVE)    */}
+      {/* TAB 2: CATALOG & ITEMS (3-STATE + CHOCOLATE-TYPE PRICING)             */}
       {/* ===================================================================== */}
-      {tab === 'catalog' && (
+      {tab === 'catalog' && (() => {
+        const chocPrices = getChocolateTypePrices(data.settings);
+        const updateChocPrice = (typeId: ChocolateTypeId, rawVal: string) => {
+          const parsed = Math.max(0, Number(rawVal) || 0);
+          updateSettings({
+            chocolateTypePrices: {
+              ...chocPrices,
+              [typeId]: parsed,
+            },
+          });
+        };
+        return (
         <div className="space-y-4">
+          {/* MASTER CHOCOLATE-TYPE PRICING PANEL ($/KG) */}
+          <div className="atelier-card rounded-2xl p-4 sm:p-5 space-y-3.5 border-2 border-[var(--accent)]/30">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)]">
+                  {isAr
+                    ? 'تسعير قطع الشوكولا حسب نوع الشوكولا ($ / كغ)'
+                    : 'Chocolate Piece Pricing by Chocolate Type ($ / kg)'}
+                </h2>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  {isAr
+                    ? 'يُحسب سعر كل قطعة شوكولا تلقائياً حسب نوع الشوكولا المختار (لا يُعدّل السعر لكل قطعة بشكل منفصل). يمكنك تعديل الأسعار هنا أو تغيير النوع الافتراضي لأي قطعة.'
+                    : 'Every chocolate piece is auto-priced by its chocolate type rather than individually. Adjust the $/kg rates below or assign each piece’s default chocolate type.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSettings({
+                    chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{isAr ? 'الافتراضي ($30 / $25 / $15)' : 'Defaults ($30 / $25 / $15)'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                const rate = chocPrices[ct.id];
+                return (
+                  <div
+                    key={ct.id}
+                    className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
+                          ct.isSpecial
+                            ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60'
+                            : 'border-black/25'
+                        }`}
+                        style={{ backgroundColor: ct.swatch }}
+                      />
+                      <span className="text-[11px] font-bold text-[var(--ink-primary)] leading-tight truncate">
+                        {tLoc(ct.shortName, adminLang)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1" dir="ltr">
+                      <span className="text-xs font-extrabold text-[var(--accent)]">$</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.5}
+                        aria-label={`${ct.name.en} price per kg`}
+                        value={rate}
+                        onChange={(e) => updateChocPrice(ct.id, e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      />
+                      <span className="text-[10px] font-bold text-[var(--ink-muted)] shrink-0">/kg</span>
+                    </div>
+
+                    <span className="block text-[10px] text-[var(--ink-muted)]" dir="ltr">
+                      {formatUsd(rate / 10)} / 100g
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="atelier-card rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
@@ -1486,6 +1582,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {filteredCatalog.map((prod) => {
               const status = getProductStatus(prod);
+              const isChocTyped = supportsChocolateTypeSelection(prod);
+              const defaultChocId = isChocTyped ? getDefaultChocolateType(prod) : undefined;
+              const defaultChocOpt = getChocolateTypeOption(defaultChocId);
+              const effectiveKg = getEffectivePricePerKg(prod, data.settings);
               return (
                 <div
                   key={prod.id}
@@ -1509,10 +1609,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       <h3 className="text-xs sm:text-sm font-bold truncate">
                         {tLoc(prod.name, adminLang)}
                       </h3>
-                      <p className="text-[11px] text-[var(--ink-muted)] truncate" dir="ltr">
-                        {prod.sellingMode === 'unit_bar'
-                          ? `${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`
-                          : `${formatUsd(prod.pricePerKg ?? 0)} / kg · ${prod.pieceWeightGrams ?? 18}g/pc`}
+                      <p className="text-[11px] text-[var(--ink-muted)] truncate flex items-center gap-1.5" dir="ltr">
+                        {prod.sellingMode === 'unit_bar' ? (
+                          <span>{`${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`}</span>
+                        ) : (
+                          <>
+                            <span className="font-bold text-[var(--ink-primary)]">
+                              {`${formatUsd(effectiveKg)} / kg`}
+                            </span>
+                            <span>{`· ${prod.pieceWeightGrams ?? 18}g/pc`}</span>
+                            {isChocTyped && <Lock className="w-3 h-3 text-[var(--accent)] shrink-0" />}
+                          </>
+                        )}
                       </p>
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1539,7 +1647,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     <div className="flex flex-col gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setEditingProduct({ ...prod, status })}
+                        onClick={() =>
+                          setEditingProduct({
+                            ...prod,
+                            status,
+                            defaultChocolateType: defaultChocId,
+                            pricePerKg: isChocTyped ? effectiveKg : prod.pricePerKg,
+                          })
+                        }
                         aria-label="Edit product"
                         className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                       >
@@ -1555,6 +1670,40 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       </button>
                     </div>
                   </div>
+
+                  {/* Inline Default Chocolate Type Selector (Auto-adjusts Price!) */}
+                  {isChocTyped && defaultChocId && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] font-semibold shrink-0">
+                        {defaultChocOpt && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
+                            style={{ backgroundColor: defaultChocOpt.swatch }}
+                          />
+                        )}
+                        <span>{isAr ? 'النوع الافتراضي:' : 'Default Type:'}</span>
+                      </span>
+                      <select
+                        value={defaultChocId}
+                        aria-label={`Default chocolate type for ${prod.name.en}`}
+                        onChange={(e) => {
+                          const nextType = e.target.value as ChocolateTypeId;
+                          upsertProduct({
+                            ...prod,
+                            defaultChocolateType: nextType,
+                            pricePerKg: chocPrices[nextType],
+                          });
+                        }}
+                        className="bg-transparent font-bold text-[var(--ink-primary)] text-[11px] focus:outline-none cursor-pointer max-w-[165px] truncate"
+                      >
+                        {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
+                          <option key={ct.id} value={ct.id}>
+                            {tLoc(ct.shortName, adminLang)} (${chocPrices[ct.id]}/kg)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   {/* Quick 3-State Switcher */}
                   <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
@@ -1584,7 +1733,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             })}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* TAB 3: CATEGORIES & COLLECTIONS                                       */}
@@ -2789,45 +2939,90 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
                 <option value="unit_bar">{isAr ? 'بالقطعة (لوح / صينية)' : 'By Piece (Bar / Plate)'}</option>
               </select>
-              {editingProduct.sellingMode === 'box_filling' ? (
-                <>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-[var(--ink-muted)]">
-                      {isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
-                    </label>
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={editingProduct.pricePerKg ?? 0}
-                      onChange={(e) =>
-                        setEditingProduct({ ...editingProduct, pricePerKg: Number(e.target.value) || 0 })
-                      }
-                      placeholder={isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-[var(--ink-muted)]">
-                      {isAr ? 'وزن القطعة الواحدة (غ)' : 'Piece Weight (g / pc)'}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={250}
-                      step={0.5}
-                      value={editingProduct.pieceWeightGrams ?? 18}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          pieceWeightGrams: Math.max(1, Number(e.target.value) || 18),
-                        })
-                      }
-                      placeholder={isAr ? 'وزن القطعة (غ)' : 'Piece weight (g)'}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-                    />
-                  </div>
-                </>
-              ) : (
+              {editingProduct.sellingMode === 'box_filling' ? (() => {
+                const isChocTyped = supportsChocolateTypeSelection(editingProduct);
+                const chocPrices = getChocolateTypePrices(data.settings);
+                const defaultChoc = isChocTyped ? getDefaultChocolateType(editingProduct) : undefined;
+                const effectiveKg = getEffectivePricePerKg(editingProduct, data.settings);
+                return (
+                  <>
+                    {isChocTyped && defaultChoc && (
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                          {isAr
+                            ? 'نوع الشوكولا الافتراضي لهذه القطعة (يضبط السعر تلقائياً)'
+                            : 'Default Chocolate Type for This Piece (Auto-Sets Price)'}
+                        </label>
+                        <select
+                          value={defaultChoc}
+                          onChange={(e) => {
+                            const nextType = e.target.value as ChocolateTypeId;
+                            setEditingProduct({
+                              ...editingProduct,
+                              defaultChocolateType: nextType,
+                              pricePerKg: chocPrices[nextType],
+                            });
+                          }}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                        >
+                          {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
+                            <option key={ct.id} value={ct.id}>
+                              {tLoc(ct.name, adminLang)} — {formatUsd(chocPrices[ct.id])} / kg
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-[var(--ink-muted)] flex items-center gap-1">
+                        <span>{isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}</span>
+                        {isChocTyped && <Lock className="w-3 h-3 text-[var(--accent)]" />}
+                      </label>
+                      {isChocTyped ? (
+                        <div className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-sm font-extrabold text-[var(--ink-primary)] flex items-center justify-between">
+                          <span dir="ltr">{formatUsd(effectiveKg)} / kg</span>
+                          <span className="text-[10px] font-semibold text-[var(--ink-muted)]">
+                            {isAr ? 'تلقائي حسب النوع' : 'Auto by Type'}
+                          </span>
+                        </div>
+                      ) : (
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={editingProduct.pricePerKg ?? 0}
+                          onChange={(e) =>
+                            setEditingProduct({ ...editingProduct, pricePerKg: Number(e.target.value) || 0 })
+                          }
+                          placeholder={isAr ? 'السعر للكيلو ($)' : 'Price per kg ($)'}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                        {isAr ? 'وزن القطعة الواحدة (غ)' : 'Piece Weight (g / pc)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={250}
+                        step={0.5}
+                        value={editingProduct.pieceWeightGrams ?? 18}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            pieceWeightGrams: Math.max(1, Number(e.target.value) || 18),
+                          })
+                        }
+                        placeholder={isAr ? 'وزن القطعة (غ)' : 'Piece weight (g)'}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                      />
+                    </div>
+                  </>
+                );
+              })() : (
                 <>
                   <input
                     type="number"
