@@ -21,6 +21,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import type { Order, PaymentMethod } from '../types';
@@ -46,7 +47,15 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   onClose,
   onStartBuilding,
 }) => {
-  const { data, lang, cart, removeCartItem, updateUnitBarQuantity, submitCheckoutOrder } = useStore();
+  const {
+    data,
+    lang,
+    cart,
+    currentUser,
+    removeCartItem,
+    updateUnitBarQuantity,
+    submitCheckoutOrder,
+  } = useStore();
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [fulfillment, setFulfillment] = useState<'delivery' | 'pickup'>('delivery');
@@ -101,6 +110,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       setConfirmedOrder(null);
     }
   }, [open, step]);
+
+  // Pre-fill signed-in customer contact info automatically
+  useEffect(() => {
+    if (!currentUser) return;
+    setName((prev) => prev || currentUser.name || '');
+    setEmail((prev) => prev || currentUser.email || '');
+    setPhone((prev) => prev || currentUser.phone || '');
+  }, [currentUser]);
 
   if (!open) return null;
 
@@ -992,6 +1009,18 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 </span>
               </a>
 
+              <Link
+                to="/account"
+                onClick={onClose}
+                className="w-full py-3 px-5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition"
+              >
+                <span>
+                  {lang === 'ar'
+                    ? 'تتبع حالة طلبي وسجل الطلبات'
+                    : 'Track Live Order Status & Order History'}
+                </span>
+              </Link>
+
               {/* Transactional Email Previews (Customer vs Admin) */}
               <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden">
                 <div className="flex border-b border-[var(--border-subtle)] text-xs font-semibold">
@@ -1017,7 +1046,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     }`}
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'بريد المصنع' : 'Admin Email (info@challouf.com)'}</span>
+                    <span>
+                      {lang === 'ar'
+                        ? 'بريد المصنع'
+                        : `Admin Email (${data.settings.notificationEmail || 'info@pyrano.com'})`}
+                    </span>
                   </button>
                 </div>
 

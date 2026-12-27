@@ -1,21 +1,33 @@
 import {
+  clearOAuthStateCookie,
   clearSessionCookie,
+  clearUserSessionCookie,
+  createOAuthStateCookie,
   createSessionCookie,
+  createUserSessionCookie,
   hashPassword,
   randomHex,
+  readOAuthStateCookie,
   timingSafeEqualHex,
   timingSafeEqualStrings,
   verifySessionFromRequest,
+  verifyUserSessionFromRequest,
 } from './auth';
 import {
   ensureDatabaseReady,
+  findOrderByIdAndPhone,
+  findUserByEmail,
+  findUserById,
   getAdminAuthRecord,
   getMonthlyWhatsappQuota,
   loadAllInquiries,
   loadAllOrders,
+  loadNotificationLogs,
+  loadOrdersForUser,
   loadPublicStoreData,
   loadWhatsappHistoryByPhone,
   normalizePhoneDigits,
+  saveNotificationLog,
   saveWhatsappMessage,
   seedCatalogToDatabase,
 } from './db';
@@ -46,7 +58,12 @@ export interface WorkerEnv {
   WHATSAPP_ACCESS_TOKEN?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_WEBHOOK_VERIFY_TOKEN?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
+
+const ALLOWED_BOX_WEIGHTS_GRAMS = new Set([500, 1000, 1500, 2000]);
+const DEFAULT_NOTIFICATION_EMAIL = 'info@pyrano.com';
 
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
@@ -124,18 +141,248 @@ async function dispatchOrderEmails(
     order.whishReference ? ` · Ref: ${order.whishReference}` : ''
   }</p>`;
 
+  const staffRecipients = Array.from(
+    new Set(
+      [
+        DEFAULT_NOTIFICATION_EMAIL,
+        settings.notificationEmail?.trim(),
+        settings.adminEmail?.trim(),
+      ].filter((e): e is string => Boolean(e && e.includes('@'))),
+    ),
+  );
+
+  if (!env.RESEND_API_KEY) {
+    await saveNotificationLog(env.DB, {
+      channel: 'email',
+      kind: 'order_alert',
+      recipient: staffRecipients.join(', '),
+      summary: `Order ${order.id} (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)}) — Resend API key not set`,
+      status: 'logged',
+    });
+    return;
+  }
+
   await Promise.all([
     sendOne(
       order.customer.email,
       `Peyrano Order Confirmation — ${order.id}`,
       `<h2>Thank you for your Peyrano order (${order.id})</h2>${itemsHtml}${customerPricing}<p>WhatsApp: ${settings.whatsappNumber}</p>`,
     ),
-    sendOne(
-      settings.adminEmail || 'info@challouf.com',
-      `[New Order] ${order.id} — ${order.customer.name} (${(order.totalWeightGrams / 1000).toFixed(2)} kg)`,
-      `<h2>New Peyrano Order: ${order.id}</h2><p>Customer: ${order.customer.name} (${order.customer.phone})</p>${itemsHtml}${adminPricing}`,
+    ...staffRecipients.map((recipient) =>
+      sendOne(
+        recipient,
+        `[New Order] ${order.id} — ${order.customer.name} (${(order.totalWeightGrams / 1000).toFixed(2)} kg)`,
+        `<h2>New Peyrano Order: ${order.id}</h2><p>Customer: ${order.customer.name} (${order.customer.phone})</p>${itemsHtml}${adminPricing}`,
+      ),
     ),
   ]);
+
+  await saveNotificationLog(env.DB, {
+    channel: 'email',
+    kind: 'order_alert',
+    recipient: staffRecipients.join(', '),
+    summary: `Order ${order.id} alert emailed (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)})`,
+    status: 'sent',
+  });
+}
+
+function getBeirutDayStartIso(now = new Date()): string {
+  // Beirut is UTC+2 (standard); compute midnight Beirut in UTC
+  const beirutMs = now.getTime() + 2 * 60 * 60 * 1000;
+  const beirutDate = new Date(beirutMs);
+  const startUtcMs =
+    Date.UTC(beirutDate.getUTCFullYear(), beirutDate.getUTCMonth(), beirutDate.getUTCDate()) -
+    2 * 60 * 60 * 1000;
+  return new Date(startUtcMs).toISOString();
+}
+
+async function computeOperationalSnapshot(db: D1Database) {
+  const [orders, store] = await Promise.all([loadAllOrders(db), loadPublicStoreData(db, true)]);
+  const dayStart = getBeirutDayStartIso();
+  const todayOrders = orders.filter((o) => o.createdAt >= dayStart);
+  const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+  const pendingOrders = activeOrders.filter((o) => o.status !== 'completed');
+  const newOrders = activeOrders.filter((o) => o.status === 'new');
+  const whishPending = activeOrders.filter(
+    (o) =>
+      o.paymentMethod === 'whish' &&
+      (o.paymentStatus === 'whish_pending_verification' || o.paymentStatus === 'unpaid'),
+  );
+  const whishPaidToday = todayOrders.filter((o) => o.paymentStatus === 'whish_paid');
+  const codToday = todayOrders.filter((o) => o.paymentMethod === 'cod' && o.status !== 'cancelled');
+  const todayRevenue = todayOrders
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((s, o) => s + o.internalEstimateTotalUsd, 0);
+  const todayKg =
+    todayOrders
+      .filter((o) => o.status !== 'cancelled')
+      .reduce((s, o) => s + o.totalWeightGrams, 0) / 1000;
+
+  return {
+    settings: store.settings,
+    todayCount: todayOrders.length,
+    pendingCount: pendingOrders.length,
+    newCount: newOrders.length,
+    whishPendingCount: whishPending.length,
+    whishPaidTodayCount: whishPaidToday.length,
+    codTodayCount: codToday.length,
+    todayRevenue: Math.round(todayRevenue * 100) / 100,
+    todayKg: Math.round(todayKg * 100) / 100,
+  };
+}
+
+async function sendPeriodicStaffWhatsappSummary(env: WorkerEnv) {
+  const snap = await computeOperationalSnapshot(env.DB);
+  const quota = await getMonthlyWhatsappQuota(env.DB);
+  const staffNumbers = (
+    snap.settings.staffWhatsappNumbers?.length
+      ? snap.settings.staffWhatsappNumbers
+      : [snap.settings.whatsappNumber]
+  )
+    .map((n) => normalizePhoneDigits(n))
+    .filter(Boolean);
+
+  const summaryText = [
+    `📊 Peyrano Orders Summary / ملخص طلبات بيرانو`,
+    `• Arrived Today (اليوم): ${snap.todayCount} orders ($${snap.todayRevenue.toFixed(2)} · ${snap.todayKg} kg)`,
+    `• New Unconfirmed (جديدة): ${snap.newCount}`,
+    `• Pending In Progress (قيد المتابعة): ${snap.pendingCount}`,
+    `• Needs Whish Verify (تحقق ويش): ${snap.whishPendingCount}`,
+    `• Free Monthly Alerts Remaining: ${Math.max(0, quota.remaining - staffNumbers.length)} / ${quota.limit}`,
+  ].join('\n');
+
+  if (quota.locked) {
+    await saveNotificationLog(env.DB, {
+      channel: 'whatsapp',
+      kind: 'periodic_summary',
+      recipient: staffNumbers.join(', ') || 'staff',
+      summary: `Locked at ${quota.used}/${quota.limit} — resets ${quota.resetsAt}`,
+      status: 'locked',
+    });
+    return { ok: false, locked: true, quota, summaryText };
+  }
+
+  const cloudConfigured = Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID);
+  if (!cloudConfigured) {
+    await saveNotificationLog(env.DB, {
+      channel: 'whatsapp',
+      kind: 'periodic_summary',
+      recipient: staffNumbers.join(', ') || 'staff',
+      summary: summaryText,
+      status: 'logged',
+    });
+    return { ok: true, mode: 'logged', quota, summaryText };
+  }
+
+  let sentCount = 0;
+  for (const phone of staffNumbers) {
+    const qNow = await getMonthlyWhatsappQuota(env.DB);
+    if (qNow.locked) break;
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: phone,
+          type: 'text',
+          text: { body: summaryText },
+        }),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as { messages?: Array<{ id?: string }> };
+    if (res.ok) {
+      sentCount += 1;
+      await saveWhatsappMessage(env.DB, {
+        phoneNormalized: phone,
+        direction: 'outbound',
+        body: summaryText,
+        waMessageId: data.messages?.[0]?.id,
+        deliveryMode: 'cloud_api',
+      });
+    }
+  }
+
+  const nextQuota = await getMonthlyWhatsappQuota(env.DB);
+  await saveNotificationLog(env.DB, {
+    channel: 'whatsapp',
+    kind: 'periodic_summary',
+    recipient: staffNumbers.join(', '),
+    summary: summaryText,
+    status: sentCount > 0 ? 'sent' : 'failed',
+  });
+  return { ok: sentCount > 0, mode: 'cloud_api', sentCount, quota: nextQuota, summaryText };
+}
+
+async function sendEndOfDayEmailSummary(env: WorkerEnv) {
+  const snap = await computeOperationalSnapshot(env.DB);
+  const recipients = Array.from(
+    new Set(
+      [
+        DEFAULT_NOTIFICATION_EMAIL,
+        snap.settings.notificationEmail?.trim(),
+        snap.settings.adminEmail?.trim(),
+      ].filter((e): e is string => Boolean(e && e.includes('@'))),
+    ),
+  );
+  const dateLabel = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const summaryLine = `End-of-Day (${dateLabel}): ${snap.todayCount} orders arrived ($${snap.todayRevenue.toFixed(2)}, ${snap.todayKg} kg) | Pending: ${snap.pendingCount} | Whish Verify: ${snap.whishPendingCount}`;
+
+  if (!env.RESEND_API_KEY) {
+    await saveNotificationLog(env.DB, {
+      channel: 'email',
+      kind: 'eod_summary',
+      recipient: recipients.join(', '),
+      summary: `${summaryLine} (Resend API key not configured)`,
+      status: 'logged',
+    });
+    return { ok: true, mode: 'logged', summary: summaryLine, recipients };
+  }
+
+  const from = env.EMAIL_FROM || 'Peyrano Chocolate Factory <orders@pyrano.com>';
+  const html = `
+    <h2>Peyrano Chocolate Factory — End-of-Day Order Summary (${dateLabel})</h2>
+    <ul>
+      <li><strong>Total Orders Arrived Today:</strong> ${snap.todayCount}</li>
+      <li><strong>Today's Revenue:</strong> $${snap.todayRevenue.toFixed(2)}</li>
+      <li><strong>Total Chocolate Weight Sold Today:</strong> ${snap.todayKg} kg</li>
+      <li><strong>Whish Paid Today:</strong> ${snap.whishPaidTodayCount} | <strong>Cash / COD Today:</strong> ${snap.codTodayCount}</li>
+      <li><strong>Still Pending / In Progress:</strong> ${snap.pendingCount} (${snap.newCount} new)</li>
+      <li><strong>Awaiting Whish Verification:</strong> ${snap.whishPendingCount}</li>
+    </ul>
+  `;
+
+  let delivered = false;
+  for (const to of recipients) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject: `[Peyrano EOD Summary] ${dateLabel} — ${snap.todayCount} Orders ($${snap.todayRevenue.toFixed(2)})`,
+        html,
+      }),
+    });
+    if (res.ok) delivered = true;
+  }
+
+  await saveNotificationLog(env.DB, {
+    channel: 'email',
+    kind: 'eod_summary',
+    recipient: recipients.join(', '),
+    summary: summaryLine,
+    status: delivered ? 'sent' : 'failed',
+  });
+
+  return { ok: delivered, mode: 'resend', summary: summaryLine, recipients };
 }
 
 export default {
@@ -334,8 +581,8 @@ export default {
         for (const raw of payload.items) {
           if (raw.type === 'custom_box') {
             const targetGrams = Math.round(Number(raw.targetWeightGrams || 0));
-            if (targetGrams < 500 || targetGrams > 10_000_000) {
-              return json({ error: 'Invalid box weight' }, 400);
+            if (!ALLOWED_BOX_WEIGHTS_GRAMS.has(targetGrams)) {
+              return json({ error: 'Allowed box sizes are 0.5 kg, 1 kg, 1.5 kg, and 2 kg' }, 400);
             }
             const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
             let filled = 0;
@@ -343,8 +590,14 @@ export default {
             let maxPieceWeight = 20;
             for (const f of raw.flavors || []) {
               const dbProd = prodMap.get(f.productId);
-              if (!dbProd || dbProd.sellingMode !== 'box_filling') {
-                return json({ error: `Invalid flavor: ${f.productId}` }, 400);
+              if (
+                !dbProd ||
+                dbProd.sellingMode !== 'box_filling' ||
+                !dbProd.inStock ||
+                dbProd.status === 'inactive' ||
+                dbProd.status === 'out_of_stock'
+              ) {
+                return json({ error: `Unavailable flavor: ${f.productId}` }, 400);
               }
               const pieceWeight = Math.max(1, Number(dbProd.pieceWeightGrams || 18));
               maxPieceWeight = Math.max(maxPieceWeight, pieceWeight);
@@ -449,8 +702,12 @@ export default {
           .join('')
           .toUpperCase();
 
+        const sessionSecret = await getActiveSessionSecret(env);
+        const signedInUser = await verifyUserSessionFromRequest(request, sessionSecret);
+
         const order: Order = {
           id: `PEY-${new Date().getFullYear()}-${orderSuffix}`,
+          userId: signedInUser?.id,
           createdAt: new Date().toISOString(),
           status: 'new',
           placedWithPricesHidden: !store.settings.showPrices,
@@ -483,8 +740,8 @@ export default {
             id, created_at, status, placed_with_prices_hidden, fulfillment_method,
             payment_method, payment_status, whish_reference, whish_receipt_url,
             total_weight_grams, items_json, delivery_zone_id, delivery_fee_usd,
-            internal_estimate_total_usd, customer_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            internal_estimate_total_usd, customer_json, user_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             order.id,
@@ -502,6 +759,7 @@ export default {
             order.deliveryFeeUsd,
             order.internalEstimateTotalUsd,
             JSON.stringify(order.customer),
+            order.userId ?? null,
           )
           .run();
 
@@ -518,6 +776,217 @@ export default {
         ctx.waitUntil(dispatchOrderEmails(env, order, store.settings));
 
         return json({ order }, 201);
+      }
+
+      // ------------------------------------------------------------------
+      // CUSTOMER ACCOUNTS, GOOGLE SSO & ORDER TRACKING
+      // ------------------------------------------------------------------
+      if (pathname === '/api/auth/me' && method === 'GET') {
+        const secret = await getActiveSessionSecret(env);
+        const session = await verifyUserSessionFromRequest(request, secret);
+        const user = session ? await findUserById(env.DB, session.id) : null;
+        return json({
+          authenticated: Boolean(user),
+          user,
+          googleSsoEnabled: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+        });
+      }
+
+      if (pathname === '/api/auth/register' && method === 'POST') {
+        const body = (await request.json()) as {
+          email?: string;
+          password?: string;
+          name?: string;
+          phone?: string;
+        };
+        const email = (body.email || '').trim().toLowerCase();
+        const name = (body.name || '').trim();
+        const password = body.password || '';
+        if (!email.includes('@') || !name) {
+          return json({ error: 'Name and valid email are required' }, 400);
+        }
+        if (password.length < 6) {
+          return json({ error: 'Password must be at least 6 characters' }, 400);
+        }
+        const existing = await findUserByEmail(env.DB, email);
+        if (existing) {
+          return json({ error: 'An account with this email already exists' }, 409);
+        }
+        const id = `usr-${crypto.randomUUID().slice(0, 12)}`;
+        const salt = randomHex(16);
+        const passwordHash = await hashPassword(password, salt);
+        const createdAt = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO users (id, email, name, phone, provider, password_hash, password_salt, created_at)
+           VALUES (?, ?, ?, ?, 'email', ?, ?, ?)`,
+        )
+          .bind(id, email, name, (body.phone || '').trim(), passwordHash, salt, createdAt)
+          .run();
+
+        const secret = await getActiveSessionSecret(env);
+        const cookie = await createUserSessionCookie({ id, email, name }, secret, isHttps);
+        return json(
+          {
+            ok: true,
+            user: { id, email, name, phone: (body.phone || '').trim(), provider: 'email', createdAt },
+          },
+          201,
+          { 'Set-Cookie': cookie },
+        );
+      }
+
+      if (pathname === '/api/auth/login' && method === 'POST') {
+        const body = (await request.json()) as { email?: string; password?: string };
+        const email = (body.email || '').trim().toLowerCase();
+        const password = body.password || '';
+        const existing = await findUserByEmail(env.DB, email);
+        if (!existing || !existing.passwordHash || !existing.passwordSalt) {
+          return json({ error: 'Invalid email or password' }, 401);
+        }
+        const candidateHash = await hashPassword(password, existing.passwordSalt);
+        if (!(await timingSafeEqualHex(candidateHash, existing.passwordHash))) {
+          return json({ error: 'Invalid email or password' }, 401);
+        }
+        const secret = await getActiveSessionSecret(env);
+        const cookie = await createUserSessionCookie(
+          { id: existing.id, email: existing.email, name: existing.name },
+          secret,
+          isHttps,
+        );
+        return json(
+          {
+            ok: true,
+            user: {
+              id: existing.id,
+              email: existing.email,
+              name: existing.name,
+              phone: existing.phone,
+              avatarUrl: existing.avatarUrl,
+              provider: existing.provider,
+              createdAt: existing.createdAt,
+            },
+          },
+          200,
+          { 'Set-Cookie': cookie },
+        );
+      }
+
+      if (pathname === '/api/auth/logout' && method === 'POST') {
+        return json({ ok: true }, 200, { 'Set-Cookie': clearUserSessionCookie(isHttps) });
+      }
+
+      if (pathname === '/api/auth/google' && method === 'GET') {
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+          return Response.redirect(`${url.origin}/account?sso=not_configured`, 302);
+        }
+        const state = randomHex(16);
+        const redirectUri = `${url.origin}/api/auth/google/callback`;
+        const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+        authUrl.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
+        authUrl.searchParams.set('redirect_uri', redirectUri);
+        authUrl.searchParams.set('response_type', 'code');
+        authUrl.searchParams.set('scope', 'openid email profile');
+        authUrl.searchParams.set('state', state);
+        authUrl.searchParams.set('prompt', 'select_account');
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: authUrl.toString(),
+            'Set-Cookie': createOAuthStateCookie(state, isHttps),
+          },
+        });
+      }
+
+      if (pathname === '/api/auth/google/callback' && method === 'GET') {
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+          return Response.redirect(`${url.origin}/account?sso=not_configured`, 302);
+        }
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const expectedState = readOAuthStateCookie(request);
+        if (!code || !state || !expectedState || !(await timingSafeEqualStrings(state, expectedState))) {
+          return Response.redirect(`${url.origin}/account?sso=error`, 302);
+        }
+
+        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            code,
+            client_id: env.GOOGLE_CLIENT_ID,
+            client_secret: env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: `${url.origin}/api/auth/google/callback`,
+            grant_type: 'authorization_code',
+          }),
+        });
+        const tokenData = (await tokenRes.json().catch(() => ({}))) as { access_token?: string };
+        if (!tokenRes.ok || !tokenData.access_token) {
+          return Response.redirect(`${url.origin}/account?sso=error`, 302);
+        }
+
+        const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        });
+        const profile = (await profileRes.json().catch(() => ({}))) as {
+          sub?: string;
+          email?: string;
+          name?: string;
+          picture?: string;
+        };
+        if (!profileRes.ok || !profile.email) {
+          return Response.redirect(`${url.origin}/account?sso=error`, 302);
+        }
+
+        const email = profile.email.trim().toLowerCase();
+        let existing = await findUserByEmail(env.DB, email);
+        let userId = existing?.id;
+        const userName = profile.name?.trim() || email.split('@')[0];
+
+        if (!existing) {
+          userId = `usr-${crypto.randomUUID().slice(0, 12)}`;
+          await env.DB.prepare(
+            `INSERT INTO users (id, email, name, avatar_url, provider, provider_sub, created_at)
+             VALUES (?, ?, ?, ?, 'google', ?, ?)`,
+          )
+            .bind(userId, email, userName, profile.picture || '', profile.sub || '', new Date().toISOString())
+            .run();
+        } else if (profile.picture && !existing.avatarUrl) {
+          await env.DB.prepare('UPDATE users SET avatar_url = ? WHERE id = ?')
+            .bind(profile.picture, existing.id)
+            .run();
+        }
+
+        const secret = await getActiveSessionSecret(env);
+        const userCookie = await createUserSessionCookie(
+          { id: userId!, email, name: existing?.name || userName },
+          secret,
+          isHttps,
+        );
+        const headers = new Headers({ Location: `${url.origin}/account` });
+        headers.append('Set-Cookie', userCookie);
+        headers.append('Set-Cookie', clearOAuthStateCookie(isHttps));
+        return new Response(null, { status: 302, headers });
+      }
+
+      if (pathname === '/api/orders/mine' && method === 'GET') {
+        const secret = await getActiveSessionSecret(env);
+        const session = await verifyUserSessionFromRequest(request, secret);
+        if (!session) return json({ error: 'Sign in required' }, 401);
+        const orders = await loadOrdersForUser(env.DB, session.id, session.email);
+        return json({ orders });
+      }
+
+      if (pathname === '/api/orders/track' && method === 'GET') {
+        const id = url.searchParams.get('id') || '';
+        const phone = url.searchParams.get('phone') || '';
+        if (!id.trim() || !phone.trim()) {
+          return json({ error: 'Order ID and phone number are required' }, 400);
+        }
+        const order = await findOrderByIdAndPhone(env.DB, id, phone);
+        if (!order) {
+          return json({ error: 'No matching order found for that ID and phone number' }, 404);
+        }
+        return json({ order });
       }
 
       // ------------------------------------------------------------------
@@ -633,12 +1102,14 @@ export default {
         if (authResult instanceof Response) return authResult;
 
         if (pathname === '/api/admin/bootstrap' && method === 'GET') {
-          const [store, orders, inquiries] = await Promise.all([
-            loadPublicStoreData(env.DB),
+          const [store, orders, inquiries, notificationLogs, whatsappQuota] = await Promise.all([
+            loadPublicStoreData(env.DB, true),
             loadAllOrders(env.DB),
             loadAllInquiries(env.DB),
+            loadNotificationLogs(env.DB),
+            getMonthlyWhatsappQuota(env.DB),
           ]);
-          return json({ ...store, orders, inquiries });
+          return json({ ...store, orders, inquiries, notificationLogs, whatsappQuota });
         }
 
         if (pathname === '/api/admin/settings' && method === 'PUT') {
@@ -719,12 +1190,18 @@ export default {
 
         if (pathname === '/api/admin/products' && method === 'PUT') {
           const p = (await request.json()) as Product;
+          const productStatus =
+            p.status === 'inactive' || p.status === 'out_of_stock' || p.status === 'active'
+              ? p.status
+              : p.inStock
+                ? 'active'
+                : 'out_of_stock';
           await env.DB.prepare(
             `INSERT OR REPLACE INTO products (
               id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
               selling_mode, price_per_kg, piece_weight_grams, price_per_unit, unit_weight_grams,
-              in_stock, image_url, gallery_json, variants_json, sku_code
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              in_stock, product_status, image_url, gallery_json, variants_json, sku_code
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
             .bind(
               p.id,
@@ -739,7 +1216,8 @@ export default {
               p.pieceWeightGrams ?? null,
               p.pricePerUnit ?? null,
               p.unitWeightGrams ?? null,
-              p.inStock ? 1 : 0,
+              productStatus === 'active' ? 1 : 0,
+              productStatus,
               p.imageUrl,
               p.gallery ? JSON.stringify(p.gallery) : null,
               p.variants ? JSON.stringify(p.variants) : null,
@@ -822,84 +1300,26 @@ export default {
         }
 
         if (pathname === '/api/admin/whatsapp/send' && method === 'POST') {
-          const body = (await request.json()) as {
-            phone?: string;
-            orderId?: string;
-            message?: string;
-            forceManualLog?: boolean;
-          };
-          const normPhone = normalizePhoneDigits(body.phone || '');
-          const text = body.message?.trim() || '';
-          if (!normPhone || !text) {
-            return json({ error: 'Phone and message are required' }, 400);
-          }
-
-          const cloudApiConfigured = Boolean(
-            env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID,
+          return json(
+            {
+              error:
+                'Direct WhatsApp Cloud API chat replies are disabled to preserve the 1,000 free monthly messages for automated staff order summaries. Reply directly via the free WhatsApp phone app.',
+              code: 'CHAT_SEND_DISABLED',
+            },
+            403,
           );
-          let deliveryMode: 'cloud_api' | 'manual_log' = 'manual_log';
-          let waMessageId: string | undefined;
+        }
 
-          if (cloudApiConfigured && !body.forceManualLog) {
-            // Hard server-side lock at 1,000 free monthly Cloud API messages to guarantee $0 surprise charges
-            const currentQuota = await getMonthlyWhatsappQuota(env.DB);
-            if (currentQuota.locked) {
-              return json(
-                {
-                  error: `Monthly free WhatsApp API limit (${currentQuota.limit}) has been reached. Resets at ${currentQuota.resetsAt}.`,
-                  code: 'WHATSAPP_QUOTA_REACHED',
-                  quota: currentQuota,
-                },
-                429,
-              );
-            }
+        if (pathname === '/api/admin/notifications/whatsapp-summary' && method === 'POST') {
+          const result = await sendPeriodicStaffWhatsappSummary(env);
+          const logs = await loadNotificationLogs(env.DB);
+          return json({ ...result, notificationLogs: logs }, result.locked ? 429 : 200);
+        }
 
-            const metaRes = await fetch(
-              `https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-              {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  messaging_product: 'whatsapp',
-                  to: normPhone,
-                  type: 'text',
-                  text: { body: text },
-                }),
-              },
-            );
-            const metaData = (await metaRes.json().catch(() => ({}))) as {
-              messages?: Array<{ id?: string }>;
-              error?: { message?: string };
-            };
-            if (!metaRes.ok) {
-              return json(
-                { error: metaData.error?.message || 'WhatsApp Cloud API delivery failed' },
-                502,
-              );
-            }
-            deliveryMode = 'cloud_api';
-            waMessageId = metaData.messages?.[0]?.id;
-          }
-
-          const saved = await saveWhatsappMessage(env.DB, {
-            phoneNormalized: normPhone,
-            orderId: body.orderId,
-            direction: 'outbound',
-            body: text,
-            waMessageId,
-            deliveryMode,
-          });
-          const nextQuota = await getMonthlyWhatsappQuota(env.DB);
-
-          return json({
-            ok: true,
-            deliveryMode,
-            quota: nextQuota,
-            message: saved,
-          });
+        if (pathname === '/api/admin/notifications/eod-email' && method === 'POST') {
+          const result = await sendEndOfDayEmailSummary(env);
+          const logs = await loadNotificationLogs(env.DB);
+          return json({ ...result, notificationLogs: logs });
         }
 
         if (pathname === '/api/admin/reset' && method === 'POST') {
@@ -913,5 +1333,37 @@ export default {
       console.error(JSON.stringify({ event: 'api_error', pathname, method, error: String(err) }));
       return json({ error: 'Internal server error' }, 500);
     }
+  },
+
+  // Cloudflare Workers Hourly Cron: Periodic Staff WhatsApp Summaries + End-of-Day info@pyrano.com Email
+  async scheduled(_controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await ensureDatabaseReady(env.DB);
+          const snap = await computeOperationalSnapshot(env.DB);
+          const now = new Date();
+          const beirutHour = (now.getUTCHours() + 2) % 24;
+
+          const interval = Math.max(1, Math.min(12, snap.settings.whatsappSummaryIntervalHours ?? 4));
+          if (
+            snap.settings.whatsappSummaryEnabled !== false &&
+            beirutHour >= 9 &&
+            beirutHour <= 21 &&
+            (beirutHour - 9) % interval === 0 &&
+            (snap.pendingCount > 0 || snap.todayCount > 0)
+          ) {
+            await sendPeriodicStaffWhatsappSummary(env);
+          }
+
+          const eodHour = snap.settings.eodSummaryHourBeirut ?? 21;
+          if (snap.settings.eodSummaryEnabled !== false && beirutHour === eodHour) {
+            await sendEndOfDayEmailSummary(env);
+          }
+        } catch (err) {
+          console.error(JSON.stringify({ event: 'cron_error', error: String(err) }));
+        }
+      })(),
+    );
   },
 };

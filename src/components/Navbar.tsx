@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gift, Home, LayoutGrid, Moon, Search, ShoppingBag, Sun } from 'lucide-react';
+import { Gift, Home, LayoutGrid, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { computeCartWeightGrams, formatWeight } from '../utils/calculations';
@@ -19,7 +19,7 @@ const NAV_LINKS = [
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
-  const { data, lang, toggleLang, colorMode, toggleColorMode, cart } = useStore();
+  const { data, lang, toggleLang, colorMode, toggleColorMode, cart, currentUser } = useStore();
   const location = useLocation();
   const navigate = useNavigate();
   const totalItems = cart.reduce((acc, item) => acc + (item.type === 'unit_bar' ? item.quantity : 1), 0);
@@ -83,6 +83,35 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             >
               <Search className="w-3.5 h-3.5" />
             </button>
+
+            <Link
+              to="/account"
+              aria-label={lang === 'ar' ? 'حسابي وتتبع الطلبات' : 'My Account & Orders'}
+              title={
+                currentUser
+                  ? `${currentUser.name} — ${lang === 'ar' ? 'طلباتي' : 'My Orders'}`
+                  : lang === 'ar'
+                    ? 'حسابي وتتبع الطلبات'
+                    : 'Sign In / Track Orders'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-semibold transition ${
+                isActive('/account')
+                  ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)]'
+                  : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)]'
+              }`}
+            >
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline max-w-[90px] truncate">
+                {currentUser
+                  ? currentUser.name.split(' ')[0]
+                  : lang === 'ar'
+                    ? 'حسابي'
+                    : 'Account'}
+              </span>
+              {currentUser && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+              )}
+            </Link>
 
             <button
               type="button"

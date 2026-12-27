@@ -10,14 +10,17 @@ import {
 import type {
   Category,
   DeliveryZone,
+  NotificationLogRecord,
   Order,
   OrderStatus,
   PackagingOption,
   PaymentStatus,
   Product,
+  ProductStatus,
   StoreData,
   StoreSettings,
   Subcategory,
+  UserAccount,
 } from '../src/types';
 
 export interface ContactInquiry {
@@ -139,6 +142,7 @@ const SCHEMA_STATEMENTS = [
     price_per_unit REAL,
     unit_weight_grams INTEGER,
     in_stock INTEGER NOT NULL DEFAULT 1,
+    product_status TEXT NOT NULL DEFAULT 'active',
     image_url TEXT DEFAULT '',
     gallery_json TEXT,
     variants_json TEXT,
@@ -183,7 +187,8 @@ const SCHEMA_STATEMENTS = [
     delivery_zone_id TEXT,
     delivery_fee_usd REAL NOT NULL DEFAULT 0,
     internal_estimate_total_usd REAL NOT NULL DEFAULT 0,
-    customer_json TEXT NOT NULL
+    customer_json TEXT NOT NULL,
+    user_id TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS contact_inquiries (
@@ -221,6 +226,29 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_wa_phone_created ON whatsapp_messages(phone_normalized, created_at ASC)`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    provider TEXT NOT NULL DEFAULT 'email',
+    provider_sub TEXT,
+    password_hash TEXT,
+    password_salt TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE TABLE IF NOT EXISTS notification_logs (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_notif_created ON notification_logs(created_at DESC)`,
 ];
 
 let readyPromise: Promise<void> | null = null;
@@ -231,11 +259,17 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
       // Execute schema DDL idempotently
       await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
 
-      // Live auto-migration for existing D1 databases missing piece_weight_grams
-      try {
-        await db.prepare('ALTER TABLE products ADD COLUMN piece_weight_grams REAL').run();
-      } catch {
-        // Column already exists
+      // Live auto-migrations for existing D1 databases
+      for (const alterSql of [
+        'ALTER TABLE products ADD COLUMN piece_weight_grams REAL',
+        "ALTER TABLE products ADD COLUMN product_status TEXT NOT NULL DEFAULT 'active'",
+        'ALTER TABLE orders ADD COLUMN user_id TEXT',
+      ]) {
+        try {
+          await db.prepare(alterSql).run();
+        } catch {
+          // Column already exists
+        }
       }
 
       const settingsRow = await db
@@ -362,8 +396,8 @@ export async function seedCatalogToDatabase(
             `INSERT OR REPLACE INTO products (
               id, category_id, subcategory_id, name_en, name_ar, desc_en, desc_ar,
               selling_mode, price_per_kg, piece_weight_grams, price_per_unit, unit_weight_grams,
-              in_stock, image_url, gallery_json, variants_json, sku_code
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              in_stock, product_status, image_url, gallery_json, variants_json, sku_code
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             p.id,
@@ -379,6 +413,7 @@ export async function seedCatalogToDatabase(
             p.pricePerUnit ?? null,
             p.unitWeightGrams ?? null,
             p.inStock ? 1 : 0,
+            p.status || (p.inStock ? 'active' : 'out_of_stock'),
             p.imageUrl,
             p.gallery ? JSON.stringify(p.gallery) : null,
             p.variants ? JSON.stringify(p.variants) : null,
@@ -389,7 +424,10 @@ export async function seedCatalogToDatabase(
   }
 }
 
-export async function loadPublicStoreData(db: D1Database): Promise<Omit<StoreData, 'orders'>> {
+export async function loadPublicStoreData(
+  db: D1Database,
+  includeInactive = false,
+): Promise<Omit<StoreData, 'orders'>> {
   const [cats, subs, prods, pkgs, zones, settingsRow] = await Promise.all([
     db.prepare('SELECT * FROM categories ORDER BY sort_order ASC').all<Record<string, unknown>>(),
     db.prepare('SELECT * FROM subcategories ORDER BY sort_order ASC').all<Record<string, unknown>>(),
@@ -420,33 +458,44 @@ export async function loadPublicStoreData(db: D1Database): Promise<Omit<StoreDat
     sortOrder: Number(r.sort_order || 0),
   }));
 
-  const products: Product[] = (prods.results || []).map((r) => {
-    const sellingMode = r.selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling';
-    const subId = String(r.subcategory_id);
-    const nameEn = String(r.name_en || '');
-    return {
-      id: String(r.id),
-      categoryId: String(r.category_id),
-      subcategoryId: subId,
-      name: { en: nameEn, ar: String(r.name_ar || '') },
-      description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
-      sellingMode,
-      pricePerKg: r.price_per_kg != null ? Number(r.price_per_kg) : undefined,
-      pieceWeightGrams:
-        sellingMode === 'box_filling'
-          ? r.piece_weight_grams != null
-            ? Number(r.piece_weight_grams)
-            : inferDefaultPieceWeightGrams(subId, nameEn)
-          : undefined,
-      pricePerUnit: r.price_per_unit != null ? Number(r.price_per_unit) : undefined,
-      unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
-      inStock: Number(r.in_stock) === 1,
-      imageUrl: String(r.image_url || ''),
-      gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
-      variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
-      skuCode: r.sku_code ? String(r.sku_code) : undefined,
-    };
-  });
+  const products: Product[] = (prods.results || [])
+    .map((r) => {
+      const sellingMode: Product['sellingMode'] =
+        r.selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling';
+      const subId = String(r.subcategory_id);
+      const nameEn = String(r.name_en || '');
+      const rawStatus = String(r.product_status || '');
+      const status: ProductStatus =
+        rawStatus === 'inactive' || rawStatus === 'out_of_stock' || rawStatus === 'active'
+          ? rawStatus
+          : Number(r.in_stock) === 1
+            ? 'active'
+            : 'out_of_stock';
+      return {
+        id: String(r.id),
+        categoryId: String(r.category_id),
+        subcategoryId: subId,
+        name: { en: nameEn, ar: String(r.name_ar || '') },
+        description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+        sellingMode,
+        pricePerKg: r.price_per_kg != null ? Number(r.price_per_kg) : undefined,
+        pieceWeightGrams:
+          sellingMode === 'box_filling'
+            ? r.piece_weight_grams != null
+              ? Number(r.piece_weight_grams)
+              : inferDefaultPieceWeightGrams(subId, nameEn)
+            : undefined,
+        pricePerUnit: r.price_per_unit != null ? Number(r.price_per_unit) : undefined,
+        unitWeightGrams: r.unit_weight_grams != null ? Number(r.unit_weight_grams) : undefined,
+        inStock: status === 'active',
+        status,
+        imageUrl: String(r.image_url || ''),
+        gallery: r.gallery_json ? (JSON.parse(String(r.gallery_json)) as string[]) : undefined,
+        variants: r.variants_json ? (JSON.parse(String(r.variants_json)) as string[]) : undefined,
+        skuCode: r.sku_code ? String(r.sku_code) : undefined,
+      };
+    })
+    .filter((p) => includeInactive || p.status !== 'inactive');
 
   const packagingOptions: PackagingOption[] = (pkgs.results || []).map((r) => ({
     id: String(r.id),
@@ -479,10 +528,15 @@ export async function loadPublicStoreData(db: D1Database): Promise<Omit<StoreDat
 
 export async function loadAllOrders(db: D1Database): Promise<Order[]> {
   const res = await db
-    .prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 500')
+    .prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 1000')
     .all<Record<string, unknown>>();
-  return (res.results || []).map((r) => ({
+  return (res.results || []).map(mapOrderRow);
+}
+
+function mapOrderRow(r: Record<string, unknown>): Order {
+  return {
     id: String(r.id),
+    userId: r.user_id ? String(r.user_id) : undefined,
     createdAt: String(r.created_at),
     status: String(r.status) as OrderStatus,
     placedWithPricesHidden: Number(r.placed_with_prices_hidden) === 1,
@@ -497,6 +551,120 @@ export async function loadAllOrders(db: D1Database): Promise<Order[]> {
     deliveryFeeUsd: Number(r.delivery_fee_usd || 0),
     internalEstimateTotalUsd: Number(r.internal_estimate_total_usd || 0),
     customer: JSON.parse(String(r.customer_json || '{}')),
+  };
+}
+
+export async function loadOrdersForUser(
+  db: D1Database,
+  userId: string,
+  email: string,
+): Promise<Order[]> {
+  const all = await loadAllOrders(db);
+  const normEmail = email.trim().toLowerCase();
+  return all.filter(
+    (o) =>
+      o.userId === userId ||
+      (normEmail && o.customer.email.trim().toLowerCase() === normEmail),
+  );
+}
+
+export async function findOrderByIdAndPhone(
+  db: D1Database,
+  orderId: string,
+  phone: string,
+): Promise<Order | null> {
+  const row = await db
+    .prepare('SELECT * FROM orders WHERE UPPER(id) = UPPER(?)')
+    .bind(orderId.trim())
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  const order = mapOrderRow(row);
+  const a = normalizePhoneDigits(order.customer.phone);
+  const b = normalizePhoneDigits(phone);
+  if (!a || !b || (a !== b && !a.endsWith(b.slice(-7)) && !b.endsWith(a.slice(-7)))) {
+    return null;
+  }
+  return order;
+}
+
+export async function findUserByEmail(
+  db: D1Database,
+  email: string,
+): Promise<(UserAccount & { passwordHash?: string; passwordSalt?: string }) | null> {
+  const row = await db
+    .prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)')
+    .bind(email.trim())
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    name: String(row.name),
+    phone: row.phone ? String(row.phone) : undefined,
+    avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
+    provider: row.provider === 'google' ? 'google' : 'email',
+    createdAt: String(row.created_at),
+    passwordHash: row.password_hash ? String(row.password_hash) : undefined,
+    passwordSalt: row.password_salt ? String(row.password_salt) : undefined,
+  };
+}
+
+export async function findUserById(db: D1Database, id: string): Promise<UserAccount | null> {
+  const row = await db
+    .prepare('SELECT id, email, name, phone, avatar_url, provider, created_at FROM users WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    name: String(row.name),
+    phone: row.phone ? String(row.phone) : undefined,
+    avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
+    provider: row.provider === 'google' ? 'google' : 'email',
+    createdAt: String(row.created_at),
+  };
+}
+
+export async function saveNotificationLog(
+  db: D1Database,
+  entry: Omit<NotificationLogRecord, 'id' | 'createdAt'>,
+): Promise<NotificationLogRecord> {
+  const rec: NotificationLogRecord = {
+    id: `ntf-${crypto.randomUUID().slice(0, 10)}`,
+    ...entry,
+    createdAt: new Date().toISOString(),
+  };
+  await db
+    .prepare(
+      `INSERT INTO notification_logs (id, channel, kind, recipient, summary, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(rec.id, rec.channel, rec.kind, rec.recipient, rec.summary, rec.status, rec.createdAt)
+    .run();
+  return rec;
+}
+
+export async function loadNotificationLogs(db: D1Database): Promise<NotificationLogRecord[]> {
+  const res = await db
+    .prepare('SELECT * FROM notification_logs ORDER BY created_at DESC LIMIT 60')
+    .all<Record<string, unknown>>();
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    channel: r.channel === 'whatsapp' ? 'whatsapp' : 'email',
+    kind:
+      r.kind === 'eod_summary'
+        ? 'eod_summary'
+        : r.kind === 'order_alert'
+          ? 'order_alert'
+          : 'periodic_summary',
+    recipient: String(r.recipient || ''),
+    summary: String(r.summary || ''),
+    status:
+      r.status === 'sent' || r.status === 'locked' || r.status === 'failed'
+        ? r.status
+        : 'logged',
+    createdAt: String(r.created_at),
   }));
 }
 

@@ -9,6 +9,9 @@ import { StoreProvider, useStore } from './context/StoreContext';
 const AboutPage = lazy(() =>
   import('./components/AboutPage').then((m) => ({ default: m.AboutPage })),
 );
+const AccountPage = lazy(() =>
+  import('./components/AccountPage').then((m) => ({ default: m.AccountPage })),
+);
 const AdminAuthGate = lazy(() =>
   import('./components/AdminAuthGate').then((m) => ({ default: m.AdminAuthGate })),
 );
@@ -106,6 +109,10 @@ const AppShell: React.FC = () => {
         en: 'Contact & Tayyouneh Showroom | Peyrano Chocolate Factory',
         ar: 'اتصل بنا وصالة العرض | مصنع بيرانو للشوكولا',
       },
+      '/account': {
+        en: 'My Account & Order Tracking | Peyrano Chocolate Factory',
+        ar: 'حسابي وتتبع الطلبات | مصنع بيرانو للشوكولا',
+      },
       '/admin': {
         en: 'Admin Portal | Peyrano Chocolate Factory',
         ar: 'بوابة الإدارة | مصنع بيرانو للشوكولا',
@@ -161,6 +168,7 @@ const AppShell: React.FC = () => {
               }
             />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/account" element={<AccountPage />} />
             <Route
               path="/admin"
               element={

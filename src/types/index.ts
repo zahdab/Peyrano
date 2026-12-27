@@ -1,6 +1,7 @@
 export type Language = 'en' | 'ar';
 export type LocalizedText = { en: string; ar: string };
 export type SellingMode = 'box_filling' | 'unit_bar';
+export type ProductStatus = 'active' | 'out_of_stock' | 'inactive';
 
 export type FestiveThemeId =
   | 'classic'
@@ -45,6 +46,7 @@ export interface Product {
   pricePerUnit?: number;
   unitWeightGrams?: number;
   inStock: boolean;
+  status?: ProductStatus;
   imageUrl: string;
   gallery?: string[];
   variants?: string[];
@@ -87,6 +89,33 @@ export interface StoreSettings {
   whishEnabled: boolean;
   whishNumber: string;
   whishAccountName: LocalizedText;
+  // Automated staff summaries & order email notifications
+  notificationEmail?: string;
+  staffWhatsappNumbers?: string[];
+  whatsappSummaryEnabled?: boolean;
+  whatsappSummaryIntervalHours?: number;
+  eodSummaryEnabled?: boolean;
+  eodSummaryHourBeirut?: number;
+}
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  name: string;
+  phone?: string;
+  avatarUrl?: string;
+  provider: 'email' | 'google';
+  createdAt: string;
+}
+
+export interface NotificationLogRecord {
+  id: string;
+  channel: 'whatsapp' | 'email';
+  kind: 'periodic_summary' | 'eod_summary' | 'order_alert';
+  recipient: string;
+  summary: string;
+  status: 'sent' | 'logged' | 'locked' | 'failed';
+  createdAt: string;
 }
 
 export interface CustomBoxFlavorSelection {
@@ -137,6 +166,7 @@ export type OrderStatus =
 
 export interface Order {
   id: string;
+  userId?: string;
   createdAt: string;
   status: OrderStatus;
   placedWithPricesHidden: boolean;

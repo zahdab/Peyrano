@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS products (
   price_per_unit REAL,
   unit_weight_grams INTEGER,
   in_stock INTEGER NOT NULL DEFAULT 1,
+  product_status TEXT NOT NULL DEFAULT 'active',
   image_url TEXT DEFAULT '',
   gallery_json TEXT,
   variants_json TEXT,
@@ -86,7 +87,8 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_zone_id TEXT,
   delivery_fee_usd REAL NOT NULL DEFAULT 0,
   internal_estimate_total_usd REAL NOT NULL DEFAULT 0,
-  customer_json TEXT NOT NULL
+  customer_json TEXT NOT NULL,
+  user_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
@@ -131,3 +133,30 @@ CREATE TABLE IF NOT EXISTS whatsapp_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_wa_phone_created ON whatsapp_messages(phone_normalized, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  avatar_url TEXT DEFAULT '',
+  provider TEXT NOT NULL DEFAULT 'email',
+  provider_sub TEXT,
+  password_hash TEXT,
+  password_salt TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+CREATE TABLE IF NOT EXISTS notification_logs (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notif_created ON notification_logs(created_at DESC);

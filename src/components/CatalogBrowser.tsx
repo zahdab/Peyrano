@@ -43,7 +43,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.products.filter((p) => {
-      if (!p.inStock) return false;
+      if (p.status === 'inactive') return false;
       if (selectedSub !== 'all' && p.subcategoryId !== selectedSub) return false;
       if (!q) return true;
       return (
@@ -154,12 +154,13 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
       {/* Product Grid with Progressive Lazy Batch & Staggered Reveal */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
         {displayed.map((prod, idx) => {
+          const isOutOfStock = !prod.inStock || prod.status === 'out_of_stock';
           const sub = data.subcategories.find((s) => s.id === prod.subcategoryId);
           return (
             <div
               key={`${selectedSub}-${prod.id}`}
               style={{ animationDelay: `${(idx % CATALOG_BATCH_SIZE) * 28}ms` }}
-              className="atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col"
+              className={`atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col ${isOutOfStock ? 'opacity-75' : ''}`}
             >
               <button
                 type="button"
@@ -169,8 +170,13 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                 <SmartImage
                   src={prod.imageUrl}
                   alt={tLoc(prod.name, lang)}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  className={`w-full h-full object-cover group-hover:scale-105 transition duration-500 ${isOutOfStock ? 'grayscale-[45%]' : ''}`}
                 />
+                {isOutOfStock && (
+                  <span className="absolute top-2 start-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white">
+                    {lang === 'ar' ? 'نفد من المخزون' : 'Out of Stock'}
+                  </span>
+                )}
                 <span className="absolute top-2 end-2 p-1.5 rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 transition">
                   <Eye className="w-3.5 h-3.5" />
                 </span>
@@ -209,7 +215,11 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     </span>
                   )}
 
-                  {prod.sellingMode === 'unit_bar' ? (
+                  {isOutOfStock ? (
+                    <span className="text-[11px] font-bold text-rose-600">
+                      {lang === 'ar' ? 'نفد' : 'Out of Stock'}
+                    </span>
+                  ) : prod.sellingMode === 'unit_bar' ? (
                     <button
                       type="button"
                       onClick={() => updateUnitBarQuantity(prod, 1)}

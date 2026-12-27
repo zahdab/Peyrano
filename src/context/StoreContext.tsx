@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, type ContactInquiry } from '../api/client';
+import { api, type ContactInquiry, type WhatsappQuotaStatus } from '../api/client';
 import { INITIAL_STORE_DATA } from '../data/seedData';
 import { DARK_MODE_BASE_VARS, FESTIVE_THEMES } from '../styles/themes';
 import type {
@@ -8,6 +8,7 @@ import type {
   CustomBoxOrderItem,
   DeliveryZone,
   Language,
+  NotificationLogRecord,
   Order,
   OrderStatus,
   PackagingOption,
@@ -17,6 +18,7 @@ import type {
   StoreData,
   StoreSettings,
   Subcategory,
+  UserAccount,
 } from '../types';
 
 const CART_KEY = 'peyrano_prod_cart_v1';
@@ -38,6 +40,14 @@ interface SubmitOrderInput {
 interface StoreContextValue {
   data: StoreData;
   inquiries: ContactInquiry[];
+  notificationLogs: NotificationLogRecord[];
+  whatsappQuota: WhatsappQuotaStatus | null;
+  currentUser: UserAccount | null;
+  googleSsoEnabled: boolean;
+  refreshCustomerAuth: () => Promise<void>;
+  logoutCustomer: () => Promise<void>;
+  setNotificationLogs: React.Dispatch<React.SetStateAction<NotificationLogRecord[]>>;
+  setWhatsappQuota: React.Dispatch<React.SetStateAction<WhatsappQuotaStatus | null>>;
   loadingStore: boolean;
   dbConnected: boolean;
   lang: Language;
@@ -82,6 +92,10 @@ const EMPTY_ORDERS_FALLBACK: StoreData = {
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<StoreData>(EMPTY_ORDERS_FALLBACK);
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLogRecord[]>([]);
+  const [whatsappQuota, setWhatsappQuota] = useState<WhatsappQuotaStatus | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [googleSsoEnabled, setGoogleSsoEnabled] = useState(false);
   const [loadingStore, setLoadingStore] = useState(true);
   const [dbConnected, setDbConnected] = useState(false);
 
@@ -131,13 +145,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       orders: full.orders,
     });
     setInquiries(full.inquiries || []);
+    setNotificationLogs(full.notificationLogs || []);
+    if (full.whatsappQuota) setWhatsappQuota(full.whatsappQuota);
     setDbConnected(true);
   }, []);
 
-  // Hydrate storefront from live D1 database on mount
+  const refreshCustomerAuth = useCallback(async () => {
+    try {
+      const res = await api.fetchAuthMe();
+      setCurrentUser(res.user);
+      setGoogleSsoEnabled(res.googleSsoEnabled);
+    } catch {
+      setCurrentUser(null);
+    }
+  }, []);
+
+  const logoutCustomer = useCallback(async () => {
+    await api.logoutCustomer();
+    setCurrentUser(null);
+  }, []);
+
+  // Hydrate storefront & customer session from live D1 database on mount
   useEffect(() => {
     refreshPublicStore();
-  }, [refreshPublicStore]);
+    refreshCustomerAuth();
+  }, [refreshPublicStore, refreshCustomerAuth]);
 
   // Persist customer shopping cart locally across reloads
   useEffect(() => {
@@ -403,6 +435,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => ({
       data,
       inquiries,
+      notificationLogs,
+      whatsappQuota,
+      currentUser,
+      googleSsoEnabled,
+      refreshCustomerAuth,
+      logoutCustomer,
+      setNotificationLogs,
+      setWhatsappQuota,
       loadingStore,
       dbConnected,
       lang,
@@ -435,7 +475,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateInquiryStatus,
       resetStoreData,
     }),
-    [data, inquiries, loadingStore, dbConnected, lang, colorMode, cart, refreshPublicStore, loadAdminBootstrap],
+    [
+      data,
+      inquiries,
+      notificationLogs,
+      whatsappQuota,
+      currentUser,
+      googleSsoEnabled,
+      loadingStore,
+      dbConnected,
+      lang,
+      colorMode,
+      cart,
+      refreshPublicStore,
+      loadAdminBootstrap,
+      refreshCustomerAuth,
+      logoutCustomer,
+    ],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

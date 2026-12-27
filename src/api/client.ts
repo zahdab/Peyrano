@@ -2,6 +2,7 @@ import type {
   CartItem,
   Category,
   DeliveryZone,
+  NotificationLogRecord,
   Order,
   OrderStatus,
   PackagingOption,
@@ -11,6 +12,7 @@ import type {
   StoreData,
   StoreSettings,
   Subcategory,
+  UserAccount,
 } from '../types';
 
 export interface ContactInquiry {
@@ -34,6 +36,14 @@ export interface AdminStatusResponse {
 
 export interface AdminBootstrapResponse extends StoreData {
   inquiries: ContactInquiry[];
+  notificationLogs: NotificationLogRecord[];
+  whatsappQuota: WhatsappQuotaStatus;
+}
+
+export interface CustomerAuthMeResponse {
+  authenticated: boolean;
+  user: UserAccount | null;
+  googleSsoEnabled: boolean;
 }
 
 export interface WhatsappMessageRecord {
@@ -115,6 +125,25 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // Customer accounts, SSO & order tracking
+  fetchAuthMe: () => apiJson<CustomerAuthMeResponse>('/api/auth/me'),
+  registerCustomer: (payload: { name: string; email: string; password: string; phone?: string }) =>
+    apiJson<{ ok: boolean; user: UserAccount }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  loginCustomer: (payload: { email: string; password: string }) =>
+    apiJson<{ ok: boolean; user: UserAccount }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  logoutCustomer: () => apiJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  fetchMyOrders: () => apiJson<{ orders: Order[] }>('/api/orders/mine'),
+  trackGuestOrder: (id: string, phone: string) =>
+    apiJson<{ order: Order }>(
+      `/api/orders/track?id=${encodeURIComponent(id)}&phone=${encodeURIComponent(phone)}`,
+    ),
+
   // Admin auth
   fetchAdminStatus: () => apiJson<AdminStatusResponse>('/api/admin/status'),
   adminSetup: (email: string, password: string) =>
@@ -194,20 +223,22 @@ export const api = {
     }),
   fetchWhatsappHistory: (phone: string) =>
     apiJson<WhatsappHistoryResponse>(`/api/admin/whatsapp?phone=${encodeURIComponent(phone)}`),
-  sendWhatsappMessage: (payload: {
-    phone: string;
-    orderId?: string;
-    message: string;
-    forceManualLog?: boolean;
-  }) =>
+  triggerWhatsappStaffSummary: () =>
     apiJson<{
       ok: boolean;
-      deliveryMode: 'cloud_api' | 'manual_log';
+      locked?: boolean;
+      mode?: string;
       quota: WhatsappQuotaStatus;
-      message: WhatsappMessageRecord;
-    }>('/api/admin/whatsapp/send', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+      summaryText: string;
+      notificationLogs: NotificationLogRecord[];
+    }>('/api/admin/notifications/whatsapp-summary', { method: 'POST' }),
+  triggerEodEmailSummary: () =>
+    apiJson<{
+      ok: boolean;
+      mode?: string;
+      summary: string;
+      recipients: string[];
+      notificationLogs: NotificationLogRecord[];
+    }>('/api/admin/notifications/eod-email', { method: 'POST' }),
   resetCatalog: () => apiJson<{ ok: boolean }>('/api/admin/reset', { method: 'POST' }),
 };

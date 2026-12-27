@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Banknote,
+  BarChart3,
   BellRing,
   Calendar,
   Check,
@@ -40,6 +41,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import { DEFAULT_BRAND_MEDIA } from '../data/seedData';
 import { FESTIVE_THEMES } from '../styles/themes';
@@ -51,6 +53,7 @@ import type {
   OrderStatus,
   PackagingOption,
   Product,
+  ProductStatus,
   SellingMode,
   Subcategory,
 } from '../types';
@@ -60,14 +63,30 @@ import {
   createTrainingOrder,
   playTrainingChime,
 } from '../utils/trainingOrders';
+import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { AdminOrderDetailModal } from './AdminOrderDetailModal';
 import { AdminWhatsappDrawer } from './AdminWhatsappDrawer';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
 
-type AdminTab = 'orders' | 'inquiries' | 'categories' | 'catalog' | 'packaging' | 'themes' | 'settings';
+type AdminTab =
+  | 'orders'
+  | 'analytics'
+  | 'inquiries'
+  | 'categories'
+  | 'catalog'
+  | 'packaging'
+  | 'themes'
+  | 'settings';
 type PaymentFilter = 'all' | 'whish_paid' | 'whish_pending' | 'cod' | 'hidden_quote';
+
+function getProductStatus(p: Product): ProductStatus {
+  if (p.status === 'inactive' || p.status === 'out_of_stock' || p.status === 'active') {
+    return p.status;
+  }
+  return p.inStock ? 'active' : 'out_of_stock';
+}
 
 interface AdminPortalProps {
   adminEmail: string;
@@ -137,6 +156,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const {
     data,
     inquiries,
+    notificationLogs,
+    whatsappQuota,
+    setNotificationLogs,
+    setWhatsappQuota,
     dbConnected,
     lang,
     toggleLang,
@@ -305,6 +328,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogSubFilter, setCatalogSubFilter] = useState('all');
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | ProductStatus>('all');
+  const [pendingProductAction, setPendingProductAction] = useState<
+    | { kind: 'delete'; product: Product }
+    | { kind: 'inactivate'; product: Product; fromModal?: boolean }
+    | null
+  >(null);
 
   // Modals
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -362,10 +391,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     });
   }, [activeOrders, orderStatusFilter, paymentFilter, orderSearch]);
 
+  const catalogStatusCounts = useMemo(() => {
+    let active = 0;
+    let outOfStock = 0;
+    let inactive = 0;
+    for (const p of data.products) {
+      const st = getProductStatus(p);
+      if (st === 'inactive') inactive += 1;
+      else if (st === 'out_of_stock') outOfStock += 1;
+      else active += 1;
+    }
+    return { active, outOfStock, inactive };
+  }, [data.products]);
+
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
     return data.products.filter((p) => {
       if (catalogSubFilter !== 'all' && p.subcategoryId !== catalogSubFilter) return false;
+      const st = getProductStatus(p);
+      if (catalogStatusFilter !== 'all' && st !== catalogStatusFilter) return false;
       if (!q) return true;
       return (
         p.name.en.toLowerCase().includes(q) ||
@@ -373,7 +417,85 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         (p.skuCode || '').toLowerCase().includes(q)
       );
     });
-  }, [data.products, catalogQuery, catalogSubFilter]);
+  }, [data.products, catalogQuery, catalogSubFilter, catalogStatusFilter]);
+
+  const requestProductStatusChange = (prod: Product, nextStatus: ProductStatus) => {
+    const current = getProductStatus(prod);
+    if (current === nextStatus) return;
+    if (nextStatus === 'inactive') {
+      setPendingProductAction({ kind: 'inactivate', product: prod });
+      return;
+    }
+    upsertProduct({ ...prod, status: nextStatus, inStock: nextStatus === 'active' });
+  };
+
+  const confirmPendingProductAction = () => {
+    if (!pendingProductAction) return;
+    if (pendingProductAction.kind === 'delete') {
+      deleteProduct(pendingProductAction.product.id);
+    } else {
+      upsertProduct({
+        ...pendingProductAction.product,
+        status: 'inactive',
+        inStock: false,
+      });
+      if (pendingProductAction.fromModal) {
+        setEditingProduct(null);
+      }
+    }
+    setPendingProductAction(null);
+  };
+
+  const handleTriggerWhatsappSummary = async (): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await api.triggerWhatsappStaffSummary();
+      if (res.quota) setWhatsappQuota(res.quota);
+      if (res.notificationLogs) setNotificationLogs(res.notificationLogs);
+      if (res.locked) {
+        return {
+          ok: false,
+          message: isAr
+            ? `تم بلوغ الحد الشهري المجاني (1000/1000) — تم قفل إرسال Cloud API حتى بداية الشهر القادم.`
+            : `Monthly 1,000 free Cloud API limit reached — sending is locked until next month's reset.`,
+        };
+      }
+      return {
+        ok: true,
+        message: isAr
+          ? `تم تنفيذ ملخص واتساب للموظفين (${res.mode || 'logged'} · المتبقي من الرصيد المجاني: ${res.quota?.remaining ?? 0}/1000).`
+          : `Staff WhatsApp summary executed (${res.mode || 'logged'} · ${res.quota?.remaining ?? 0}/1000 free quota remaining).`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Failed to trigger WhatsApp summary',
+      };
+    }
+  };
+
+  const handleTriggerEodEmail = async (): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const res = await api.triggerEodEmailSummary();
+      if (res.notificationLogs) setNotificationLogs(res.notificationLogs);
+      const targetList = (res.recipients || ['info@pyrano.com']).join(', ');
+      const sentLive = res.mode === 'resend';
+      return {
+        ok: true,
+        message: sentLive
+          ? isAr
+            ? `تم إرسال تقرير نهاية اليوم إلى ${targetList} بنجاح ✓`
+            : `End-of-Day summary email sent to ${targetList} ✓`
+          : isAr
+            ? `تم تجهيز وتسجيل تقرير نهاية اليوم إلى ${targetList} في السجل — أضف RESEND_API_KEY لإرسال البريد الفعلي.`
+            : `End-of-Day summary generated & logged for ${targetList} — configure RESEND_API_KEY for live email delivery.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Failed to trigger EOD email',
+      };
+    }
+  };
 
   const newInquiriesCount = useMemo(
     () => inquiries.filter((i) => i.status === 'new').length,
@@ -382,6 +504,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
   const tabs: Array<{ id: AdminTab; ar: string; en: string; icon: React.ElementType; badge?: number }> = [
     { id: 'orders', ar: 'الطلبات والمدفوعات', en: 'Orders & Payments', icon: ShoppingBag, badge: activeOrders.length },
+    { id: 'analytics', ar: 'التقارير والمبيعات', en: 'Sales & Analytics', icon: BarChart3 },
     { id: 'inquiries', ar: 'رسائل العملاء', en: 'Inquiries', icon: Mail, badge: newInquiriesCount || inquiries.length },
     { id: 'catalog', ar: 'الكتالوج والأسعار', en: 'Catalog & Items', icon: Layers, badge: data.products.length },
     { id: 'categories', ar: 'التصنيفات', en: 'Categories', icon: FolderTree },
@@ -404,6 +527,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       pricePerUnit: 10,
       unitWeightGrams: 250,
       inStock: true,
+      status: 'active',
       imageUrl: '',
     });
   };
@@ -615,7 +739,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
         </div>
 
-        {/* Clean 6-Tab Navigation Strip */}
+        {/* Clean Tab Navigation Strip */}
         <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
           {tabs.map((item) => {
             const Icon = item.icon;
@@ -625,10 +749,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-colors duration-150 cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold cursor-pointer ${
                   active
-                    ? 'bg-[#FAF6F0] text-[#241610] shadow-md'
-                    : 'bg-white/10 text-[#FAF6F0] hover:bg-white/20'
+                    ? 'bg-[#FAF6F0] !text-[#1C110C] shadow-md ring-1 ring-[#C4A472]/50'
+                    : 'bg-white/10 !text-[#FAF6F0] hover:bg-white/20'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -636,7 +760,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 {item.badge !== undefined && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                      active ? 'bg-[#967D59] text-white' : 'bg-white/15 text-[#FAF6F0]'
+                      active ? 'bg-[#241610] text-[#FAF6F0]' : 'bg-white/15 text-[#FAF6F0]'
                     }`}
                   >
                     {item.badge}
@@ -1189,7 +1313,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       <button
                         type="button"
                         onClick={() => setWhatsappOrder(order)}
-                        title={isAr ? 'سجل محادثة واتساب' : 'WhatsApp History & Reply'}
+                        title={isAr ? 'سجل محادثة واتساب (للقراءة فقط)' : 'WhatsApp History (Read-Only)'}
                         className="p-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-[#25D366] transition cursor-pointer"
                       >
                         <MessageCircle className="w-4 h-4" />
@@ -1213,101 +1337,199 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 2: CATALOG & ITEMS                                                */}
+      {/* TAB: SALES & PERFORMANCE ANALYTICS DASHBOARD                          */}
+      {/* ===================================================================== */}
+      {tab === 'analytics' && (
+        <AdminAnalyticsDashboard
+          orders={activeOrders}
+          products={data.products}
+          subcategories={data.subcategories}
+          settings={data.settings}
+          lang={adminLang}
+          trainingMode={trainingMode}
+          whatsappQuota={whatsappQuota}
+          notificationLogs={notificationLogs}
+          onTriggerWhatsappSummary={handleTriggerWhatsappSummary}
+          onTriggerEodEmail={handleTriggerEodEmail}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 2: CATALOG & ITEMS (3-STATE: ACTIVE / OUT OF STOCK / INACTIVE)    */}
       {/* ===================================================================== */}
       {tab === 'catalog' && (
         <div className="space-y-4">
-          <div className="atelier-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
-                <input
-                  type="text"
-                  value={catalogQuery}
-                  onChange={(e) => setCatalogQuery(e.target.value)}
-                  placeholder={isAr ? 'ابحث في 215 صنف بالاسم أو الكود...' : 'Search 215+ items...'}
-                  className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm"
-                />
+          <div className="atelier-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
+                  <input
+                    type="text"
+                    value={catalogQuery}
+                    onChange={(e) => setCatalogQuery(e.target.value)}
+                    placeholder={isAr ? 'ابحث في 215 صنف بالاسم أو الكود...' : 'Search 215+ items...'}
+                    className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm"
+                  />
+                </div>
+
+                <select
+                  value={catalogSubFilter}
+                  onChange={(e) => setCatalogSubFilter(e.target.value)}
+                  className="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold"
+                >
+                  <option value="all">{isAr ? 'جميع التشكيلات' : 'All Collections'}</option>
+                  {data.subcategories.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {tLoc(sub.name, adminLang)}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <select
-                value={catalogSubFilter}
-                onChange={(e) => setCatalogSubFilter(e.target.value)}
-                className="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold"
+              <button
+                type="button"
+                onClick={createNewProduct}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#241610] text-white text-xs font-bold hover:bg-[var(--accent)] transition cursor-pointer"
               >
-                <option value="all">{isAr ? 'جميع التشكيلات' : 'All Collections'}</option>
-                {data.subcategories.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {tLoc(sub.name, adminLang)}
-                  </option>
-                ))}
-              </select>
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'إضافة منتج جديد' : 'Add Product'}</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={createNewProduct}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#241610] text-white text-xs font-bold hover:bg-[var(--accent)] transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة منتج جديد' : 'Add Product'}</span>
-            </button>
+            {/* 3-State Product Status Filter Pills */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
+              {(
+                [
+                  { id: 'all', ar: `الكل (${data.products.length})`, en: `All (${data.products.length})` },
+                  { id: 'active', ar: `فعّال (${catalogStatusCounts.active})`, en: `Active (${catalogStatusCounts.active})` },
+                  {
+                    id: 'out_of_stock',
+                    ar: `نفد المخزون (${catalogStatusCounts.outOfStock})`,
+                    en: `Out of Stock (${catalogStatusCounts.outOfStock})`,
+                  },
+                  {
+                    id: 'inactive',
+                    ar: `غير فعّال / مخفي (${catalogStatusCounts.inactive})`,
+                    en: `Inactive / Hidden (${catalogStatusCounts.inactive})`,
+                  },
+                ] as Array<{ id: 'all' | ProductStatus; ar: string; en: string }>
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setCatalogStatusFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                    catalogStatusFilter === st.id
+                      ? 'bg-[#241610] text-[#FAF6F0]'
+                      : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
+                  }`}
+                >
+                  {isAr ? st.ar : st.en}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {filteredCatalog.map((prod) => (
-              <div
-                key={prod.id}
-                className={`atelier-card rounded-2xl p-3.5 flex items-center gap-3.5 ${
-                  !prod.inStock ? 'opacity-60' : ''
-                }`}
-              >
-                <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
-                  <SmartImage src={prod.imageUrl} alt={tLoc(prod.name, adminLang)} className="w-full h-full object-cover" />
+            {filteredCatalog.map((prod) => {
+              const status = getProductStatus(prod);
+              return (
+                <div
+                  key={prod.id}
+                  className={`atelier-card rounded-2xl p-3.5 flex flex-col gap-3 border-s-4 ${
+                    status === 'active'
+                      ? 'border-s-emerald-500'
+                      : status === 'out_of_stock'
+                        ? 'border-s-amber-500 bg-amber-50/20'
+                        : 'border-s-stone-400 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                      <SmartImage
+                        src={prod.imageUrl}
+                        alt={tLoc(prod.name, adminLang)}
+                        className={`w-full h-full object-cover ${status !== 'active' ? 'grayscale-[45%]' : ''}`}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <h3 className="text-xs sm:text-sm font-bold truncate">
+                        {tLoc(prod.name, adminLang)}
+                      </h3>
+                      <p className="text-[11px] text-[var(--ink-muted)] truncate" dir="ltr">
+                        {prod.sellingMode === 'unit_bar'
+                          ? `${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`
+                          : `${formatUsd(prod.pricePerKg ?? 0)} / kg · ${prod.pieceWeightGrams ?? 18}g/pc`}
+                      </p>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          status === 'active'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : status === 'out_of_stock'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-stone-200 text-stone-800'
+                        }`}
+                      >
+                        {status === 'active'
+                          ? isAr
+                            ? 'فعّال (ظاهر للعملاء)'
+                            : 'Active (Visible)'
+                          : status === 'out_of_stock'
+                            ? isAr
+                              ? 'نفد من المخزون'
+                              : 'Out of Stock'
+                            : isAr
+                              ? 'غير فعّال (مخفي عن الموقع)'
+                              : 'Inactive (Hidden from Site)'}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduct({ ...prod, status })}
+                        aria-label="Edit product"
+                        className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingProductAction({ kind: 'delete', product: prod })}
+                        aria-label="Delete product"
+                        className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick 3-State Switcher */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                    {(
+                      [
+                        { id: 'active', ar: 'فعّال', en: 'Active', activeCls: 'bg-emerald-600 text-white' },
+                        { id: 'out_of_stock', ar: 'نفد المخزون', en: 'Out of Stock', activeCls: 'bg-amber-500 text-[#170D08]' },
+                        { id: 'inactive', ar: 'غير فعّال', en: 'Inactive', activeCls: 'bg-stone-700 text-white' },
+                      ] as Array<{ id: ProductStatus; ar: string; en: string; activeCls: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => requestProductStatusChange(prod, opt.id)}
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                          status === opt.id
+                            ? opt.activeCls
+                            : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
+                        }`}
+                      >
+                        {isAr ? opt.ar : opt.en}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <h3 className="text-xs sm:text-sm font-bold truncate">{tLoc(prod.name, adminLang)}</h3>
-                  <p className="text-[11px] text-[var(--ink-muted)] truncate" dir="ltr">
-                    {prod.sellingMode === 'unit_bar'
-                      ? `${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`
-                      : `${formatUsd(prod.pricePerKg ?? 0)} / kg (${formatUsd((prod.pricePerKg ?? 0) / 10)} / 100g)`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => upsertProduct({ ...prod, inStock: !prod.inStock })}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
-                      prod.inStock ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                    }`}
-                  >
-                    {prod.inStock
-                      ? isAr
-                        ? 'متوفر في المخزون'
-                        : 'In Stock'
-                      : isAr
-                        ? 'غير متوفر'
-                        : 'Out of Stock'}
-                  </button>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setEditingProduct(prod)}
-                    aria-label="Edit product"
-                    className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteProduct(prod.id)}
-                    aria-label="Delete product"
-                    className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1730,6 +1952,123 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D61F4B]/25 text-sm"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Automated Staff WhatsApp Summaries & info@pyrano.com Email Settings */}
+          <div className="atelier-card rounded-3xl p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold">
+                  {isAr
+                    ? 'ملخصات واتساب التلقائية للموظفين وبريد info@pyrano.com'
+                    : 'Automated Staff WhatsApp Digests & info@pyrano.com Alerts'}
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-1">
+                  {isAr
+                    ? 'توزيع الـ 1,000 رسالة مجانية شهرياً كملخصات دورية للطلبات المعلّقة وتحقق ويش، مع إرسال إشعار لكل طلب + ملخص نهاية اليوم بالبريد.'
+                    : 'Split your 1,000 free monthly WhatsApp API messages into periodic staff order summaries, plus instant order alerts & End-of-Day emails to info@pyrano.com.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'بريد إشعارات الطلبات وتقرير نهاية اليوم' : 'Order & EOD Notification Email'}
+                </label>
+                <input
+                  type="email"
+                  dir="ltr"
+                  value={data.settings.notificationEmail || 'info@pyrano.com'}
+                  onChange={(e) => updateSettings({ notificationEmail: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'أرقام واتساب الموظفين (مفصولة بفاصلة)' : 'Staff WhatsApp Numbers (comma-separated)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={(data.settings.staffWhatsappNumbers || [data.settings.whatsappNumber]).join(', ')}
+                  onChange={(e) =>
+                    updateSettings({
+                      staffWhatsappNumbers: e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="+961 71 455 565, +961 70 ..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[var(--ink-muted)]">
+                    {isAr ? 'تكرار واتساب (ساعة)' : 'WA Interval (hrs)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    value={data.settings.whatsappSummaryIntervalHours ?? 4}
+                    onChange={(e) =>
+                      updateSettings({
+                        whatsappSummaryIntervalHours: Math.max(1, Math.min(24, Number(e.target.value) || 4)),
+                      })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[var(--ink-muted)]">
+                    {isAr ? 'ساعة التقرير (بيروت)' : 'EOD Hour (Beirut)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={data.settings.eodSummaryHourBeirut ?? 21}
+                    onChange={(e) =>
+                      updateSettings({
+                        eodSummaryHourBeirut: Math.max(0, Math.min(23, Number(e.target.value) || 21)),
+                      })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={data.settings.whatsappSummaryEnabled !== false}
+                  onChange={(e) => updateSettings({ whatsappSummaryEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>
+                  {isAr ? 'تفعيل ملخصات واتساب الدورية للموظفين' : 'Enable Periodic Staff WhatsApp Summaries'}
+                </span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={data.settings.eodSummaryEnabled !== false}
+                  onChange={(e) => updateSettings({ eodSummaryEnabled: e.target.checked })}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>
+                  {isAr ? 'تفعيل تقرير نهاية اليوم إلى info@pyrano.com' : 'Enable End-of-Day Summary Email'}
+                </span>
+              </label>
             </div>
           </div>
 
@@ -2389,6 +2728,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               )}
             </div>
 
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                {isAr ? 'حالة المنتج في الموقع' : 'Storefront Availability Status'}
+              </label>
+              <select
+                value={getProductStatus(editingProduct)}
+                onChange={(e) => {
+                  const st = e.target.value as ProductStatus;
+                  setEditingProduct({
+                    ...editingProduct,
+                    status: st,
+                    inStock: st === 'active',
+                  });
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+              >
+                <option value="active">{isAr ? 'فعّال — ظاهر ومتاح للطلب' : 'Active — Visible & Orderable'}</option>
+                <option value="out_of_stock">{isAr ? 'نفد المخزون — ظاهر مع شارة غير متوفر' : 'Out of Stock — Visible with Badge'}</option>
+                <option value="inactive">{isAr ? 'غير فعّال — مخفي تماماً عن الموقع' : 'Inactive — Hidden Completely from Website'}</option>
+              </select>
+            </div>
+
             <ImageUploaderField
               label={isAr ? 'صورة المنتج' : 'Product Photo'}
               value={editingProduct.imageUrl}
@@ -2407,7 +2768,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               <button
                 type="button"
                 onClick={() => {
-                  upsertProduct(editingProduct);
+                  const nextStatus = getProductStatus(editingProduct);
+                  const existing = data.products.find((p) => p.id === editingProduct.id);
+                  const prevStatus = existing ? getProductStatus(existing) : 'active';
+                  if (nextStatus === 'inactive' && prevStatus !== 'inactive') {
+                    setPendingProductAction({
+                      kind: 'inactivate',
+                      product: { ...editingProduct, status: 'inactive', inStock: false },
+                      fromModal: true,
+                    });
+                    return;
+                  }
+                  upsertProduct({
+                    ...editingProduct,
+                    status: nextStatus,
+                    inStock: nextStatus === 'active',
+                  });
                   setEditingProduct(null);
                 }}
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
@@ -2418,6 +2794,108 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
         </div>
       )}
+
+      {/* DELIBERATE CONFIRMATION DIALOG FOR PRODUCT DELETE / INACTIVATE */}
+      {pendingProductAction && (() => {
+        const isDelete = pendingProductAction.kind === 'delete';
+        const prod = pendingProductAction.product;
+        return (
+          <div
+            className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPendingProductAction(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              dir={isAr ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+            >
+              <div
+                className={`px-5 py-4 flex items-center justify-between gap-3 ${
+                  isDelete ? 'bg-rose-600 text-white' : 'bg-stone-800 text-white'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  <h3 className="font-bold text-sm sm:text-base">
+                    {isDelete
+                      ? isAr
+                        ? 'تأكيد حذف المنتج نهائياً'
+                        : 'Confirm Permanent Product Deletion'
+                      : isAr
+                        ? 'تأكيد تعطيل المنتج وإخفائه'
+                        : 'Confirm Setting Product Inactive'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingProductAction(null)}
+                  className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                    <SmartImage
+                      src={prod.imageUrl}
+                      alt={tLoc(prod.name, adminLang)}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{tLoc(prod.name, adminLang)}</p>
+                    <p className="text-xs text-[var(--ink-muted)] truncate">
+                      {isAr ? prod.name.en : prod.name.ar}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed">
+                  {isDelete
+                    ? isAr
+                      ? 'سيتم حذف هذا المنتج نهائياً من قاعدة البيانات ولا يمكن التراجع عن هذا الإجراء. هل تريد المتابعة؟'
+                      : 'This product will be permanently deleted from the Cloudflare D1 database and cannot be undone. Are you sure?'
+                    : isAr
+                      ? 'سيتم تعيين هذا المنتج كـ «غير فعّال» وإخفاؤه تماماً عن جميع صفحات الموقع وتصميم العلب حتى تعيد تفعيله من لوحة الإدارة.'
+                      : 'This product will be marked Inactive and completely hidden from customers across the storefront, catalog, and box builder until re-activated.'}
+                </p>
+
+                <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPendingProductAction(null)}
+                    className="px-4 py-2.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--border-subtle)] text-[var(--ink-primary)] text-xs font-bold transition cursor-pointer"
+                  >
+                    {isAr ? 'إلغاء' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmPendingProductAction}
+                    className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-extrabold text-white shadow-sm transition cursor-pointer ${
+                      isDelete ? 'bg-rose-600 hover:bg-rose-700' : 'bg-stone-800 hover:bg-stone-950'
+                    }`}
+                  >
+                    {isDelete ? <Trash2 className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>
+                      {isDelete
+                        ? isAr
+                          ? 'نعم، احذف المنتج'
+                          : 'Yes, Delete Product'
+                        : isAr
+                          ? 'نعم، تعيين كغير فعّال'
+                          : 'Yes, Set Inactive'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CATEGORY / SUBCATEGORY / PACKAGING EDIT MODALS */}
       {editingCategory && (

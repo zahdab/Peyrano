@@ -331,6 +331,7 @@ export const INITIAL_PRODUCTS: Product[] = RAW_PEYRANO_PRODUCTS.map(
         pricePerUnit: price,
         unitWeightGrams: unitWeightGrams ?? 250,
         inStock: true,
+        status: 'active',
         imageUrl: fullImages[0],
         gallery: fullImages,
         variants,
@@ -347,6 +348,7 @@ export const INITIAL_PRODUCTS: Product[] = RAW_PEYRANO_PRODUCTS.map(
       pricePerKg: price,
       pieceWeightGrams: inferDefaultPieceWeightGrams(subcategoryId, enName),
       inStock: true,
+      status: 'active',
       imageUrl: fullImages[0],
       gallery: fullImages,
       variants,
@@ -436,7 +438,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   customFestiveBanner: { en: '', ar: '' },
   siteMedia: { ...DEFAULT_BRAND_MEDIA },
   whatsappNumber: '+96171455565',
-  adminEmail: 'info@challouf.com',
+  adminEmail: 'info@pyrano.com',
   landlines: ['+961 1 550 163', '+961 1 552 674'],
   instagramHandle: '@peyranochocolatefactory',
   whishEnabled: true,
@@ -445,6 +447,12 @@ export const INITIAL_SETTINGS: StoreSettings = {
     en: 'Peyrano Chocolate Factory (Challouf Est.)',
     ar: 'مصنع بيرانو للشوكولا (مؤسسة شلوف)',
   },
+  notificationEmail: 'info@pyrano.com',
+  staffWhatsappNumbers: ['+961 71 455 565'],
+  whatsappSummaryEnabled: true,
+  whatsappSummaryIntervalHours: 4,
+  eodSummaryEnabled: true,
+  eodSummaryHourBeirut: 21,
 };
 
 export const INITIAL_STORE_DATA: StoreData = {

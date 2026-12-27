@@ -17,6 +17,9 @@
       "database_name": "peyrano-db"
     }
   ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "observability": {
     "enabled": true,
     "traces": {

@@ -34,11 +34,10 @@ const FEATURED_COLLECTION_IDS = [
 ];
 
 const QUICK_WEIGHTS = [
-  { kg: 0.5, en: '500g', ar: '500غ' },
+  { kg: 0.5, en: '0.5 kg', ar: '0.5 كغ' },
   { kg: 1, en: '1 kg', ar: '1 كغ' },
   { kg: 1.5, en: '1.5 kg', ar: '1.5 كغ' },
   { kg: 2, en: '2 kg', ar: '2 كغ' },
-  { kg: 5, en: '5 kg+', ar: '5 كغ+' },
 ];
 
 export const Storefront: React.FC<StorefrontProps> = ({
@@ -87,7 +86,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const productCountBySub = useMemo(() => {
     const map: Record<string, number> = {};
     for (const p of data.products) {
-      if (p.inStock) map[p.subcategoryId] = (map[p.subcategoryId] || 0) + 1;
+      if (p.status !== 'inactive') map[p.subcategoryId] = (map[p.subcategoryId] || 0) + 1;
     }
     return map;
   }, [data.products]);
@@ -95,7 +94,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const barProducts = useMemo(
     () =>
       data.products.filter(
-        (p) => p.sellingMode === 'unit_bar' && p.subcategoryId === 'sub-bars' && p.inStock,
+        (p) =>
+          p.sellingMode === 'unit_bar' &&
+          p.subcategoryId === 'sub-bars' &&
+          p.status !== 'inactive',
       ),
     [data.products],
   );
@@ -103,7 +105,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const plateProducts = useMemo(
     () =>
       data.products.filter(
-        (p) => p.sellingMode === 'unit_bar' && p.subcategoryId === 'sub-plates' && p.inStock,
+        (p) =>
+          p.sellingMode === 'unit_bar' &&
+          p.subcategoryId === 'sub-plates' &&
+          p.status !== 'inactive',
       ),
     [data.products],
   );
@@ -534,24 +539,30 @@ export const Storefront: React.FC<StorefrontProps> = ({
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-9">
             {displayedUnitItems.map((item, idx) => {
+              const isOutOfStock = !item.inStock || item.status === 'out_of_stock';
               const chosenVariant = selectedVariants[item.id] || item.variants?.[0];
               const qty = getCartQty(item);
               return (
                 <div
                   key={`${unitTab}-${item.id}`}
                   style={{ animationDelay: `${(idx % 8) * 45}ms` }}
-                  className="group animate-card-in flex flex-col justify-between gap-3"
+                  className={`group animate-card-in flex flex-col justify-between gap-3 ${isOutOfStock ? 'opacity-70' : ''}`}
                 >
                   <div className="space-y-3">
                     <div className="relative aspect-square rounded-2xl overflow-hidden bg-[var(--bg-soft)] ring-1 ring-[var(--border-subtle)] group-hover:ring-[var(--accent)] transition">
                       <SmartImage
                         src={item.imageUrl}
                         alt={tLoc(item.name, lang)}
-                        className="w-full h-full object-cover group-hover:scale-[1.04] transition duration-500"
+                        className={`w-full h-full object-cover group-hover:scale-[1.04] transition duration-500 ${isOutOfStock ? 'grayscale-[45%]' : ''}`}
                       />
                       {item.unitWeightGrams && (
                         <span className="absolute top-2.5 start-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#170D08]/85 text-[#FAF4EC] backdrop-blur-xs">
                           {formatWeight(item.unitWeightGrams, lang)}
+                        </span>
+                      )}
+                      {isOutOfStock && (
+                        <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white">
+                          {lang === 'ar' ? 'نفد' : 'Out of Stock'}
                         </span>
                       )}
                     </div>
@@ -597,7 +608,11 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       </span>
                     )}
 
-                    {qty === 0 ? (
+                    {isOutOfStock ? (
+                      <span className="text-[11px] font-bold text-rose-600">
+                        {lang === 'ar' ? 'نفد من المخزون' : 'Out of Stock'}
+                      </span>
+                    ) : qty === 0 ? (
                       <button
                         type="button"
                         onClick={() => updateUnitBarQuantity(item, 1, chosenVariant)}

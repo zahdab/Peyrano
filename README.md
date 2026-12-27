@@ -8,12 +8,13 @@ All **354 product, gallery, collection, packaging, and showroom photos** are mir
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Boutique Home, featured collections, heritage & marketing showcase |
-| `/build-box` | 100g-precision Custom Box Builder (supports `?collection=<id>`) |
-| `/catalog` | Complete 215-item searchable photo catalog (supports `?collection=<id>`) |
+| `/` | Boutique Home, featured collections, Quick-Start Box bar & heritage showcase |
+| `/build-box` | Dual-mode Custom Box Builder (`0.5 / 1 / 1.5 / 2 kg`, `+1 pc` & `+~100g` controls, multi-box flow) |
+| `/catalog` | Complete 215-item searchable photo catalog (hides inactive items, supports `?collection=<id>`) |
+| `/account` | Customer Account with Google SSO + Email Sign-In, live 5-step order status tracker & history |
 | `/about` | Brand story, Beirut craftsmanship timeline & atelier standards |
 | `/contact` | Showroom map, hours, WhatsApp concierge & D1-backed inquiry form |
-| `/admin` | Protected Arabic-first Admin CMS (orders, Whish verification, inquiries, catalog, themes & settings) |
+| `/admin` | Protected bilingual Admin CMS (Orders, Sales Analytics, 3-State Catalog, Training Mode, Themes & Summaries) |
 
 ## Architecture & Database (Cloudflare D1)
 
@@ -46,7 +47,9 @@ npm run build
 1. After deploying, visit **`https://peyrano.zaher-dabboussi.workers.dev/admin`**.
 2. Complete the **one-time Admin Setup** screen to set your admin email and strong password (PBKDF2-hashed and stored in D1).
 3. *(Optional)* In the Cloudflare Dashboard → Worker **Settings → Variables & Secrets**, you may add:
-   - `RESEND_API_KEY` (Secret) & `EMAIL_FROM` (Text) to enable live transactional order emails to both the customer and `info@challouf.com`.
+   - `RESEND_API_KEY` (Secret) & `EMAIL_FROM` (Text) to enable live incoming order alerts and automated End-of-Day summaries to `info@pyrano.com` (and customers).
+   - `GOOGLE_CLIENT_ID` (Secret) & `GOOGLE_CLIENT_SECRET` (Secret) to activate **Google SSO** login on `/account` (set Authorized Redirect URI to `https://peyrano.zaher-dabboussi.workers.dev/api/auth/google/callback`).
+   - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (Secrets) to archive incoming customer WhatsApp chats (read-only) and send periodic staff order summaries within the hard-locked 1,000 free monthly API messages.
    - `SESSION_SECRET` (Secret) to pin a custom HMAC signing key.
    - `ADMIN_PASSWORD` (Secret) if you prefer managing the admin password via Cloudflare Secrets instead of the D1 setup flow.
 
