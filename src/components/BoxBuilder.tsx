@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import type { CustomBoxFlavorSelection, Product } from '../types';
+import type { ChocolateTypeId, CustomBoxFlavorSelection, Product } from '../types';
 import {
   buildWhatsappUrl,
   computeBoxContentsCost,
@@ -27,6 +27,12 @@ import {
   getPieceWeightGrams,
   tLoc,
 } from '../utils/calculations';
+import {
+  getChocolateTypeOption,
+  getDefaultChocolateType,
+  PEYRANO_CHOCOLATE_TYPES,
+  supportsChocolateTypeSelection,
+} from '../utils/chocolateTypes';
 import { CardSkeleton, Reveal } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -47,6 +53,19 @@ const WEIGHT_PRESETS: Array<{ kg: number; hintEn: string; hintAr: string }> = [
 ];
 
 const FLAVOR_BATCH_SIZE = 16;
+
+function makeAllocKey(productId: string, chocType?: ChocolateTypeId): string {
+  return chocType ? `${productId}::${chocType}` : productId;
+}
+
+function parseAllocKey(key: string): { productId: string; chocolateType?: ChocolateTypeId } {
+  const sepIdx = key.indexOf('::');
+  if (sepIdx === -1) return { productId: key };
+  return {
+    productId: key.slice(0, sepIdx),
+    chocolateType: key.slice(sepIdx + 2) as ChocolateTypeId,
+  };
+}
 
 function normalizeAllowedKg(val?: number): number {
   if (!val || !Number.isFinite(val)) return 1;
@@ -80,6 +99,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const [allocations, setAllocations] = useState<Record<string, number>>({});
+  const [selectedChocTypes, setSelectedChocTypes] = useState<Record<string, ChocolateTypeId>>({});
   const [packagingId, setPackagingId] = useState<string>(
     data.packagingOptions[0]?.id || 'pkg-standard',
   );
@@ -170,18 +190,22 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
   const targetGrams = Math.round(targetKg * 1000);
 
-  // `allocations` stores whole piece counts per productId
+  // `allocations` stores whole piece counts per composite key (`productId` or `productId::chocolateType`)
   const selectedFlavors: CustomBoxFlavorSelection[] = useMemo(() => {
     const list: CustomBoxFlavorSelection[] = [];
-    for (const [productId, pieces] of Object.entries(allocations)) {
+    for (const [allocKey, pieces] of Object.entries(allocations)) {
       if (pieces <= 0) continue;
+      const { productId, chocolateType } = parseAllocKey(allocKey);
       const prod = data.products.find((p) => p.id === productId);
       if (!prod) continue;
       const pieceW = getPieceWeightGrams(prod);
       const grams = Math.round(pieces * pieceW);
+      const chocOpt = getChocolateTypeOption(chocolateType);
       list.push({
         productId,
         nameSnapshot: prod.name,
+        chocolateType: chocOpt?.id,
+        chocolateTypeLabel: chocOpt?.name,
         pieces,
         pieceWeightGrams: pieceW,
         grams,
@@ -229,21 +253,28 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     setTargetKg(normalizeAllowedKg(kg));
   };
 
+  const getActiveChocType = (product: Product): ChocolateTypeId | undefined => {
+    if (!supportsChocolateTypeSelection(product)) return undefined;
+    return selectedChocTypes[product.id] || getDefaultChocolateType(product);
+  };
+
   const addSinglePiece = (product: Product) => {
     if (!canAddMore || !product.inStock || product.status === 'out_of_stock') return;
+    const key = makeAllocKey(product.id, getActiveChocType(product));
     setAllocations((prev) => ({
       ...prev,
-      [product.id]: (prev[product.id] || 0) + 1,
+      [key]: (prev[key] || 0) + 1,
     }));
   };
 
   const removeSinglePiece = (product: Product) => {
+    const key = makeAllocKey(product.id, getActiveChocType(product));
     setAllocations((prev) => {
-      const current = prev[product.id] || 0;
+      const current = prev[key] || 0;
       if (current <= 0) return prev;
       const copy = { ...prev };
-      if (current <= 1) delete copy[product.id];
-      else copy[product.id] = current - 1;
+      if (current <= 1) delete copy[key];
+      else copy[key] = current - 1;
       return copy;
     });
   };
@@ -253,23 +284,25 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     const pieceW = getPieceWeightGrams(product);
     const stepPieces = getAddPiecesForStep(pieceW, remainingGrams);
     if (stepPieces <= 0) return;
+    const key = makeAllocKey(product.id, getActiveChocType(product));
 
     setAllocations((prev) => ({
       ...prev,
-      [product.id]: (prev[product.id] || 0) + stepPieces,
+      [key]: (prev[key] || 0) + stepPieces,
     }));
   };
 
   const removeFlavorStep = (product: Product) => {
     const pieceW = getPieceWeightGrams(product);
     const approxStep = getApprox100gPieces(pieceW);
+    const key = makeAllocKey(product.id, getActiveChocType(product));
     setAllocations((prev) => {
-      const current = prev[product.id] || 0;
+      const current = prev[key] || 0;
       if (current <= 0) return prev;
       const next = Math.max(0, current - approxStep);
       const copy = { ...prev };
-      if (next === 0) delete copy[product.id];
-      else copy[product.id] = next;
+      if (next === 0) delete copy[key];
+      else copy[key] = next;
       return copy;
     });
   };
@@ -278,9 +311,10 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     if (!canAddMore || !product.inStock || product.status === 'out_of_stock') return;
     const pieceW = getPieceWeightGrams(product);
     const piecesNeeded = Math.max(1, Math.ceil(remainingGrams / pieceW));
+    const key = makeAllocKey(product.id, getActiveChocType(product));
     setAllocations((prev) => ({
       ...prev,
-      [product.id]: (prev[product.id] || 0) + piecesNeeded,
+      [key]: (prev[key] || 0) + piecesNeeded,
     }));
   };
 
@@ -291,7 +325,8 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
     const keys = Object.keys(next).reverse();
     for (const k of keys) {
       if (currentTotal <= targetGrams + maxSelectedPieceWeight) break;
-      const prod = data.products.find((p) => p.id === k);
+      const { productId } = parseAllocKey(k);
+      const prod = data.products.find((p) => p.id === productId);
       const pieceW = prod ? getPieceWeightGrams(prod) : 18;
       let pcs = next[k] || 0;
       while (pcs > 0 && currentTotal - pieceW >= targetGrams) {
@@ -775,17 +810,32 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
           {selectedFlavors.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {selectedFlavors.map((f) => (
-                <span
-                  key={f.productId}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
-                >
-                  <span className="font-bold text-[var(--accent)]">
-                    {f.pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(f.grams, lang)}
+              {selectedFlavors.map((f) => {
+                const chocOpt = getChocolateTypeOption(f.chocolateType);
+                return (
+                  <span
+                    key={`${f.productId}-${f.chocolateType || 'std'}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-medium text-[var(--ink-primary)]"
+                  >
+                    {chocOpt && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
+                        style={{ backgroundColor: chocOpt.swatch }}
+                        title={tLoc(chocOpt.name, lang)}
+                      />
+                    )}
+                    <span className="font-bold text-[var(--accent)]">
+                      {f.pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(f.grams, lang)}
+                    </span>
+                    <span className="truncate max-w-[140px]">{tLoc(f.nameSnapshot, lang)}</span>
+                    {chocOpt && (
+                      <span className="text-[10px] font-bold text-[var(--ink-muted)]">
+                        ({tLoc(chocOpt.shortName, lang)})
+                      </span>
+                    )}
                   </span>
-                  <span className="truncate max-w-[150px]">{tLoc(f.nameSnapshot, lang)}</span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -837,9 +887,19 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {displayedProducts.map((prod, idx) => {
                 const isOutOfStock = !prod.inStock || prod.status === 'out_of_stock';
-                const pieces = allocations[prod.id] || 0;
+                const canCustomizeChoc = supportsChocolateTypeSelection(prod);
+                const activeChocType = getActiveChocType(prod);
+                const activeKey = makeAllocKey(prod.id, activeChocType);
+                const pieces = allocations[activeKey] || 0;
+                const totalProdPieces = canCustomizeChoc
+                  ? PEYRANO_CHOCOLATE_TYPES.reduce(
+                      (sum, ct) => sum + (allocations[makeAllocKey(prod.id, ct.id)] || 0),
+                      0,
+                    )
+                  : pieces;
                 const pieceW = getPieceWeightGrams(prod);
                 const grams = Math.round(pieces * pieceW);
+                const totalProdGrams = Math.round(totalProdPieces * pieceW);
                 const approxStepPcs = getApprox100gPieces(pieceW);
                 const nextAddPcs = getAddPiecesForStep(pieceW, remainingGrams);
                 const nextAddGrams = Math.round(nextAddPcs * pieceW);
@@ -853,7 +913,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                     className={`atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col ${
                       isOutOfStock
                         ? 'opacity-70'
-                        : pieces > 0
+                        : totalProdPieces > 0
                           ? 'ring-2 ring-[var(--accent)] border-[var(--accent)]'
                           : ''
                     }`}
@@ -872,9 +932,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                           {lang === 'ar' ? 'نفد من المخزون' : 'Out of Stock'}
                         </span>
                       ) : (
-                        pieces > 0 && (
+                        totalProdPieces > 0 && (
                           <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
-                            {pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(grams, lang)}
+                            {totalProdPieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(totalProdGrams, lang)}
                           </span>
                         )
                       )}
@@ -911,6 +971,59 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {canCustomizeChoc && !isOutOfStock && (
+                        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                            {lang === 'ar' ? 'اختر نوع الشوكولا:' : 'Chocolate Type:'}
+                          </span>
+                          <div className="flex flex-wrap gap-1">
+                            {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                              const isSelected = activeChocType === ct.id;
+                              const ctPieces = allocations[makeAllocKey(prod.id, ct.id)] || 0;
+                              return (
+                                <button
+                                  key={ct.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedChocTypes((prev) => ({
+                                      ...prev,
+                                      [prod.id]: ct.id,
+                                    }))
+                                  }
+                                  title={tLoc(ct.name, lang)}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)] shadow-xs'
+                                      : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full shrink-0 border ${
+                                      ct.isSpecial
+                                        ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60'
+                                        : 'border-black/25'
+                                    }`}
+                                    style={{ backgroundColor: ct.swatch }}
+                                  />
+                                  <span>{tLoc(ct.shortName, lang)}</span>
+                                  {ctPieces > 0 && (
+                                    <span
+                                      className={`px-1 rounded text-[9px] font-black ${
+                                        isSelected
+                                          ? 'bg-[var(--accent)] text-[#170D08]'
+                                          : 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
+                                      }`}
+                                    >
+                                      {ctPieces}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {isOutOfStock ? (
                         <div className="pt-2 border-t border-[var(--border-subtle)] text-center">

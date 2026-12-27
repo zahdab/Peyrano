@@ -34,6 +34,7 @@ import {
 import type {
   CartItem,
   Category,
+  ChocolateTypeId,
   CustomBoxOrderItem,
   DeliveryZone,
   Order,
@@ -46,6 +47,7 @@ import type {
   Subcategory,
   UnitBarOrderItem,
 } from '../src/types';
+import { getChocolateTypeOption } from '../src/utils/chocolateTypes';
 
 export interface WorkerEnv {
   DB: D1Database;
@@ -106,7 +108,11 @@ async function dispatchOrderEmails(
     .map((item) => {
       if (item.type === 'custom_box') {
         const flv = item.flavors
-          .map((f) => `<li>${f.grams}g &times; ${f.nameSnapshot.en}</li>`)
+          .map((f) => {
+            const chocTag = f.chocolateTypeLabel?.en ? ` [${f.chocolateTypeLabel.en}]` : '';
+            const pcsTag = f.pieces ? `${f.pieces} pcs · ` : '';
+            return `<li>${pcsTag}${f.grams}g &times; ${f.nameSnapshot.en}${chocTag}</li>`;
+          })
           .join('');
         return `<div style="margin-bottom:10px"><strong>Custom Box (${item.targetWeightGrams}g)</strong><ul>${flv}</ul>${
           item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
@@ -620,11 +626,14 @@ export default {
               }
               const actualGrams = Math.round(pieces * pieceWeight);
               const unitPricePer100g = (dbProd.pricePerKg ?? 0) / 10;
+              const chocOpt = getChocolateTypeOption(f.chocolateType);
               filled += actualGrams;
               boxContentsCost += unitPricePer100g * (actualGrams / 100);
               verifiedFlavors.push({
                 productId: dbProd.id,
                 nameSnapshot: dbProd.name,
+                chocolateType: chocOpt?.id as ChocolateTypeId | undefined,
+                chocolateTypeLabel: chocOpt?.name,
                 pieces,
                 pieceWeightGrams: pieceWeight,
                 grams: actualGrams,

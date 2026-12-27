@@ -16,6 +16,7 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
+import { getChocolateTypeOption } from '../utils/chocolateTypes';
 
 interface AdminPackingSlipModalProps {
   order: Order | null;
@@ -319,9 +320,12 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         {item.flavors.map((f, fIdx) => {
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
+                          const chocOpt = getChocolateTypeOption(f.chocolateType);
+                          const chocEn = f.chocolateTypeLabel?.en || chocOpt?.name.en || '';
+                          const chocAr = f.chocolateTypeLabel?.ar || chocOpt?.name.ar || '';
                           return (
                             <tr
-                              key={f.productId}
+                              key={`${f.productId}-${f.chocolateType || fIdx}`}
                               className={`border-b border-black/25 last:border-b-0 ${
                                 fIdx % 2 === 1 ? 'bg-neutral-50/70' : 'bg-white'
                               }`}
@@ -333,7 +337,14 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                                 <div className="font-extrabold text-black leading-snug">
                                   {isAr ? f.nameSnapshot.ar || f.nameSnapshot.en : f.nameSnapshot.en}
                                 </div>
-                                <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-2">
+                                {(chocEn || chocAr) && (
+                                  <div className="mt-0.5 inline-block px-2 py-0.5 border border-black rounded bg-neutral-100 text-[11px] font-black text-black">
+                                    {isAr
+                                      ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
+                                      : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+                                  </div>
+                                )}
+                                <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-2 mt-0.5">
                                   {f.nameSnapshot.ar && f.nameSnapshot.en && f.nameSnapshot.ar !== f.nameSnapshot.en && (
                                     <span>{isAr ? f.nameSnapshot.en : f.nameSnapshot.ar}</span>
                                   )}

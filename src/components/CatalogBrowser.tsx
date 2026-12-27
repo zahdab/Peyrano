@@ -3,6 +3,7 @@ import { BookOpen, Eye, Gift, MessageCircle, Plus, Search, X } from 'lucide-reac
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import { PEYRANO_CHOCOLATE_TYPES, supportsChocolateTypeSelection } from '../utils/chocolateTypes';
 import { CardSkeleton } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -390,6 +391,32 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {supportsChocolateTypeSelection(activeProduct) && (
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-[var(--ink-muted)]">
+                      {lang === 'ar'
+                        ? 'متوفر بأنواع الشوكولا القابلة للتخصيص:'
+                        : 'Customizable Chocolate Types:'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
+                        <span
+                          key={ct.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                        >
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full border ${
+                              ct.isSpecial ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60' : 'border-black/25'
+                            }`}
+                            style={{ backgroundColor: ct.swatch }}
+                          />
+                          <span>{tLoc(ct.name, lang)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-2">

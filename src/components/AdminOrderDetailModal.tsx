@@ -25,6 +25,7 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
+import { getChocolateTypeOption } from '../utils/chocolateTypes';
 
 interface OrderStatusMeta {
   id: OrderStatus;
@@ -284,14 +285,20 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {item.flavors.map((f) => {
-                          const key = `${order.id}-${idx}-${f.productId}`;
+                        {item.flavors.map((f, fIdx) => {
+                          const key = `${order.id}-${idx}-${f.productId}-${f.chocolateType || fIdx}`;
                           const done = Boolean(checkedKeys[key]);
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
+                          const chocOpt = getChocolateTypeOption(f.chocolateType);
+                          const chocLabel = f.chocolateTypeLabel
+                            ? tLoc(f.chocolateTypeLabel, lang)
+                            : chocOpt
+                              ? tLoc(chocOpt.name, lang)
+                              : '';
                           return (
                             <button
-                              key={f.productId}
+                              key={key}
                               type="button"
                               onClick={() => toggleCheck(key)}
                               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs text-start transition cursor-pointer ${
@@ -310,10 +317,21 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                 >
                                   {done && <Check className="w-3 h-3" />}
                                 </span>
-                                <span className="min-w-0">
+                                <span className="min-w-0 space-y-0.5">
                                   <span className="font-bold text-[var(--ink-primary)] block truncate">
                                     {tLoc(f.nameSnapshot, lang)}
                                   </span>
+                                  {chocLabel && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-soft)] text-[10px] font-extrabold text-[var(--ink-primary)]">
+                                      {chocOpt && (
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
+                                          style={{ backgroundColor: chocOpt.swatch }}
+                                        />
+                                      )}
+                                      <span>{chocLabel}</span>
+                                    </span>
+                                  )}
                                   <span className="text-[10px] text-[var(--ink-muted)] block truncate" dir="ltr">
                                     {matched?.skuCode ? `[${matched.skuCode}] · ` : ''}
                                     {formatWeight(f.grams, lang)} ({pieceWeightGrams}g/pc)

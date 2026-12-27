@@ -21,6 +21,7 @@ import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import type { Order, OrderStatus } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import { getChocolateTypeOption } from '../utils/chocolateTypes';
 
 const TRACK_STEPS: Array<{ id: OrderStatus; en: string; ar: string }> = [
   { id: 'new', en: 'Received', ar: 'تم الاستلام' },
@@ -299,18 +300,35 @@ export const AccountPage: React.FC = () => {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {item.flavors.map((f) => (
-                    <span
-                      key={f.productId}
-                      className="px-2.5 py-1 rounded-full text-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]"
-                    >
-                      <strong className="text-[var(--ink-primary)]">
-                        {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
-                        {f.grams}g
-                      </strong>{' '}
-                      {tLoc(f.nameSnapshot, lang)}
-                    </span>
-                  ))}
+                  {item.flavors.map((f, fIdx) => {
+                    const chocOpt = getChocolateTypeOption(f.chocolateType);
+                    const chocLabel = f.chocolateTypeLabel
+                      ? tLoc(f.chocolateTypeLabel, lang)
+                      : chocOpt
+                        ? tLoc(chocOpt.name, lang)
+                        : '';
+                    return (
+                      <span
+                        key={`${f.productId}-${f.chocolateType || fIdx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]"
+                      >
+                        {chocOpt && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
+                            style={{ backgroundColor: chocOpt.swatch }}
+                          />
+                        )}
+                        <span>
+                          <strong className="text-[var(--ink-primary)]">
+                            {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
+                            {f.grams}g
+                          </strong>{' '}
+                          {tLoc(f.nameSnapshot, lang)}
+                          {chocLabel ? ` · ${chocLabel}` : ''}
+                        </span>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             ) : (

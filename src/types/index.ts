@@ -2,6 +2,12 @@ export type Language = 'en' | 'ar';
 export type LocalizedText = { en: string; ar: string };
 export type SellingMode = 'box_filling' | 'unit_bar';
 export type ProductStatus = 'active' | 'out_of_stock' | 'inactive';
+export type ChocolateTypeId =
+  | 'peyrano_milk'
+  | 'peyrano_dark'
+  | 'peyrano_white'
+  | 'special_milk'
+  | 'special_dark';
 
 export type FestiveThemeId =
   | 'classic'
@@ -47,6 +53,7 @@ export interface Product {
   unitWeightGrams?: number;
   inStock: boolean;
   status?: ProductStatus;
+  allowChocolateTypeChoice?: boolean;
   imageUrl: string;
   gallery?: string[];
   variants?: string[];
@@ -122,6 +129,8 @@ export interface NotificationLogRecord {
 export interface CustomBoxFlavorSelection {
   productId: string;
   nameSnapshot: LocalizedText;
+  chocolateType?: ChocolateTypeId;
+  chocolateTypeLabel?: LocalizedText;
   pieces?: number;
   pieceWeightGrams?: number;
   grams: number;

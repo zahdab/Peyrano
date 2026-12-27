@@ -34,6 +34,7 @@ import {
   formatWeight,
   tLoc,
 } from '../utils/calculations';
+import { getChocolateTypeOption } from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
 
 interface CartCheckoutDrawerProps {
@@ -184,7 +185,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           `${idx + 1}. Custom Box (${formatWeight(actualW, 'en')} actual / ${formatWeight(item.targetWeightGrams, 'en')} box) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
         );
         item.flavors.forEach((f) => {
-          lines.push(`   • ${f.pieces ? `${f.pieces} pcs (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${f.nameSnapshot.en}`);
+          const chocLabel =
+            f.chocolateTypeLabel?.en || getChocolateTypeOption(f.chocolateType)?.name.en;
+          lines.push(
+            `   • ${f.pieces ? `${f.pieces} pcs (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${f.nameSnapshot.en}${chocLabel ? ` [${chocLabel}]` : ''}`,
+          );
         });
         if (item.isGift && item.giftMessage) {
           lines.push(`   Gift Note: "${item.giftMessage}"`);
@@ -394,25 +399,44 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                           </div>
 
                           <div className="space-y-1.5 ps-2 border-s-2 border-[var(--accent)]/35">
-                            {item.flavors.map((f) => (
-                              <div
-                                key={f.productId}
-                                className="flex items-center justify-between text-xs text-[var(--ink-secondary)]"
-                              >
-                                <span>
-                                  <strong className="text-[var(--ink-primary)]">
-                                    {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'ق' : 'pcs'} · ` : ''}
-                                    {formatWeight(f.grams, lang)}
-                                  </strong>{' '}
-                                  {tLoc(f.nameSnapshot, lang)}
-                                </span>
-                                {showPrices && (
-                                  <span className="text-[var(--ink-muted)]">
-                                    {formatUsd((f.grams / 100) * f.unitPricePer100g)}
+                            {item.flavors.map((f, fIdx) => {
+                              const chocOpt = getChocolateTypeOption(f.chocolateType);
+                              const chocLabel = f.chocolateTypeLabel
+                                ? tLoc(f.chocolateTypeLabel, lang)
+                                : chocOpt
+                                  ? tLoc(chocOpt.name, lang)
+                                  : '';
+                              return (
+                                <div
+                                  key={`${f.productId}-${f.chocolateType || fIdx}`}
+                                  className="flex items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]"
+                                >
+                                  <span className="min-w-0">
+                                    <strong className="text-[var(--ink-primary)]">
+                                      {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'ق' : 'pcs'} · ` : ''}
+                                      {formatWeight(f.grams, lang)}
+                                    </strong>{' '}
+                                    {tLoc(f.nameSnapshot, lang)}
+                                    {chocLabel && (
+                                      <span className="inline-flex items-center gap-1 ms-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-primary)]">
+                                        {chocOpt && (
+                                          <span
+                                            className="w-2 h-2 rounded-full border border-black/25 shrink-0"
+                                            style={{ backgroundColor: chocOpt.swatch }}
+                                          />
+                                        )}
+                                        <span>{chocLabel}</span>
+                                      </span>
+                                    )}
                                   </span>
-                                )}
-                              </div>
-                            ))}
+                                  {showPrices && (
+                                    <span className="text-[var(--ink-muted)] shrink-0">
+                                      {formatUsd((f.grams / 100) * f.unitPricePer100g)}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
 
                           {item.isGift && (
@@ -1077,9 +1101,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                               {tLoc(item.packagingNameSnapshot, 'en')}
                             </p>
                             <ul className="ps-4 list-disc text-[11px]">
-                              {item.flavors.map((f) => (
-                                <li key={f.productId}>
+                              {item.flavors.map((f, fIdx) => (
+                                <li key={`${f.productId}-${f.chocolateType || fIdx}`}>
+                                  {f.pieces ? `${f.pieces} pcs · ` : ''}
                                   {f.grams}g × {f.nameSnapshot.en}
+                                  {f.chocolateTypeLabel?.en ? ` (${f.chocolateTypeLabel.en})` : ''}
                                 </li>
                               ))}
                             </ul>
