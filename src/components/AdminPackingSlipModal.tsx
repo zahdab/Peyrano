@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   FileText,
   Gift,
+  Image as ImageIcon,
   Package,
   Printer,
   Receipt,
@@ -39,6 +40,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const [format, setFormat] = useState<PrintFormat>('a4');
+  const [showPhotos, setShowPhotos] = useState(true);
 
   useEffect(() => {
     if (!order) return;
@@ -134,6 +136,27 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                 <span>{isAr ? 'حراري 80mm' : '80mm Ticket'}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPhotos((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                showPhotos
+                  ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                  : 'bg-white/10 border-white/15 text-[#FAF6F0]/80 hover:bg-white/15'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>
+                {showPhotos
+                  ? isAr
+                    ? 'الصور: ظاهرة'
+                    : 'Photos: ON'
+                  : isAr
+                    ? 'الصور: مخفية'
+                    : 'Photos: OFF'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -320,6 +343,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         {item.flavors.map((f, fIdx) => {
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
+                          const thumbUrl = f.imageUrl || matched?.imageUrl || '';
                           const chocMeta = resolveFlavorChocolateMeta(f, products);
                           const chocEn = chocMeta.selectedLabelEn;
                           const chocAr = chocMeta.selectedLabelAr;
@@ -338,58 +362,72 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                                 <span className="inline-block w-4 h-4 border-2 border-black rounded-xs" />
                               </td>
                               <td className="py-2.5 px-2.5 align-middle">
-                                <div className="font-extrabold text-black leading-snug">
-                                  {isAr ? f.nameSnapshot.ar || f.nameSnapshot.en : f.nameSnapshot.en}
-                                </div>
+                                <div className="flex items-start gap-2.5">
+                                  {showPhotos && thumbUrl && (
+                                    <img
+                                      src={thumbUrl}
+                                      alt={f.nameSnapshot.en}
+                                      loading="eager"
+                                      className={`${
+                                        isThermal ? 'w-9 h-9' : 'w-12 h-12'
+                                      } rounded-lg object-cover border border-black/25 bg-white shrink-0`}
+                                    />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-extrabold text-black leading-snug">
+                                      {isAr ? f.nameSnapshot.ar || f.nameSnapshot.en : f.nameSnapshot.en}
+                                    </div>
 
-                                {chocMeta.hasChocolateType && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                    {chocMeta.isCustomized ? (
-                                      <>
-                                        <span className="inline-block px-2 py-0.5 rounded bg-red-600 text-white border border-red-800 text-[11px] font-black uppercase tracking-wide">
-                                          {isAr ? 'معدّل · MODIFIED' : 'MODIFIED · معدّل'}
-                                        </span>
-                                        <span className="inline-block px-2 py-0.5 rounded bg-red-100 text-red-950 border-2 border-red-600 text-[11px] font-black">
-                                          {isAr
-                                            ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
-                                            : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
-                                        </span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-600 text-[11px] font-black">
-                                          {isAr ? 'لا تعديل · Default' : 'Default · لا تعديل'}
-                                        </span>
-                                        <span className="inline-block px-2 py-0.5 rounded bg-neutral-100 text-neutral-900 border border-neutral-400 text-[11px] font-bold">
-                                          {isAr
-                                            ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
-                                            : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
-                                        </span>
-                                      </>
+                                    {chocMeta.hasChocolateType && (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        {chocMeta.isCustomized ? (
+                                          <>
+                                            <span className="inline-block px-2 py-0.5 rounded bg-red-600 text-white border border-red-800 text-[11px] font-black uppercase tracking-wide">
+                                              {isAr ? 'معدّل · MODIFIED' : 'MODIFIED · معدّل'}
+                                            </span>
+                                            <span className="inline-block px-2 py-0.5 rounded bg-red-100 text-red-950 border-2 border-red-600 text-[11px] font-black">
+                                              {isAr
+                                                ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
+                                                : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <span className="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-600 text-[11px] font-black">
+                                              {isAr ? 'لا تعديل · Default' : 'Default · لا تعديل'}
+                                            </span>
+                                            <span className="inline-block px-2 py-0.5 rounded bg-neutral-100 text-neutral-900 border border-neutral-400 text-[11px] font-bold">
+                                              {isAr
+                                                ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
+                                                : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+                                            </span>
+                                          </>
+                                        )}
+                                      </div>
                                     )}
-                                  </div>
-                                )}
 
-                                {chocMeta.isCustomized && chocMeta.defaultOption && (
-                                  <div className="text-[10px] font-bold text-red-800 mt-0.5">
-                                    {isAr
-                                      ? `بدلاً من الافتراضي: ${chocMeta.defaultOption.name.ar} (${chocMeta.defaultOption.name.en})`
-                                      : `Changed from default: ${chocMeta.defaultOption.name.en} (${chocMeta.defaultOption.name.ar})`}
-                                  </div>
-                                )}
+                                    {chocMeta.isCustomized && chocMeta.defaultOption && (
+                                      <div className="text-[10px] font-bold text-red-800 mt-0.5">
+                                        {isAr
+                                          ? `بدلاً من الافتراضي: ${chocMeta.defaultOption.name.ar} (${chocMeta.defaultOption.name.en})`
+                                          : `Changed from default: ${chocMeta.defaultOption.name.en} (${chocMeta.defaultOption.name.ar})`}
+                                      </div>
+                                    )}
 
-                                <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-2 mt-0.5">
-                                  {f.nameSnapshot.ar && f.nameSnapshot.en && f.nameSnapshot.ar !== f.nameSnapshot.en && (
-                                    <span>{isAr ? f.nameSnapshot.en : f.nameSnapshot.ar}</span>
-                                  )}
-                                  {matched?.skuCode && (
-                                    <span className="font-mono font-bold" dir="ltr">
-                                      [{matched.skuCode}]
-                                    </span>
-                                  )}
-                                  {isThermal && (
-                                    <span dir="ltr">({f.grams}g)</span>
-                                  )}
+                                    <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-2 mt-0.5">
+                                      {f.nameSnapshot.ar && f.nameSnapshot.en && f.nameSnapshot.ar !== f.nameSnapshot.en && (
+                                        <span>{isAr ? f.nameSnapshot.en : f.nameSnapshot.ar}</span>
+                                      )}
+                                      {matched?.skuCode && (
+                                        <span className="font-mono font-bold" dir="ltr">
+                                          [{matched.skuCode}]
+                                        </span>
+                                      )}
+                                      {isThermal && (
+                                        <span dir="ltr">({f.grams}g)</span>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
                               </td>
                               <td className="py-2.5 px-2.5 text-center align-middle">
@@ -463,14 +501,30 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                     <tbody>
                       {unitBars.map((item, idx) => {
                         if (item.type !== 'unit_bar') return null;
+                        const matchedUnit = products.find((p) => p.id === item.productId);
+                        const unitThumb = item.imageUrl || matchedUnit?.imageUrl || '';
                         return (
                           <tr key={`${item.productId}-${idx}`} className="border-b border-black/25 last:border-b-0">
                             <td className="py-2.5 px-2.5 text-center w-9">
                               <span className="inline-block w-4 h-4 border-2 border-black rounded-xs" />
                             </td>
                             <td className="py-2.5 px-2.5 font-bold">
-                              {tLoc(item.nameSnapshot, lang)}
-                              {item.variant ? ` (${item.variant})` : ''}
+                              <div className="flex items-center gap-2.5">
+                                {showPhotos && unitThumb && (
+                                  <img
+                                    src={unitThumb}
+                                    alt={item.nameSnapshot.en}
+                                    loading="eager"
+                                    className={`${
+                                      isThermal ? 'w-9 h-9' : 'w-11 h-11'
+                                    } rounded-lg object-cover border border-black/25 bg-white shrink-0`}
+                                  />
+                                )}
+                                <span>
+                                  {tLoc(item.nameSnapshot, lang)}
+                                  {item.variant ? ` (${item.variant})` : ''}
+                                </span>
+                              </div>
                             </td>
                             <td className="py-2.5 px-2.5 text-center w-24 font-black text-base">
                               × {item.quantity}

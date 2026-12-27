@@ -26,6 +26,7 @@ import {
   tLoc,
 } from '../utils/calculations';
 import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
+import { SmartImage } from './SmartImage';
 
 interface OrderStatusMeta {
   id: OrderStatus;
@@ -290,6 +291,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                           const done = Boolean(checkedKeys[key]);
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
+                          const thumbUrl = f.imageUrl || matched?.imageUrl || '';
                           const chocMeta = resolveFlavorChocolateMeta(f, products);
                           const chocDisplay = isAr
                             ? chocMeta.selectedLabelAr || chocMeta.selectedLabelEn
@@ -313,7 +315,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                             >
                               <span className="inline-flex items-start gap-2.5 min-w-0">
                                 <span
-                                  className={`w-4 h-4 mt-0.5 rounded-md border flex items-center justify-center shrink-0 ${
+                                  className={`w-4 h-4 mt-1 rounded-md border flex items-center justify-center shrink-0 ${
                                     done
                                       ? 'bg-emerald-600 border-emerald-600 text-white'
                                       : 'border-[var(--ink-muted)]/50'
@@ -321,6 +323,15 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                 >
                                   {done && <Check className="w-3 h-3" />}
                                 </span>
+                                {thumbUrl && (
+                                  <span className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-[var(--border-subtle)] shrink-0 shadow-2xs">
+                                    <SmartImage
+                                      src={thumbUrl}
+                                      alt={tLoc(f.nameSnapshot, lang)}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </span>
+                                )}
                                 <span className="min-w-0 space-y-1">
                                   <span className="font-bold text-[var(--ink-primary)] block leading-snug">
                                     {tLoc(f.nameSnapshot, lang)}
@@ -389,15 +400,32 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         </div>
                       )}
                     </>
-                  ) : (
-                    <div className="flex items-center justify-between gap-3 font-bold text-sm text-[var(--ink-primary)]">
-                      <span>
-                        {item.quantity} × {tLoc(item.nameSnapshot, lang)}
-                        {item.variant ? ` (${item.variant})` : ''}
-                      </span>
-                      <span dir="ltr">{formatUsd(item.computedSubtotalUsd)}</span>
-                    </div>
-                  )}
+                  ) : (() => {
+                    const matchedUnit = products.find((p) => p.id === item.productId);
+                    const unitThumb = item.imageUrl || matchedUnit?.imageUrl || '';
+                    return (
+                      <div className="flex items-center justify-between gap-3 font-bold text-sm text-[var(--ink-primary)]">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {unitThumb && (
+                            <span className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-[var(--border-subtle)] shrink-0">
+                              <SmartImage
+                                src={unitThumb}
+                                alt={tLoc(item.nameSnapshot, lang)}
+                                className="w-full h-full object-cover"
+                              />
+                            </span>
+                          )}
+                          <span className="truncate">
+                            {item.quantity} × {tLoc(item.nameSnapshot, lang)}
+                            {item.variant ? ` (${item.variant})` : ''}
+                          </span>
+                        </div>
+                        <span className="shrink-0" dir="ltr">
+                          {formatUsd(item.computedSubtotalUsd)}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>
