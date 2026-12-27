@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Download,
   FileText,
   Gift,
   Image as ImageIcon,
+  Loader2,
   Package,
   Printer,
   Receipt,
@@ -41,6 +43,9 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
   const isAr = lang === 'ar';
   const [format, setFormat] = useState<PrintFormat>('a4');
   const [showPhotos, setShowPhotos] = useState(true);
+  const [savingPdf, setSavingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!order) return;
@@ -82,6 +87,107 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
     window.requestAnimationFrame(() => {
       window.print();
     });
+  };
+
+  const handleSavePdf = async () => {
+    const el = sheetRef.current;
+    if (!el || savingPdf) return;
+    setSavingPdf(true);
+    setPdfError('');
+    try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas-pro'),
+        import('jspdf'),
+      ]);
+
+      // Ensure all fonts & thumbnail images are fully decoded before snapshotting
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+
+      const canvas = await html2canvas(el, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+
+      const imgData = canvas.toDataURL('image/jpeg', 0.94);
+
+      if (isThermal) {
+        const pdfWidthMm = 80;
+        const marginMm = 3;
+        const contentWidthMm = pdfWidthMm - marginMm * 2;
+        const contentHeightMm = (canvas.height * contentWidthMm) / canvas.width;
+        const pdfHeightMm = Math.max(contentHeightMm + marginMm * 2, 100);
+        const pdf = new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: [pdfWidthMm, pdfHeightMm],
+        });
+        pdf.addImage(imgData, 'JPEG', marginMm, marginMm, contentWidthMm, contentHeightMm);
+        pdf.save(`Peyrano-PackingSlip-${order.id}-80mm.pdf`);
+      } else {
+        const pdf = new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: 'a4',
+        });
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 10;
+        const usableWidth = pageWidth - margin * 2;
+        const usableHeight = pageHeight - margin * 2;
+        const renderedHeight = (canvas.height * usableWidth) / canvas.width;
+
+        if (renderedHeight <= usableHeight) {
+          pdf.addImage(imgData, 'JPEG', margin, margin, usableWidth, renderedHeight);
+        } else {
+          // Clean multi-page slicing for tall multi-box orders
+          const pageSliceHeightPx = Math.floor((usableHeight * canvas.width) / usableWidth);
+          let yOffsetPx = 0;
+          let pageIndex = 0;
+          while (yOffsetPx < canvas.height) {
+            const sliceHeightPx = Math.min(pageSliceHeightPx, canvas.height - yOffsetPx);
+            const sliceCanvas = document.createElement('canvas');
+            sliceCanvas.width = canvas.width;
+            sliceCanvas.height = sliceHeightPx;
+            const ctx = sliceCanvas.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+              ctx.drawImage(
+                canvas,
+                0,
+                yOffsetPx,
+                canvas.width,
+                sliceHeightPx,
+                0,
+                0,
+                canvas.width,
+                sliceHeightPx,
+              );
+              const sliceImg = sliceCanvas.toDataURL('image/jpeg', 0.94);
+              const sliceHeightMm = (sliceHeightPx * usableWidth) / canvas.width;
+              if (pageIndex > 0) pdf.addPage();
+              pdf.addImage(sliceImg, 'JPEG', margin, margin, usableWidth, sliceHeightMm);
+            }
+            yOffsetPx += sliceHeightPx;
+            pageIndex += 1;
+          }
+        }
+        pdf.save(`Peyrano-PackingSlip-${order.id}.pdf`);
+      }
+    } catch (err) {
+      console.error('Failed to generate packing slip PDF', err);
+      setPdfError(
+        isAr
+          ? 'تعذر إنشاء ملف PDF، يمكنك استخدام زر الطباعة وحفظه كـ PDF.'
+          : 'Could not generate PDF directly — you can still use Print → Save as PDF.',
+      );
+    } finally {
+      setSavingPdf(false);
+    }
   };
 
   const isThermal = format === 'thermal80';
@@ -160,11 +266,33 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
 
             <button
               type="button"
+              disabled={savingPdf}
+              onClick={handleSavePdf}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:opacity-60"
+            >
+              {savingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>
+                {savingPdf
+                  ? isAr
+                    ? 'جاري الحفظ...'
+                    : 'Saving PDF...'
+                  : isAr
+                    ? 'حفظ PDF'
+                    : 'Save PDF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D9AA5C] hover:bg-[#E5BE78] text-[#180E09] text-xs font-extrabold shadow-sm transition cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>{isAr ? 'طباعة الآن' : 'Print Packing Slip'}</span>
+              <span>{isAr ? 'طباعة الآن' : 'Print'}</span>
             </button>
 
             <button
@@ -178,10 +306,17 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
           </div>
         </div>
 
+        {pdfError && (
+          <div className="no-print px-5 py-2.5 bg-rose-50 border-b border-rose-200 text-rose-800 text-xs font-bold">
+            {pdfError}
+          </div>
+        )}
+
         {/* Scrollable Preview Canvas */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#E8E2D8] flex justify-center items-start">
           {/* PRINTABLE SHEET (HIGH-CONTRAST BLACK & WHITE FOR ANY PRINTER) */}
           <div
+            ref={sheetRef}
             id="peyrano-packing-slip-sheet"
             dir={isAr ? 'rtl' : 'ltr'}
             className={`bg-white text-black shadow-lg border border-black/15 h-fit mx-auto ${
