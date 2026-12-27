@@ -428,7 +428,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-44 md:pb-16 space-y-6">
       {/* Page Header + Visual 3-Step Roadmap */}
       <div className="space-y-4 animate-card-in">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
@@ -768,14 +768,14 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 type="button"
                 disabled={!isBoxReady}
                 onClick={() => handleAddBoxToCart(true)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition ${
                   isBoxReady
-                    ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
+                    ? 'bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 cursor-pointer'
                     : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'أضف للسلة' : 'Add to Cart'}</span>
+                <ShoppingBag className="w-4 h-4" />
+                <span>{lang === 'ar' ? 'أضف للسلة والدفع' : 'Add & Checkout'}</span>
               </button>
             </div>
           </div>
@@ -1377,12 +1377,12 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
               <button
                 type="button"
                 disabled={!isBoxReady}
                 onClick={() => handleAddBoxToCart(false)}
-                className={`inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-semibold border transition ${
+                className={`inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-full text-xs sm:text-sm font-bold border transition ${
                   isBoxReady
                     ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--ink-primary)] hover:bg-[var(--accent)] hover:text-[#170D08] cursor-pointer'
                     : 'bg-[var(--bg-soft)] border-transparent text-[var(--ink-muted)] cursor-not-allowed'
@@ -1396,9 +1396,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                 type="button"
                 disabled={!isBoxReady}
                 onClick={() => handleAddBoxToCart(true)}
-                className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-xs sm:text-sm font-semibold transition ${
+                className={`inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full text-sm font-extrabold transition ${
                   isBoxReady
-                    ? 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] shadow-md cursor-pointer'
+                    ? 'bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 cursor-pointer'
                     : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
                 }`}
               >
@@ -1409,14 +1409,95 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                       ? `أضف للسلة والدفع · ${formatUsd(totalBoxCost)}`
                       : 'أضف العلبة للسلة'
                     : showPrices
-                      ? `Add Box & Checkout · ${formatUsd(totalBoxCost)}`
-                      : 'Add Box & Checkout'}
+                      ? `Add Box & Go to Checkout · ${formatUsd(totalBoxCost)}`
+                      : 'Add Box & Go to Checkout'}
                 </span>
               </button>
             </div>
           </div>
         </section>
       </Reveal>
+
+      {/* THUMB-ZONE MOBILE STICKY ACTION DOCK (Box Builder Only) */}
+      {(filledGrams > 0 || boxesInCartCount > 0) && (
+        <div className="md:hidden fixed bottom-[66px] inset-x-3 z-40 animate-card-in">
+          {isBoxReady ? (
+            <div className="p-3 rounded-2xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/70 shadow-[0_12px_30px_rgba(23,13,8,0.5)] space-y-2">
+              <div className="flex items-center justify-between text-xs px-1">
+                <span className="font-bold text-emerald-400 inline-flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'ar'
+                      ? `العلبة مكتملة (${formatWeight(filledGrams, lang)} · ${totalPieces} قطعة)`
+                      : `Box Ready (${formatWeight(filledGrams, lang)} · ${totalPieces} pcs)`}
+                  </span>
+                </span>
+                {showPrices && (
+                  <span className="font-extrabold text-[#E5C282]" dir="ltr">
+                    {formatUsd(totalBoxCost)}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-12 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleAddBoxToCart(false)}
+                  className="col-span-5 py-2.5 px-2 rounded-xl bg-white/12 border border-white/20 text-[#FAF4EC] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{lang === 'ar' ? 'علبة أخرى' : 'Another Box'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddBoxToCart(true)}
+                  className="col-span-7 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>{lang === 'ar' ? 'أضف وأتمم الطلب' : 'Add & Checkout'}</span>
+                </button>
+              </div>
+            </div>
+          ) : filledGrams > 0 ? (
+            <div className="px-3.5 py-2.5 rounded-2xl bg-[#180E09]/95 text-[#FAF4EC] border border-[#D9AA5C]/45 shadow-xl space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold">
+                  {formatWeight(filledGrams, lang)} / {formatWeight(targetGrams, lang)}
+                  <span className="text-[#E5C282] ms-1.5 font-semibold">
+                    ({lang === 'ar' ? `متبقي ~${formatWeight(remainingGrams, lang)}` : `~${formatWeight(remainingGrams, lang)} left`})
+                  </span>
+                </span>
+                {showPrices && (
+                  <span className="font-extrabold text-[#E5C282]" dir="ltr">
+                    {formatUsd(totalBoxCost)}
+                  </span>
+                )}
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                <div
+                  style={{ width: `${fillPercent}%` }}
+                  className="h-full rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] transition-all duration-300"
+                />
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onBoxAdded}
+              className="w-full px-4 py-3 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] font-black text-xs shadow-xl flex items-center justify-between cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4" />
+                <span>
+                  {lang === 'ar'
+                    ? `${boxesInCartCount} علبة جاهزة في السلة`
+                    : `${boxesInCartCount} Box${boxesInCartCount > 1 ? 'es' : ''} Ready in Cart`}
+                </span>
+              </span>
+              <span>{lang === 'ar' ? 'الذهاب للدفع ←' : 'Go to Checkout →'}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

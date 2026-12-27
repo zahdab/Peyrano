@@ -183,11 +183,11 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </p>
 
             {/* Primary CTA + Crisp Secondary Link */}
-            <div className="flex flex-wrap items-center gap-4 sm:gap-5 pt-0.5">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-5 pt-1">
               <button
                 type="button"
                 onClick={() => (catalogOnly ? onOpenFullCatalog() : onStartBoxBuilder())}
-                className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold tracking-wide transition shadow-md shadow-black/15 cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] text-sm sm:text-[15px] font-extrabold tracking-wide transition shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 active:scale-[0.98] cursor-pointer"
               >
                 <span>
                   {catalogOnly
@@ -195,17 +195,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
                       ? 'تصفح الكتالوج الكامل'
                       : 'Explore Full Catalogue'
                     : lang === 'ar'
-                      ? 'صمّم علبتك الخاصة'
-                      : 'Compose Your Box'}
+                      ? 'صمّم علبتك الخاصة الآن'
+                      : 'Build Your Custom Box'}
                 </span>
-                <ArrowIcon className="w-4 h-4" />
+                <ArrowIcon className="w-4 h-4 shrink-0" />
               </button>
 
               {catalogOnly ? (
                 <button
                   type="button"
                   onClick={onOpenContact}
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+                  className="inline-flex items-center justify-center sm:justify-start gap-1.5 py-2 sm:py-0 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-0 sm:border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] sm:pb-0.5 transition cursor-pointer"
                 >
                   <span>{lang === 'ar' ? 'زيارة صالة العرض / تواصل معنا' : 'Showroom & Contact'}</span>
                 </button>
@@ -213,12 +213,12 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenFullCatalog()}
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+                  className="inline-flex items-center justify-center sm:justify-start gap-1.5 py-2 sm:py-0 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-0 sm:border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] sm:pb-0.5 transition cursor-pointer"
                 >
                   <span>
                     {lang === 'ar'
-                      ? `الكتالوج (${data.products.length})`
-                      : `Browse All ${data.products.length}`}
+                      ? `تصفح الكتالوج الكامل (${data.products.length})`
+                      : `Browse All ${data.products.length} Creations`}
                   </span>
                 </button>
               )}
@@ -359,18 +359,18 @@ export const Storefront: React.FC<StorefrontProps> = ({
           </div>
         ) : (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3 w-full md:w-auto">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{lang === 'ar' ? 'ابدأ علبتك بالوزن:' : 'Quick-Start Box:'}</span>
               </span>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-2">
                 {QUICK_WEIGHTS.map((w) => (
                   <button
                     key={w.kg}
                     type="button"
                     onClick={() => onStartBoxBuilder(undefined, w.kg)}
-                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#FAF4EC] bg-white/10 hover:bg-[#D9AA5C] hover:text-[#170D08] border border-white/15 hover:border-[#D9AA5C] transition cursor-pointer"
+                    className="px-3 sm:px-4 py-2 sm:py-1.5 rounded-full text-xs font-bold text-[#FAF4EC] bg-white/12 hover:bg-[#D9AA5C] hover:text-[#170D08] border border-[#D9AA5C]/35 hover:border-[#D9AA5C] transition cursor-pointer text-center"
                   >
                     {lang === 'ar' ? w.ar : w.en}
                   </button>

@@ -1143,7 +1143,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
         {/* Drawer Footer */}
         {step !== 'confirmed' && cart.length > 0 && (
-          <div className="p-5 bg-[var(--bg-elevated)] border-t border-[var(--border-subtle)] space-y-3">
+          <div className="p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-[var(--bg-elevated)] border-t border-[var(--border-subtle)] shadow-[0_-8px_24px_rgba(23,13,8,0.08)] space-y-3">
             {showPrices ? (
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between text-[var(--ink-muted)]">
@@ -1162,9 +1162,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-base font-bold text-[var(--ink-primary)] pt-1 border-t border-[var(--border-subtle)]">
+                <div className="flex justify-between text-base font-extrabold text-[var(--ink-primary)] pt-1 border-t border-[var(--border-subtle)]">
                   <span>{lang === 'ar' ? 'الإجمالي' : 'Total'}</span>
-                  <span>{formatUsd(step === 'checkout' ? grandTotalUsd : subtotalUsd)}</span>
+                  <span dir="ltr">{formatUsd(step === 'checkout' ? grandTotalUsd : subtotalUsd)}</span>
                 </div>
               </div>
             ) : (
@@ -1178,19 +1178,21 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
-                className="w-full py-3.5 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-semibold transition shadow-md cursor-pointer"
+                className="w-full py-4 px-5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] text-sm sm:text-base font-extrabold transition shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 active:scale-[0.985] cursor-pointer"
               >
-                {lang === 'ar' ? 'المتابعة لإتمام الطلب والدفع' : 'Proceed to Checkout & Payment'}
+                {lang === 'ar'
+                  ? `المتابعة لإتمام الطلب والدفع${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} ←`
+                  : `Proceed to Checkout${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} →`}
               </button>
             ) : (
               <button
                 type="submit"
                 form="checkout-form"
                 disabled={submittingOrder || uploadingReceipt}
-                className={`w-full py-3.5 rounded-full text-sm font-semibold transition shadow-md cursor-pointer disabled:opacity-60 ${
+                className={`w-full py-4 px-5 rounded-full text-sm sm:text-base font-extrabold transition shadow-lg active:scale-[0.985] cursor-pointer disabled:opacity-60 ${
                   paymentMethod === 'whish'
-                    ? 'bg-[#D61F4B] hover:bg-[#B8183F] text-white'
-                    : 'bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08]'
+                    ? 'bg-[#D61F4B] hover:bg-[#B8183F] text-white shadow-[#D61F4B]/30'
+                    : 'bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60'
                 }`}
               >
                 {submittingOrder
@@ -1204,7 +1206,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                         : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
                       : lang === 'ar'
                         ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
-                        : `Place COD Order · ${formatUsd(grandTotalUsd)}`
+                        : `Confirm Cash Order · ${formatUsd(grandTotalUsd)}`
                     : lang === 'ar'
                       ? 'إرسال الطلب للتأكيد عبر واتساب'
                       : 'Submit Order for WhatsApp Confirmation'}
