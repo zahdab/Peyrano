@@ -98,8 +98,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             })}
           </nav>
 
-          {/* Actions (End) — Search, Theme Mode, EN/AR + Cart badge */}
+          {/* Actions (End) — Mobile Home (on /build-box), Search, Account, Theme Mode, EN/AR + Cart badge */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {isBuildBoxRoute && (
+              <Link
+                to="/"
+                aria-label={lang === 'ar' ? 'الرئيسية' : 'Home'}
+                title={lang === 'ar' ? 'الرئيسية' : 'Home'}
+                className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)] text-xs font-bold transition"
+              >
+                <Home className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span>{lang === 'ar' ? 'الرئيسية' : 'Home'}</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={() => navigate('/catalog')}
