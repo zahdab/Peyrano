@@ -320,7 +320,7 @@ export const AccountPage: React.FC = () => {
                         )}
                         <span>
                           <strong className="text-[var(--ink-primary)]">
-                            {f.pieces ? `${f.pieces} ${isAr ? 'ق' : 'pcs'} · ` : ''}
+                            {f.pieces ? `${f.pieces} ${isAr ? 'قطعة' : 'pcs'} · ` : ''}
                             {f.grams}g
                           </strong>{' '}
                           {tLoc(f.nameSnapshot, lang)}

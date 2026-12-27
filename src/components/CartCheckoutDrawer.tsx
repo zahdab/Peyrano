@@ -413,7 +413,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                 >
                                   <span className="min-w-0">
                                     <strong className="text-[var(--ink-primary)]">
-                                      {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'ق' : 'pcs'} · ` : ''}
+                                      {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
                                       {formatWeight(f.grams, lang)}
                                     </strong>{' '}
                                     {tLoc(f.nameSnapshot, lang)}

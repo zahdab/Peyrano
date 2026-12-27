@@ -835,7 +835,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                       />
                     )}
                     <span className="font-bold text-[var(--accent)]">
-                      {f.pieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(f.grams, lang)}
+                      {f.pieces} {lang === 'ar' ? 'قطعة' : 'pcs'} · {formatWeight(f.grams, lang)}
                     </span>
                     <span className="truncate max-w-[140px]">{tLoc(f.nameSnapshot, lang)}</span>
                     {chocOpt && (
@@ -946,7 +946,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                       ) : (
                         totalProdPieces > 0 && (
                           <span className="absolute top-2.5 end-2.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--accent)] text-white shadow">
-                            {totalProdPieces} {lang === 'ar' ? 'ق' : 'pcs'} · {formatWeight(totalProdGrams, lang)}
+                            {totalProdPieces} {lang === 'ar' ? 'قطعة' : 'pcs'} · {formatWeight(totalProdGrams, lang)}
                           </span>
                         )
                       )}
@@ -1149,7 +1149,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                               className="inline-flex items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--ink-primary)] hover:text-[var(--bg-surface)] disabled:opacity-35 transition cursor-pointer"
                             >
                               <Minus className="w-3 h-3" />
-                              <span>1 {lang === 'ar' ? 'ق' : 'pc'}</span>
+                              <span>1 {lang === 'ar' ? 'قطعة' : 'pc'}</span>
                             </button>
 
                             <div className="text-center min-w-[66px]">
@@ -1168,7 +1168,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                               className="inline-flex items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent-soft)] text-[var(--ink-primary)] border border-[var(--accent)]/40 hover:bg-[var(--accent)] hover:text-[#170D08] disabled:opacity-35 transition cursor-pointer"
                             >
                               <Plus className="w-3 h-3" />
-                              <span>{canAddMore ? `1 ${lang === 'ar' ? 'ق' : 'pc'}` : lang === 'ar' ? 'مكتمل' : 'Full'}</span>
+                              <span>{canAddMore ? `1 ${lang === 'ar' ? 'قطعة' : 'pc'}` : lang === 'ar' ? 'مكتمل' : 'Full'}</span>
                             </button>
                           </div>
 
