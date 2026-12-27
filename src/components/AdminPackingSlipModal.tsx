@@ -16,7 +16,7 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
-import { getChocolateTypeOption } from '../utils/chocolateTypes';
+import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
 
 interface AdminPackingSlipModalProps {
   order: Order | null;
@@ -320,14 +320,18 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         {item.flavors.map((f, fIdx) => {
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
-                          const chocOpt = getChocolateTypeOption(f.chocolateType);
-                          const chocEn = f.chocolateTypeLabel?.en || chocOpt?.name.en || '';
-                          const chocAr = f.chocolateTypeLabel?.ar || chocOpt?.name.ar || '';
+                          const chocMeta = resolveFlavorChocolateMeta(f, products);
+                          const chocEn = chocMeta.selectedLabelEn;
+                          const chocAr = chocMeta.selectedLabelAr;
                           return (
                             <tr
                               key={`${f.productId}-${f.chocolateType || fIdx}`}
                               className={`border-b border-black/25 last:border-b-0 ${
-                                fIdx % 2 === 1 ? 'bg-neutral-50/70' : 'bg-white'
+                                chocMeta.isCustomized
+                                  ? 'bg-red-50'
+                                  : fIdx % 2 === 1
+                                    ? 'bg-neutral-50/70'
+                                    : 'bg-white'
                               }`}
                             >
                               <td className="py-2.5 px-2.5 text-center align-middle">
@@ -337,13 +341,43 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                                 <div className="font-extrabold text-black leading-snug">
                                   {isAr ? f.nameSnapshot.ar || f.nameSnapshot.en : f.nameSnapshot.en}
                                 </div>
-                                {(chocEn || chocAr) && (
-                                  <div className="mt-0.5 inline-block px-2 py-0.5 border border-black rounded bg-neutral-100 text-[11px] font-black text-black">
-                                    {isAr
-                                      ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
-                                      : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+
+                                {chocMeta.hasChocolateType && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                    {chocMeta.isCustomized ? (
+                                      <>
+                                        <span className="inline-block px-2 py-0.5 rounded bg-red-600 text-white border border-red-800 text-[11px] font-black uppercase tracking-wide">
+                                          {isAr ? 'معدّل · MODIFIED' : 'MODIFIED · معدّل'}
+                                        </span>
+                                        <span className="inline-block px-2 py-0.5 rounded bg-red-100 text-red-950 border-2 border-red-600 text-[11px] font-black">
+                                          {isAr
+                                            ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
+                                            : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-600 text-[11px] font-black">
+                                          {isAr ? 'لا تعديل · Default' : 'Default · لا تعديل'}
+                                        </span>
+                                        <span className="inline-block px-2 py-0.5 rounded bg-neutral-100 text-neutral-900 border border-neutral-400 text-[11px] font-bold">
+                                          {isAr
+                                            ? `${chocAr}${chocEn ? ` · ${chocEn}` : ''}`
+                                            : `${chocEn}${chocAr ? ` · ${chocAr}` : ''}`}
+                                        </span>
+                                      </>
+                                    )}
                                   </div>
                                 )}
+
+                                {chocMeta.isCustomized && chocMeta.defaultOption && (
+                                  <div className="text-[10px] font-bold text-red-800 mt-0.5">
+                                    {isAr
+                                      ? `بدلاً من الافتراضي: ${chocMeta.defaultOption.name.ar} (${chocMeta.defaultOption.name.en})`
+                                      : `Changed from default: ${chocMeta.defaultOption.name.en} (${chocMeta.defaultOption.name.ar})`}
+                                  </div>
+                                )}
+
                                 <div className="text-[11px] text-neutral-600 flex flex-wrap items-center gap-x-2 mt-0.5">
                                   {f.nameSnapshot.ar && f.nameSnapshot.en && f.nameSnapshot.ar !== f.nameSnapshot.en && (
                                     <span>{isAr ? f.nameSnapshot.en : f.nameSnapshot.ar}</span>

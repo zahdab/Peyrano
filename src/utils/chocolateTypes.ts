@@ -1,6 +1,7 @@
 import type {
   ChocolateTypeId,
   ChocolateTypePricing,
+  CustomBoxFlavorSelection,
   LocalizedText,
   Product,
   StoreSettings,
@@ -184,4 +185,64 @@ export function getEffectivePricePerKg(
     return prices[resolvedType];
   }
   return product.pricePerKg ?? 0;
+}
+
+export interface ResolvedFlavorChocolateMeta {
+  hasChocolateType: boolean;
+  selectedOption?: ChocolateTypeOption;
+  selectedLabelEn: string;
+  selectedLabelAr: string;
+  defaultOption?: ChocolateTypeOption;
+  isCustomized: boolean;
+}
+
+/**
+ * Resolves the selected chocolate type vs. the product's default chocolate type for
+ * Admin Order Details & Printable Packing Slips:
+ * - `isCustomized === false` -> show GREEN "Default" / "لا تعديل"
+ * - `isCustomized === true`  -> show RED "Modified" / "معدّل" + updated chocolate type
+ */
+export function resolveFlavorChocolateMeta(
+  flavor: CustomBoxFlavorSelection,
+  products?: Product[],
+): ResolvedFlavorChocolateMeta {
+  const matched = products?.find((p) => p.id === flavor.productId);
+  const supports = matched ? supportsChocolateTypeSelection(matched) : Boolean(flavor.chocolateType);
+  if (!supports && !flavor.chocolateType) {
+    return {
+      hasChocolateType: false,
+      selectedLabelEn: '',
+      selectedLabelAr: '',
+      isCustomized: false,
+    };
+  }
+
+  const defaultId: ChocolateTypeId | undefined =
+    flavor.defaultChocolateType && isValidChocolateTypeId(flavor.defaultChocolateType)
+      ? flavor.defaultChocolateType
+      : matched
+        ? getDefaultChocolateType(matched)
+        : undefined;
+
+  const selectedId: ChocolateTypeId | undefined =
+    flavor.chocolateType && isValidChocolateTypeId(flavor.chocolateType)
+      ? flavor.chocolateType
+      : defaultId;
+
+  const selectedOption = getChocolateTypeOption(selectedId);
+  const defaultOption = getChocolateTypeOption(defaultId);
+
+  const isCustomized =
+    typeof flavor.isChocolateCustomized === 'boolean'
+      ? flavor.isChocolateCustomized
+      : Boolean(selectedId && defaultId && selectedId !== defaultId);
+
+  return {
+    hasChocolateType: Boolean(selectedOption || flavor.chocolateTypeLabel),
+    selectedOption,
+    selectedLabelEn: flavor.chocolateTypeLabel?.en || selectedOption?.name.en || '',
+    selectedLabelAr: flavor.chocolateTypeLabel?.ar || selectedOption?.name.ar || '',
+    defaultOption,
+    isCustomized,
+  };
 }

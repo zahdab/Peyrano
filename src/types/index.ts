@@ -136,6 +136,8 @@ export interface CustomBoxFlavorSelection {
   nameSnapshot: LocalizedText;
   chocolateType?: ChocolateTypeId;
   chocolateTypeLabel?: LocalizedText;
+  defaultChocolateType?: ChocolateTypeId;
+  isChocolateCustomized?: boolean;
   pieces?: number;
   pieceWeightGrams?: number;
   grams: number;

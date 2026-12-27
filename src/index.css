@@ -293,6 +293,8 @@ html[data-color-mode='dark'] .atelier-shimmer {
     border: none !important;
     overflow: visible !important;
     z-index: 99999 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   body.peyrano-printing-slip .no-print {

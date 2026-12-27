@@ -75,6 +75,7 @@ import {
   getDefaultChocolateType,
   getEffectivePricePerKg,
   PEYRANO_CHOCOLATE_TYPES,
+  resolveFlavorChocolateMeta,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
 import {
@@ -1209,6 +1210,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   0,
                 );
                 const hasGift = order.items.some((i) => i.type === 'custom_box' && i.isGift);
+                const customizedChocCount = order.items.reduce(
+                  (sum, i) =>
+                    sum +
+                    (i.type === 'custom_box'
+                      ? i.flavors.filter((f) => resolveFlavorChocolateMeta(f, data.products).isCustomized).length
+                      : 0),
+                  0,
+                );
                 const itemSummaryParts: string[] = [];
                 if (boxCount > 0) {
                   itemSummaryParts.push(
@@ -1267,6 +1276,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--accent)]">
                             <Gift className="w-3 h-3" />
                             <span>{isAr ? 'هدية' : 'Gift'}</span>
+                          </span>
+                        )}
+
+                        {customizedChocCount > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white shadow-xs">
+                            <span>
+                              {isAr
+                                ? `معدّل (${customizedChocCount})`
+                                : `Modified (${customizedChocCount})`}
+                            </span>
                           </span>
                         )}
 

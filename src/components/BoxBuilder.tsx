@@ -203,12 +203,19 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
       const pieceW = getPieceWeightGrams(prod);
       const grams = Math.round(pieces * pieceW);
       const chocOpt = getChocolateTypeOption(chocolateType);
+      const defaultChocId = supportsChocolateTypeSelection(prod)
+        ? getDefaultChocolateType(prod)
+        : undefined;
       const effectiveKgPrice = getEffectivePricePerKg(prod, data.settings, chocOpt?.id);
       list.push({
         productId,
         nameSnapshot: prod.name,
         chocolateType: chocOpt?.id,
         chocolateTypeLabel: chocOpt?.name,
+        defaultChocolateType: defaultChocId,
+        isChocolateCustomized: Boolean(
+          chocOpt?.id && defaultChocId && chocOpt.id !== defaultChocId,
+        ),
         pieces,
         pieceWeightGrams: pieceW,
         grams,

@@ -25,7 +25,7 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
-import { getChocolateTypeOption } from '../utils/chocolateTypes';
+import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
 
 interface OrderStatusMeta {
   id: OrderStatus;
@@ -290,26 +290,30 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                           const done = Boolean(checkedKeys[key]);
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
-                          const chocOpt = getChocolateTypeOption(f.chocolateType);
-                          const chocLabel = f.chocolateTypeLabel
-                            ? tLoc(f.chocolateTypeLabel, lang)
-                            : chocOpt
-                              ? tLoc(chocOpt.name, lang)
-                              : '';
+                          const chocMeta = resolveFlavorChocolateMeta(f, products);
+                          const chocDisplay = isAr
+                            ? chocMeta.selectedLabelAr || chocMeta.selectedLabelEn
+                            : chocMeta.selectedLabelEn || chocMeta.selectedLabelAr;
+                          const defaultDisplay = chocMeta.defaultOption
+                            ? tLoc(chocMeta.defaultOption.name, lang)
+                            : '';
+
                           return (
                             <button
                               key={key}
                               type="button"
                               onClick={() => toggleCheck(key)}
-                              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs text-start transition cursor-pointer ${
+                              className={`flex items-start justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs text-start transition cursor-pointer ${
                                 done
                                   ? 'bg-emerald-500/15 border-emerald-500/45 line-through opacity-75'
-                                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                                  : chocMeta.isCustomized
+                                    ? 'bg-red-50/70 dark:bg-red-950/30 border-red-400/70 hover:border-red-500'
+                                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-2.5 min-w-0">
+                              <span className="inline-flex items-start gap-2.5 min-w-0">
                                 <span
-                                  className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                  className={`w-4 h-4 mt-0.5 rounded-md border flex items-center justify-center shrink-0 ${
                                     done
                                       ? 'bg-emerald-600 border-emerald-600 text-white'
                                       : 'border-[var(--ink-muted)]/50'
@@ -317,21 +321,49 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                 >
                                   {done && <Check className="w-3 h-3" />}
                                 </span>
-                                <span className="min-w-0 space-y-0.5">
-                                  <span className="font-bold text-[var(--ink-primary)] block truncate">
+                                <span className="min-w-0 space-y-1">
+                                  <span className="font-bold text-[var(--ink-primary)] block leading-snug">
                                     {tLoc(f.nameSnapshot, lang)}
                                   </span>
-                                  {chocLabel && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-soft)] text-[10px] font-extrabold text-[var(--ink-primary)]">
-                                      {chocOpt && (
-                                        <span
-                                          className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
-                                          style={{ backgroundColor: chocOpt.swatch }}
-                                        />
+
+                                  {chocMeta.hasChocolateType && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {chocMeta.isCustomized ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-black tracking-wide shadow-xs">
+                                          <span>{isAr ? 'معدّل' : 'Modified'}</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-extrabold">
+                                          <span>{isAr ? 'لا تعديل' : 'Default'}</span>
+                                        </span>
                                       )}
-                                      <span>{chocLabel}</span>
+
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                                          chocMeta.isCustomized
+                                            ? 'bg-red-100 text-red-900 border-red-300'
+                                            : 'bg-[var(--bg-soft)] text-[var(--ink-primary)] border-[var(--border-subtle)]'
+                                        }`}
+                                      >
+                                        {chocMeta.selectedOption && (
+                                          <span
+                                            className="w-2.5 h-2.5 rounded-full border border-black/30 shrink-0"
+                                            style={{ backgroundColor: chocMeta.selectedOption.swatch }}
+                                          />
+                                        )}
+                                        <span>{chocDisplay}</span>
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {chocMeta.isCustomized && defaultDisplay && (
+                                    <span className="block text-[10px] font-semibold text-red-700">
+                                      {isAr
+                                        ? `بدلاً من الافتراضي: ${defaultDisplay}`
+                                        : `Changed from default: ${defaultDisplay}`}
                                     </span>
                                   )}
+
                                   <span className="text-[10px] text-[var(--ink-muted)] block truncate" dir="ltr">
                                     {matched?.skuCode ? `[${matched.skuCode}] · ` : ''}
                                     {formatWeight(f.grams, lang)} ({pieceWeightGrams}g/pc)

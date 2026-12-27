@@ -631,11 +631,11 @@ export default {
                 return json({ error: 'Invalid flavor piece count' }, 400);
               }
               const actualGrams = Math.round(pieces * pieceWeight);
+              const isCustomizable = supportsChocolateTypeSelection(dbProd);
+              const defaultChocId = isCustomizable ? getDefaultChocolateType(dbProd) : undefined;
               const chocOpt =
                 getChocolateTypeOption(f.chocolateType) ||
-                (supportsChocolateTypeSelection(dbProd)
-                  ? getChocolateTypeOption(getDefaultChocolateType(dbProd))
-                  : undefined);
+                (defaultChocId ? getChocolateTypeOption(defaultChocId) : undefined);
               const effectivePricePerKg = getEffectivePricePerKg(
                 dbProd,
                 store.settings,
@@ -649,6 +649,10 @@ export default {
                 nameSnapshot: dbProd.name,
                 chocolateType: chocOpt?.id as ChocolateTypeId | undefined,
                 chocolateTypeLabel: chocOpt?.name,
+                defaultChocolateType: defaultChocId,
+                isChocolateCustomized: Boolean(
+                  chocOpt?.id && defaultChocId && chocOpt.id !== defaultChocId,
+                ),
                 pieces,
                 pieceWeightGrams: pieceWeight,
                 grams: actualGrams,
