@@ -98,20 +98,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             })}
           </nav>
 
-          {/* Actions (End) — Mobile Home (on /build-box), Search, Account, Theme Mode, EN/AR + Cart badge */}
+          {/* Actions (End) — Search, Account, Theme Mode, EN/AR + Cart badge */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {isBuildBoxRoute && (
-              <Link
-                to="/"
-                aria-label={lang === 'ar' ? 'الرئيسية' : 'Home'}
-                title={lang === 'ar' ? 'الرئيسية' : 'Home'}
-                className="md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)] text-xs font-bold transition"
-              >
-                <Home className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                <span>{lang === 'ar' ? 'الرئيسية' : 'Home'}</span>
-              </Link>
-            )}
-
             <button
               type="button"
               onClick={() => navigate('/catalog')}
@@ -249,43 +237,52 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
         </div>
       )}
 
-      {/* Fixed 4-Tab Fluid Mobile Bottom Navigation (Hidden on /build-box to maximize vertical space for box building) */}
-      {!isBuildBoxRoute && (
+      {/* Fixed 4-Tab Mobile Bottom Navigation (Slim compact profile on /build-box to preserve vertical space) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-elevated)]/96 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-8px_24px_rgba(36,22,16,0.12)]">
-        <div className="grid grid-cols-4 gap-1.5 px-2 py-2">
+        <div
+          className={`grid grid-cols-4 gap-1 px-2 ${
+            isBuildBoxRoute ? 'py-1' : 'py-2'
+          }`}
+        >
           <Link
             to="/"
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+            className={`flex flex-col items-center justify-center rounded-xl font-semibold transition ${
+              isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
+            } ${
               isActive('/') ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70' : 'text-[var(--ink-muted)]'
             }`}
           >
-            <Home className="w-5 h-5 shrink-0" />
+            <Home className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
             <span className="leading-tight text-center">{lang === 'ar' ? 'الرئيسية' : 'Home'}</span>
           </Link>
 
           {!catalogOnly && (
             <Link
               to="/build-box"
-              className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-extrabold transition ${
+              className={`flex flex-col items-center justify-center rounded-xl font-extrabold transition ${
+                isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
+              } ${
                 isActive('/build-box')
                   ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] shadow-sm'
                   : 'bg-gradient-to-r from-[#C89B4F] to-[#DFB975] text-[#170D08] shadow-sm ring-1 ring-[#F4DBA4]/60'
               }`}
             >
-              <Gift className="w-5 h-5 shrink-0" />
+              <Gift className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
               <span className="leading-tight text-center">{lang === 'ar' ? 'صمّم علبة' : 'Build Box'}</span>
             </Link>
           )}
 
           <Link
             to="/catalog"
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+            className={`flex flex-col items-center justify-center rounded-xl font-semibold transition ${
+              isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
+            } ${
               isActive('/catalog')
                 ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
                 : 'text-[var(--ink-muted)]'
             }`}
           >
-            <LayoutGrid className="w-5 h-5 shrink-0" />
+            <LayoutGrid className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
             <span className="leading-tight text-center">{lang === 'ar' ? 'الكتالوج' : 'Catalog'}</span>
           </Link>
 
@@ -318,16 +315,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             <button
               type="button"
               onClick={onOpenCart}
-              className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center rounded-xl font-bold transition cursor-pointer ${
+                isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
+              } ${
                 totalItems > 0
                   ? 'bg-emerald-600/15 text-emerald-700 ring-1 ring-emerald-500/40'
                   : 'text-[var(--ink-muted)]'
               }`}
             >
               <div className="relative">
-                <ShoppingBag className="w-5 h-5 shrink-0" />
+                <ShoppingBag className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
                 {totalItems > 0 && (
-                  <span className="absolute -top-1.5 -end-2.5 min-w-[18px] px-1 rounded-full text-[10px] font-black bg-emerald-600 text-white text-center shadow-xs">
+                  <span className="absolute -top-1.5 -end-2.5 min-w-[16px] px-1 rounded-full text-[9px] font-black bg-emerald-600 text-white text-center shadow-xs">
                     {totalItems}
                   </span>
                 )}
@@ -339,7 +338,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
           )}
         </div>
       </nav>
-      )}
     </>
   );
 };

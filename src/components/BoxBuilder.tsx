@@ -433,7 +433,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-32 md:pb-16 space-y-5 sm:space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-40 md:pb-16 space-y-5 sm:space-y-6">
       {/* Page Header + Visual 3-Step Roadmap */}
       <div className="space-y-4 animate-card-in">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
@@ -1505,8 +1505,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
         </section>
       </Reveal>
 
-      {/* COMPACT THUMB-ZONE MOBILE BOTTOM DOCK (Docked cleanly at bottom-0 on /build-box for maximum viewport space) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#180E09]/98 backdrop-blur-md text-[#FAF4EC] border-t border-[#D9AA5C]/45 shadow-[0_-10px_28px_rgba(23,13,8,0.4)] px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+      {/* SLIM THUMB-ZONE MOBILE BOX DOCK (Sits cleanly above the slim 4-tab mobile bottom nav) */}
+      {(filledGrams > 0 || boxesInCartCount > 0) && (
+      <div className="md:hidden fixed bottom-[50px] inset-x-0 z-40 bg-[#180E09]/96 backdrop-blur-md text-[#FAF4EC] border-t border-[#D9AA5C]/45 shadow-[0_-6px_20px_rgba(23,13,8,0.35)] px-3 py-2">
         {/* Expandable Selected Flavors Sheet inside Mobile Dock */}
         {mobileSummaryOpen && selectedFlavors.length > 0 && (
           <div className="mb-2.5 max-h-36 overflow-y-auto space-y-1.5 pb-2 border-b border-white/15">
@@ -1610,11 +1611,11 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
               />
             </div>
           </div>
-        ) : boxesInCartCount > 0 ? (
+        ) : (
           <button
             type="button"
             onClick={onBoxAdded}
-            className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] font-black text-xs shadow-md flex items-center justify-between cursor-pointer"
+            className="w-full px-4 py-2 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] font-black text-xs shadow-md flex items-center justify-between cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
               <ShoppingBag className="w-4 h-4" />
@@ -1626,23 +1627,9 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
             </span>
             <span>{lang === 'ar' ? 'الذهاب للدفع ←' : 'Go to Checkout →'}</span>
           </button>
-        ) : (
-          <div className="flex items-center justify-between text-xs px-0.5">
-            <span className="font-bold text-[#FAF4EC]">
-              {lang === 'ar'
-                ? `اختر نكهات علبتك (${formatWeight(targetGrams, lang)})`
-                : `Pick flavors for your ${formatWeight(targetGrams, lang)} box`}
-            </span>
-            <button
-              type="button"
-              onClick={() => scrollToStep('builder-step-1')}
-              className="text-[11px] font-bold text-[#E5C282] underline cursor-pointer"
-            >
-              {lang === 'ar' ? 'تغيير الوزن' : 'Size'}
-            </button>
-          </div>
         )}
       </div>
+      )}
     </div>
   );
 };
