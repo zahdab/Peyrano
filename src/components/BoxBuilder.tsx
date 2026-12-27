@@ -977,67 +977,153 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         </div>
                       </div>
 
-                      {canCustomizeChoc && !isOutOfStock && (
-                        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                            {lang === 'ar' ? 'اختر نوع الشوكولا:' : 'Chocolate Type:'}
-                          </span>
-                          <div className="flex flex-wrap gap-1">
-                            {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
-                              const isSelected = activeChocType === ct.id;
-                              const ctPieces = allocations[makeAllocKey(prod.id, ct.id)] || 0;
-                              return (
-                                <button
-                                  key={ct.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedChocTypes((prev) => ({
-                                      ...prev,
-                                      [prod.id]: ct.id,
-                                    }))
-                                  }
-                                  title={
-                                    showPrices
-                                      ? `${tLoc(ct.name, lang)} — ${formatUsd(chocTypePrices[ct.id])}/kg`
-                                      : tLoc(ct.name, lang)
-                                  }
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)] shadow-xs'
-                                      : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                      {canCustomizeChoc && !isOutOfStock && (() => {
+                        const belgianOpt = PEYRANO_CHOCOLATE_TYPES[0];
+                        const peyranoOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'peyrano');
+                        const specialOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'special');
+
+                        const renderOptionBtn = (
+                          ct: (typeof PEYRANO_CHOCOLATE_TYPES)[number],
+                          label: string,
+                          opts?: { fullWidth?: boolean; trailingPrice?: string },
+                        ) => {
+                          const isSelected = activeChocType === ct.id;
+                          const ctPieces = allocations[makeAllocKey(prod.id, ct.id)] || 0;
+                          const isDarkSwatch = ct.id === 'peyrano_dark' || ct.id === 'special_dark' || ct.id === 'belgian';
+                          return (
+                            <button
+                              key={ct.id}
+                              type="button"
+                              onClick={() =>
+                                setSelectedChocTypes((prev) => ({
+                                  ...prev,
+                                  [prod.id]: ct.id,
+                                }))
+                              }
+                              title={
+                                showPrices
+                                  ? `${tLoc(ct.name, lang)} — ${formatUsd(chocTypePrices[ct.id])}/kg`
+                                  : tLoc(ct.name, lang)
+                              }
+                              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                opts?.fullWidth ? 'w-full justify-between' : 'justify-center'
+                              } ${
+                                isSelected
+                                  ? 'bg-[var(--ink-primary)] !text-[var(--bg-surface)] border-[var(--ink-primary)] shadow-xs'
+                                  : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                    ct.isSpecial
+                                      ? 'ring-[1.5px] ring-[#D9AA5C]'
+                                      : isDarkSwatch
+                                        ? 'ring-1 ring-[#D9AA5C]/70'
+                                        : 'ring-1 ring-black/25'
                                   }`}
-                                >
+                                  style={{ backgroundColor: ct.swatch }}
+                                />
+                                <span className="truncate">{label}</span>
+                              </span>
+
+                              <span className="inline-flex items-center gap-1 shrink-0">
+                                {opts?.trailingPrice && (
                                   <span
-                                    className={`w-2.5 h-2.5 rounded-full shrink-0 border ${
-                                      ct.isSpecial
-                                        ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60'
-                                        : 'border-black/25'
+                                    className={`text-[10px] font-extrabold ${
+                                      isSelected ? 'opacity-85' : 'text-[var(--accent)]'
                                     }`}
-                                    style={{ backgroundColor: ct.swatch }}
-                                  />
-                                  <span>{tLoc(ct.shortName, lang)}</span>
-                                  {showPrices && (
-                                    <span className={isSelected ? 'opacity-80' : 'text-[var(--ink-muted)]'}>
-                                      ${chocTypePrices[ct.id]}
-                                    </span>
-                                  )}
-                                  {ctPieces > 0 && (
-                                    <span
-                                      className={`px-1 rounded text-[9px] font-black ${
-                                        isSelected
-                                          ? 'bg-[var(--accent)] text-[#170D08]'
-                                          : 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
-                                      }`}
-                                    >
-                                      {ctPieces}
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })}
+                                    dir="ltr"
+                                  >
+                                    {opts.trailingPrice}
+                                  </span>
+                                )}
+                                {ctPieces > 0 && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none ${
+                                      isSelected
+                                        ? 'bg-[var(--accent)] text-[#170D08]'
+                                        : 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
+                                    }`}
+                                  >
+                                    {ctPieces}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        };
+
+                        const peyranoRates = new Set(peyranoOpts.map((o) => chocTypePrices[o.id]));
+                        const specialRates = new Set(specialOpts.map((o) => chocTypePrices[o.id]));
+                        const variantWord = (id: ChocolateTypeId) => {
+                          if (id.endsWith('_milk')) return lang === 'ar' ? 'حليب' : 'Milk';
+                          if (id.endsWith('_dark')) return lang === 'ar' ? 'داكن' : 'Dark';
+                          return lang === 'ar' ? 'أبيض' : 'White';
+                        };
+
+                        return (
+                          <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                              {lang === 'ar' ? 'اختر نوع الشوكولا:' : 'Chocolate Type:'}
+                            </span>
+
+                            {/* Tier 1: Belgian (Full Width) */}
+                            {renderOptionBtn(
+                              belgianOpt,
+                              tLoc(belgianOpt.name, lang),
+                              {
+                                fullWidth: true,
+                                trailingPrice: showPrices ? `$${chocTypePrices.belgian}/kg` : undefined,
+                              },
+                            )}
+
+                            {/* Tier 2: Peyrano (3 Equal Columns: Milk · Dark · White) */}
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
+                                <span>{lang === 'ar' ? 'شوكولا بيرانو' : 'Peyrano Chocolate'}</span>
+                                {showPrices && peyranoRates.size === 1 && (
+                                  <span className="text-[var(--accent)]" dir="ltr">
+                                    ${chocTypePrices.peyrano_milk}/kg
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {peyranoOpts.map((ct) =>
+                                  renderOptionBtn(ct, variantWord(ct.id), {
+                                    trailingPrice:
+                                      showPrices && peyranoRates.size > 1
+                                        ? `$${chocTypePrices[ct.id]}`
+                                        : undefined,
+                                  }),
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Tier 3: Special (2 Equal Columns: Milk · Dark) */}
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
+                                <span>{lang === 'ar' ? 'شوكولا سبسيال' : 'Special Chocolate'}</span>
+                                {showPrices && specialRates.size === 1 && (
+                                  <span className="text-[var(--accent)]" dir="ltr">
+                                    ${chocTypePrices.special_milk}/kg
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {specialOpts.map((ct) =>
+                                  renderOptionBtn(ct, variantWord(ct.id), {
+                                    trailingPrice:
+                                      showPrices && specialRates.size > 1
+                                        ? `$${chocTypePrices[ct.id]}`
+                                        : undefined,
+                                  }),
+                                )}
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {isOutOfStock ? (
                         <div className="pt-2 border-t border-[var(--border-subtle)] text-center">
