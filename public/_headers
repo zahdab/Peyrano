@@ -19,6 +19,12 @@
 /account
   Cache-Control: no-cache, no-store, must-revalidate
 
+/privacy
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/terms
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /admin
   Cache-Control: no-cache, no-store, must-revalidate
 

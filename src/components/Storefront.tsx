@@ -997,9 +997,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 ? 'مصنع بيرانو للشوكولا (مؤسسة شلوف) — بيروت، لبنان.'
                 : 'Peyrano Chocolate Factory (Challouf Establishment) — Beirut, Lebanon.'}
             </p>
-            <Link to="/admin" className="hover:text-[#E5C282] transition">
-              {lang === 'ar' ? 'بوابة الإدارة' : 'Admin Portal'}
-            </Link>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link to="/privacy" className="hover:text-[#E5C282] transition">
+                {lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}
+              </Link>
+              <Link to="/terms" className="hover:text-[#E5C282] transition">
+                {lang === 'ar' ? 'شروط الاستخدام' : 'Terms of Service'}
+              </Link>
+              <Link to="/admin" className="hover:text-[#E5C282] transition">
+                {lang === 'ar' ? 'بوابة الإدارة' : 'Admin Portal'}
+              </Link>
+            </div>
           </div>
         </div>
       </footer>

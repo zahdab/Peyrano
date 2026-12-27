@@ -27,6 +27,9 @@ const CatalogBrowser = lazy(() =>
 const ContactPage = lazy(() =>
   import('./components/ContactPage').then((m) => ({ default: m.ContactPage })),
 );
+const LegalPage = lazy(() =>
+  import('./components/LegalPage').then((m) => ({ default: m.LegalPage })),
+);
 
 const PageLoader: React.FC = () => (
   <div className="min-h-[55vh] flex items-center justify-center p-8">
@@ -120,6 +123,14 @@ const AppShell: React.FC = () => {
         en: 'My Account & Order Tracking | Peyrano Chocolate Factory',
         ar: 'حسابي وتتبع الطلبات | مصنع بيرانو للشوكولا',
       },
+      '/privacy': {
+        en: 'Privacy Policy | Peyrano Chocolate Factory',
+        ar: 'سياسة الخصوصية | مصنع بيرانو للشوكولا',
+      },
+      '/terms': {
+        en: 'Terms of Service | Peyrano Chocolate Factory',
+        ar: 'شروط الاستخدام | مصنع بيرانو للشوكولا',
+      },
       '/admin': {
         en: 'Admin Portal | Peyrano Chocolate Factory',
         ar: 'بوابة الإدارة | مصنع بيرانو للشوكولا',
@@ -184,6 +195,8 @@ const AppShell: React.FC = () => {
             />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/account" element={<AccountPage />} />
+            <Route path="/privacy" element={<LegalPage mode="privacy" />} />
+            <Route path="/terms" element={<LegalPage mode="terms" />} />
             <Route
               path="/admin"
               element={
