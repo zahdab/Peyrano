@@ -441,11 +441,19 @@ export const AccountPage: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/build-box')}
+                onClick={() => navigate(data.settings.catalogOnlyMode ? '/catalog' : '/build-box')}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer"
               >
                 <Gift className="w-3.5 h-3.5" />
-                <span>{isAr ? 'صمّم علبة جديدة' : 'Build a New Box'}</span>
+                <span>
+                  {data.settings.catalogOnlyMode
+                    ? isAr
+                      ? 'تصفح الكتالوج'
+                      : 'Browse Catalogue'
+                    : isAr
+                      ? 'صمّم علبة جديدة'
+                      : 'Build a New Box'}
+                </span>
               </button>
               <button
                 type="button"
@@ -483,11 +491,19 @@ export const AccountPage: React.FC = () => {
                 </p>
                 <button
                   type="button"
-                  onClick={() => navigate('/build-box')}
+                  onClick={() => navigate(data.settings.catalogOnlyMode ? '/catalog' : '/build-box')}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-bold hover:bg-[var(--accent)] hover:text-[#170D08] transition cursor-pointer"
                 >
                   <Gift className="w-4 h-4" />
-                  <span>{isAr ? 'ابدأ تصميم أول علبة' : 'Compose Your First Box'}</span>
+                  <span>
+                    {data.settings.catalogOnlyMode
+                      ? isAr
+                        ? 'تصفح الكتالوج'
+                        : 'Browse Catalogue'
+                      : isAr
+                        ? 'ابدأ تصميم أول علبة'
+                        : 'Compose Your First Box'}
+                  </span>
                 </button>
               </div>
             ) : (

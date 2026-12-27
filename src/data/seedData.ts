@@ -432,6 +432,7 @@ export const INITIAL_DELIVERY_ZONES: DeliveryZone[] = [
 
 export const INITIAL_SETTINGS: StoreSettings = {
   showPrices: true,
+  catalogOnlyMode: false,
   deliveryWeightThresholdKg: 15,
   bulkDepositThresholdKg: 10,
   activeTheme: 'classic',

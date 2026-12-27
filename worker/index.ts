@@ -570,6 +570,16 @@ export default {
         }
 
         const store = await loadPublicStoreData(env.DB);
+        if (store.settings.catalogOnlyMode) {
+          return json(
+            {
+              error:
+                'Online ordering is currently disabled — the storefront is in Catalogue-Only Mode.',
+              code: 'CATALOG_ONLY_MODE',
+            },
+            403,
+          );
+        }
         const prodMap = new Map(store.products.map((p) => [p.id, p]));
         const pkgMap = new Map(store.packagingOptions.map((p) => [p.id, p]));
         const zoneMap = new Map(store.deliveryZones.map((z) => [z.id, z]));

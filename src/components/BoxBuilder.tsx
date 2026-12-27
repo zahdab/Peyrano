@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   Gift,
+  MessageCircle,
   Minus,
   Package,
   Plus,
@@ -12,9 +14,11 @@ import {
   ShoppingBag,
   Sparkles,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import type { CustomBoxFlavorSelection, Product } from '../types';
 import {
+  buildWhatsappUrl,
   computeBoxContentsCost,
   formatUsd,
   formatWeight,
@@ -66,6 +70,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
   const [targetKg, setTargetKg] = useState<number>(() => normalizeAllowedKg(initialWeightKg));
   const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
@@ -328,6 +333,54 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   const scrollToStep = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  if (catalogOnly) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 pb-28 text-center">
+        <div className="atelier-card rounded-3xl p-8 sm:p-10 space-y-5 animate-card-in">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
+            <BookOpen className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--accent)]">
+              {lang === 'ar' ? 'وضع الكتالوج للعرض فقط' : 'Showroom Catalogue Mode'}
+            </span>
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[var(--ink-primary)]">
+              {lang === 'ar'
+                ? 'الطلب الإلكتروني وتصميم العلب متوقف حالياً'
+                : 'Online Box Ordering Is Currently Paused'}
+            </h1>
+            <p className="text-sm text-[var(--ink-muted)] max-w-xl mx-auto leading-relaxed">
+              {lang === 'ar'
+                ? 'يعمل الموقع حالياً ككتالوج للعرض فقط. يمكنك تصفح جميع أصناف بيرانو الـ 215، أو التواصل معنا عبر واتساب وزيارة صالة العرض في الطيونة، بيروت.'
+                : 'The website is currently in Catalogue-Only Mode. Browse all 215+ Peyrano creations online, or message our Beirut showroom directly on WhatsApp.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              to="/catalog"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-sm font-bold transition shadow-sm"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'تصفح الكتالوج الكامل' : 'Browse Complete Catalogue'}</span>
+            </Link>
+            <a
+              href={buildWhatsappUrl(
+                data.settings.whatsappNumber,
+                'Hello Peyrano Chocolate Factory, I would like to inquire about ordering a chocolate box.',
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] text-sm font-bold transition"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Message on WhatsApp'}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6">

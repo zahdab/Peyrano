@@ -80,10 +80,17 @@ const CatalogRoute: React.FC<{ onStartBoxWithSubcategory: (subId: string) => voi
 };
 
 const AppShell: React.FC = () => {
-  const { lang } = useStore();
+  const { data, lang } = useStore();
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
   const location = useLocation();
   const navigate = useNavigate();
   const [cartOpen, setCartOpen] = useState(false);
+
+  useEffect(() => {
+    if (catalogOnly && cartOpen) {
+      setCartOpen(false);
+    }
+  }, [catalogOnly, cartOpen]);
 
   // Scroll to top & update browser tab title per route
   useEffect(() => {
@@ -146,7 +153,9 @@ const AppShell: React.FC = () => {
               path="/"
               element={
                 <Storefront
-                  onStartBoxBuilder={goToBoxBuilder}
+                  onStartBoxBuilder={(subId, weightKg) =>
+                    catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId, weightKg)
+                  }
                   onOpenFullCatalog={goToCatalog}
                   onOpenAbout={() => navigate('/about')}
                   onOpenContact={() => navigate('/contact')}
@@ -156,13 +165,19 @@ const AppShell: React.FC = () => {
             <Route path="/build-box" element={<BuildBoxRoute onBoxAdded={() => setCartOpen(true)} />} />
             <Route
               path="/catalog"
-              element={<CatalogRoute onStartBoxWithSubcategory={(subId) => goToBoxBuilder(subId)} />}
+              element={
+                <CatalogRoute
+                  onStartBoxWithSubcategory={(subId) =>
+                    catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId)
+                  }
+                />
+              }
             />
             <Route
               path="/about"
               element={
                 <AboutPage
-                  onStartBoxBuilder={() => goToBoxBuilder()}
+                  onStartBoxBuilder={() => (catalogOnly ? goToCatalog() : goToBoxBuilder())}
                   onOpenContact={() => navigate('/contact')}
                 />
               }
@@ -185,9 +200,9 @@ const AppShell: React.FC = () => {
       </main>
 
       <CartCheckoutDrawer
-        open={cartOpen}
+        open={cartOpen && !catalogOnly}
         onClose={() => setCartOpen(false)}
-        onStartBuilding={() => goToBoxBuilder()}
+        onStartBuilding={() => (catalogOnly ? goToCatalog() : goToBoxBuilder())}
       />
     </div>
   );

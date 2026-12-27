@@ -307,7 +307,15 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onStartBoxBuilder, onOpenC
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-[#C4A472] hover:bg-[#D4B684] text-[#241610] font-bold text-sm transition cursor-pointer"
               >
                 <Gift className="w-4 h-4" />
-                <span>{lang === 'ar' ? 'صمّم علبتك الآن' : 'Build Your Custom Box'}</span>
+                <span>
+                  {data.settings.catalogOnlyMode
+                    ? lang === 'ar'
+                      ? 'تصفح الكتالوج الكامل'
+                      : 'Explore Full Catalogue'
+                    : lang === 'ar'
+                      ? 'صمّم علبتك الآن'
+                      : 'Build Your Custom Box'}
+                </span>
                 <ArrowIcon className="w-4 h-4" />
               </button>
               <button

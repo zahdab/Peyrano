@@ -1,5 +1,5 @@
 import React from 'react';
-import { Gift, Home, LayoutGrid, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
+import { BookOpen, Gift, Home, Info, LayoutGrid, Mail, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { computeCartWeightGrams, formatWeight } from '../utils/calculations';
@@ -20,10 +20,14 @@ const NAV_LINKS = [
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
   const { data, lang, toggleLang, colorMode, toggleColorMode, cart, currentUser } = useStore();
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
   const location = useLocation();
   const navigate = useNavigate();
   const totalItems = cart.reduce((acc, item) => acc + (item.type === 'unit_bar' ? item.quantity : 1), 0);
   const totalGrams = computeCartWeightGrams(cart);
+  const visibleNavLinks = catalogOnly
+    ? NAV_LINKS.filter((item) => item.path !== '/build-box')
+    : NAV_LINKS;
 
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
@@ -55,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
 
           {/* Desktop Navigation (Center — Clean Customer Routes Only) */}
           <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 flex-wrap justify-center">
-            {NAV_LINKS.map((item) => {
+            {visibleNavLinks.map((item) => {
               const active = isActive(item.path);
               return (
                 <Link
@@ -143,30 +147,42 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
               {lang === 'en' ? 'عربي' : 'EN'}
             </button>
 
-            <button
-              type="button"
-              onClick={onOpenCart}
-              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] hover:text-[#170D08] transition shadow-xs cursor-pointer"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline text-xs font-semibold">
-                {totalGrams > 0
-                  ? formatWeight(totalGrams, lang)
-                  : lang === 'ar'
-                    ? 'السلة'
-                    : 'Cart'}
-              </span>
-              {totalItems > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[#170D08]">
-                  {totalItems}
+            {catalogOnly ? (
+              <Link
+                to="/catalog"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-[var(--ink-primary)] text-xs font-bold"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span className="hidden sm:inline">
+                  {lang === 'ar' ? 'وضع الكتالوج' : 'Catalogue'}
                 </span>
-              )}
-            </button>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] hover:bg-[var(--accent)] hover:text-[#170D08] transition shadow-xs cursor-pointer"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline text-xs font-semibold">
+                  {totalGrams > 0
+                    ? formatWeight(totalGrams, lang)
+                    : lang === 'ar'
+                      ? 'السلة'
+                      : 'Cart'}
+                </span>
+                {totalItems > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent)] text-[#170D08]">
+                    {totalItems}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Fixed 4-Tab Fluid Mobile Bottom Navigation (Home · Build Box · Catalog · Cart) */}
+      {/* Fixed 4-Tab Fluid Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-elevated)]/95 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-8px_24px_rgba(36,22,16,0.08)]">
         <div className="grid grid-cols-4 gap-1 px-2 py-2">
           <Link
@@ -179,17 +195,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             <span className="leading-tight text-center">{lang === 'ar' ? 'الرئيسية' : 'Home'}</span>
           </Link>
 
-          <Link
-            to="/build-box"
-            className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
-              isActive('/build-box')
-                ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
-                : 'text-[var(--ink-muted)]'
-            }`}
-          >
-            <Gift className="w-5 h-5 shrink-0" />
-            <span className="leading-tight text-center">{lang === 'ar' ? 'صمّم علبة' : 'Build Box'}</span>
-          </Link>
+          {!catalogOnly && (
+            <Link
+              to="/build-box"
+              className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+                isActive('/build-box')
+                  ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
+                  : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              <Gift className="w-5 h-5 shrink-0" />
+              <span className="leading-tight text-center">{lang === 'ar' ? 'صمّم علبة' : 'Build Box'}</span>
+            </Link>
+          )}
 
           <Link
             to="/catalog"
@@ -203,21 +221,48 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             <span className="leading-tight text-center">{lang === 'ar' ? 'الكتالوج' : 'Catalog'}</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={onOpenCart}
-            className="relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold text-[var(--ink-muted)] transition cursor-pointer"
-          >
-            <div className="relative">
-              <ShoppingBag className="w-5 h-5 shrink-0" />
-              {totalItems > 0 && (
-                <span className="absolute -top-1.5 -end-2.5 min-w-[18px] px-1 rounded-full text-[10px] font-bold bg-[var(--accent)] text-white text-center">
-                  {totalItems}
-                </span>
-              )}
-            </div>
-            <span className="leading-tight text-center">{lang === 'ar' ? 'السلة' : 'Cart'}</span>
-          </button>
+          {catalogOnly ? (
+            <>
+              <Link
+                to="/about"
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+                  isActive('/about')
+                    ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                <Info className="w-5 h-5 shrink-0" />
+                <span className="leading-tight text-center">{lang === 'ar' ? 'من نحن' : 'About'}</span>
+              </Link>
+              <Link
+                to="/contact"
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition ${
+                  isActive('/contact')
+                    ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                <Mail className="w-5 h-5 shrink-0" />
+                <span className="leading-tight text-center">{lang === 'ar' ? 'اتصل بنا' : 'Contact'}</span>
+              </Link>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCart}
+              className="relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl text-[11px] font-semibold text-[var(--ink-muted)] transition cursor-pointer"
+            >
+              <div className="relative">
+                <ShoppingBag className="w-5 h-5 shrink-0" />
+                {totalItems > 0 && (
+                  <span className="absolute -top-1.5 -end-2.5 min-w-[18px] px-1 rounded-full text-[10px] font-bold bg-[var(--accent)] text-white text-center">
+                    {totalItems}
+                  </span>
+                )}
+              </div>
+              <span className="leading-tight text-center">{lang === 'ar' ? 'السلة' : 'Cart'}</span>
+            </button>
+          )}
         </div>
       </nav>
     </>

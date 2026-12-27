@@ -70,6 +70,7 @@ export interface DeliveryZone {
 
 export interface StoreSettings {
   showPrices: boolean;
+  catalogOnlyMode?: boolean;
   deliveryWeightThresholdKg: number;
   bulkDepositThresholdKg: number;
   activeTheme: FestiveThemeId;

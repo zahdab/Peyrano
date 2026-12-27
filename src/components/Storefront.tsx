@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Clock,
   MapPin,
   MessageCircle,
@@ -54,6 +55,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
 
   const ArrowIcon = lang === 'ar' ? ArrowLeft : ArrowRight;
   const showPrices = data.settings.showPrices;
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
   const boxCategories = useMemo(
     () =>
@@ -171,33 +173,55 @@ export const Storefront: React.FC<StorefrontProps> = ({
             </h1>
 
             <p className="text-[13px] sm:text-[15px] text-[var(--ink-secondary)] leading-relaxed max-w-md">
-              {lang === 'ar'
-                ? 'صمّم علبتك الخاصة بوزن القطعة الفعلي من أكثر من 215 صنفاً — كوفرتور بلجيكي، ملبن، وتمور فاخرة.'
-                : 'Compose a bespoke box by real piece weight from 215 handcrafted creations — Belgian couverture, Lebanese malban & stuffed dates.'}
+              {catalogOnly
+                ? lang === 'ar'
+                  ? 'تصفح أكثر من 215 صنفاً حرفياً من الكوفرتور البلجيكي والملبن والتمور الفاخرة — متوفرة في صالة عرض الطيونة، بيروت.'
+                  : 'Explore 215 handcrafted creations — Belgian couverture, Lebanese malban, stuffed dates & celebration platters at our Beirut atelier.'
+                : lang === 'ar'
+                  ? 'صمّم علبتك الخاصة بوزن القطعة الفعلي من أكثر من 215 صنفاً — كوفرتور بلجيكي، ملبن، وتمور فاخرة.'
+                  : 'Compose a bespoke box by real piece weight from 215 handcrafted creations — Belgian couverture, Lebanese malban & stuffed dates.'}
             </p>
 
             {/* Primary CTA + Crisp Secondary Link */}
             <div className="flex flex-wrap items-center gap-4 sm:gap-5 pt-0.5">
               <button
                 type="button"
-                onClick={() => onStartBoxBuilder()}
+                onClick={() => (catalogOnly ? onOpenFullCatalog() : onStartBoxBuilder())}
                 className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[var(--ink-primary)] hover:bg-[var(--accent)] text-[var(--bg-surface)] hover:text-[#170D08] text-xs sm:text-sm font-semibold tracking-wide transition shadow-md shadow-black/15 cursor-pointer"
               >
-                <span>{lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Compose Your Box'}</span>
+                <span>
+                  {catalogOnly
+                    ? lang === 'ar'
+                      ? 'تصفح الكتالوج الكامل'
+                      : 'Explore Full Catalogue'
+                    : lang === 'ar'
+                      ? 'صمّم علبتك الخاصة'
+                      : 'Compose Your Box'}
+                </span>
                 <ArrowIcon className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenFullCatalog()}
-                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
-              >
-                <span>
-                  {lang === 'ar'
-                    ? `الكتالوج (${data.products.length})`
-                    : `Browse All ${data.products.length}`}
-                </span>
-              </button>
+              {catalogOnly ? (
+                <button
+                  type="button"
+                  onClick={onOpenContact}
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+                >
+                  <span>{lang === 'ar' ? 'زيارة صالة العرض / تواصل معنا' : 'Showroom & Contact'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenFullCatalog()}
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] border-b-2 border-[var(--accent)]/60 hover:border-[var(--accent)] pb-0.5 transition cursor-pointer"
+                >
+                  <span>
+                    {lang === 'ar'
+                      ? `الكتالوج (${data.products.length})`
+                      : `Browse All ${data.products.length}`}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Compact Single-Line Metrics on Mobile; Architectural 3-Col Strip on Tablet/Desktop */}
@@ -303,37 +327,66 @@ export const Storefront: React.FC<StorefrontProps> = ({
       </section>
 
       {/* =================================================================== */}
-      {/* 2. HIGH-CONTRAST DEEP CACAO QUICK-START BOX BAR (ABOVE THE FOLD)    */}
+      {/* 2. HIGH-CONTRAST DEEP CACAO BAR (QUICK-START OR CATALOGUE BANNER)   */}
       {/* =================================================================== */}
       <section className="bg-[#180E09] text-[#FAF4EC] border-y border-[#D9AA5C]/30 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{lang === 'ar' ? 'ابدأ علبتك بالوزن:' : 'Quick-Start Box:'}</span>
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {QUICK_WEIGHTS.map((w) => (
-                <button
-                  key={w.kg}
-                  type="button"
-                  onClick={() => onStartBoxBuilder(undefined, w.kg)}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#FAF4EC] bg-white/10 hover:bg-[#D9AA5C] hover:text-[#170D08] border border-white/15 hover:border-[#D9AA5C] transition cursor-pointer"
-                >
-                  {lang === 'ar' ? w.ar : w.en}
-                </button>
-              ))}
+        {catalogOnly ? (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D9AA5C]/20 border border-[#D9AA5C]/45 text-[11px] font-bold uppercase tracking-wider text-[#E5C282]">
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'وضع الكتالوج للعرض فقط' : 'Showroom Catalogue Mode'}</span>
+              </span>
+              <span className="text-xs sm:text-sm text-[#FAF4EC]/90">
+                {lang === 'ar'
+                  ? 'الطلب الإلكتروني متوقف حالياً — تصفح الكتالوج الكامل وتفضل بزيارتنا في الطيونة، بيروت.'
+                  : 'Online ordering is paused — browse all creations online and visit our Tayyouneh, Beirut showroom or inquire via WhatsApp.'}
+              </span>
+            </div>
+
+            <a
+              href={buildWhatsappUrl(
+                data.settings.whatsappNumber,
+                'Hello Peyrano Chocolate Factory, I am browsing your catalogue and would like to inquire.',
+              )}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] text-xs font-bold shrink-0 self-start md:self-auto transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'واتساب صالة العرض' : 'WhatsApp Showroom'}</span>
+            </a>
+          </div>
+        ) : (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'ابدأ علبتك بالوزن:' : 'Quick-Start Box:'}</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {QUICK_WEIGHTS.map((w) => (
+                  <button
+                    key={w.kg}
+                    type="button"
+                    onClick={() => onStartBoxBuilder(undefined, w.kg)}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#FAF4EC] bg-white/10 hover:bg-[#D9AA5C] hover:text-[#170D08] border border-white/15 hover:border-[#D9AA5C] transition cursor-pointer"
+                  >
+                    {lang === 'ar' ? w.ar : w.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#DFCFC0]/85">
+              <span>{lang === 'ar' ? 'ويش موني أو عند الاستلام' : 'Whish Money & Cash'}</span>
+              <span className="text-[#D9AA5C]">·</span>
+              <span>{lang === 'ar' ? 'توصيل لكافة لبنان' : 'Lebanon Delivery'}</span>
+              <span className="text-[#D9AA5C]">·</span>
+              <span>{lang === 'ar' ? 'استلام مجاني من الطيونة' : 'Free Tayyouneh Pickup'}</span>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#DFCFC0]/85">
-            <span>{lang === 'ar' ? 'ويش موني أو عند الاستلام' : 'Whish Money & Cash'}</span>
-            <span className="text-[#D9AA5C]">·</span>
-            <span>{lang === 'ar' ? 'توصيل لكافة لبنان' : 'Lebanon Delivery'}</span>
-            <span className="text-[#D9AA5C]">·</span>
-            <span>{lang === 'ar' ? 'استلام مجاني من الطيونة' : 'Free Tayyouneh Pickup'}</span>
-          </div>
-        </div>
+        )}
       </section>
 
       {/* =================================================================== */}
@@ -611,6 +664,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     {isOutOfStock ? (
                       <span className="text-[11px] font-bold text-rose-600">
                         {lang === 'ar' ? 'نفد من المخزون' : 'Out of Stock'}
+                      </span>
+                    ) : catalogOnly ? (
+                      <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                        {lang === 'ar' ? 'للعرض فقط' : 'Catalogue'}
                       </span>
                     ) : qty === 0 ? (
                       <button

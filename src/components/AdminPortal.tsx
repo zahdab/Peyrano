@@ -6,6 +6,7 @@ import {
   Banknote,
   BarChart3,
   BellRing,
+  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -681,6 +682,34 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   : isAr
                     ? 'وضع التدريب للموظفين'
                     : 'Staff Training Mode'}
+              </span>
+            </button>
+
+            {/* Storefront E-Commerce vs Catalogue-Only Mode Quick Toggle */}
+            <button
+              type="button"
+              onClick={() =>
+                updateSettings({ catalogOnlyMode: !data.settings.catalogOnlyMode })
+              }
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
+                data.settings.catalogOnlyMode
+                  ? 'bg-amber-400 text-[#180E09] border-amber-200 shadow-md shadow-amber-900/30'
+                  : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+              }`}
+            >
+              {data.settings.catalogOnlyMode ? (
+                <BookOpen className="w-4 h-4 shrink-0" />
+              ) : (
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {data.settings.catalogOnlyMode
+                  ? isAr
+                    ? 'وضع الكتالوج فقط (بدون طلب)'
+                    : 'Catalogue Mode ONLY'
+                  : isAr
+                    ? 'التسوق الإلكتروني: مفعّل'
+                    : 'E-Commerce: ON'}
               </span>
             </button>
 
@@ -1892,6 +1921,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       {/* ===================================================================== */}
       {tab === 'settings' && (
         <div className="space-y-6">
+          {/* Storefront Mode: Full E-Commerce vs Catalogue-Only Showcase */}
+          <div
+            className={`rounded-3xl p-6 border space-y-4 ${
+              data.settings.catalogOnlyMode
+                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                : 'atelier-card'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                    data.settings.catalogOnlyMode
+                      ? 'bg-amber-500 text-[#180E09]'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {data.settings.catalogOnlyMode ? (
+                    <BookOpen className="w-5 h-5" />
+                  ) : (
+                    <ShoppingBag className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-lg font-bold">
+                    {isAr
+                      ? 'وضع المتجر: التسوق الإلكتروني أم الكتالوج للعرض فقط'
+                      : 'Storefront Mode: E-Commerce vs. Catalogue-Only'}
+                  </h2>
+                  <p className="text-xs opacity-80 max-w-2xl leading-relaxed">
+                    {data.settings.catalogOnlyMode
+                      ? isAr
+                        ? 'وضع الكتالوج فقط مفعّل حالياً: تم إيقاف السلة، وتصميم العلب، وإضافة المنتجات، والدفع الإلكتروني بالكامل. يمكن للزوار تصفح المنتجات فقط.'
+                        : 'Catalogue-Only Mode is ACTIVE: the cart, add-to-cart buttons, box builder ordering, and checkout API are completely disabled. Visitors can only browse products.'
+                      : isAr
+                        ? 'وضع التسوق الإلكتروني مفعّل حالياً: يمكن للعملاء تصميم العلب وإضافة المنتجات وإتمام الطلب عبر ويش موني أو الدفع عند الاستلام.'
+                        : 'Full E-Commerce Mode is ACTIVE: customers can build boxes, add items to cart, and place orders online.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  updateSettings({ catalogOnlyMode: !data.settings.catalogOnlyMode })
+                }
+                className={`px-5 py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer shrink-0 ${
+                  data.settings.catalogOnlyMode
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm'
+                    : 'bg-[#241610] hover:bg-[var(--accent)] text-white'
+                }`}
+              >
+                {data.settings.catalogOnlyMode
+                  ? isAr
+                    ? 'وضع الكتالوج فقط: مفعّل (اضغط لإعادة التسوق)'
+                    : 'Catalogue-Only: ON (Click to Re-Enable Orders)'
+                  : isAr
+                    ? 'التبديل إلى وضع الكتالوج فقط'
+                    : 'Switch to Catalogue-Only Mode'}
+              </button>
+            </div>
+          </div>
+
           {/* Dedicated Whish Money Payment Configuration Card */}
           <div className="rounded-3xl p-6 bg-[#FFF6F8] border border-[#D61F4B]/25 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

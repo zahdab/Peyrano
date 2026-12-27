@@ -117,7 +117,8 @@ Before opening to customers, do a quick 5-minute pass inside `/admin`:
 - [ ] **Delivery Zones & Thresholds (`Settings & Whish` tab):**
   - Verify Lebanese delivery zone names, covered areas, and USD fees (`Zone 1`–`Zone 4`).
   - Verify **Delivery Weight Limit (kg)** (default `15 kg`) and **Bulk Deposit Threshold (kg)** (default `10 kg`).
-- [ ] **Storefront Prices Visibility (Top Admin Bar):**
+- [ ] **Storefront Mode & Prices Visibility (Top Admin Bar / Settings):**
+  - Confirm **E-Commerce: ON** (or toggle **Catalogue Mode ONLY** whenever you want to pause online ordering and display products as a pure browsing catalogue).
   - Decide whether to launch with **Prices: ON** (full checkout with Whish/COD totals) or **Prices: HIDDEN** (WhatsApp Quote Mode).
 - [ ] **Real Per-Piece Chocolate Weights & Product Status (`Catalog & Items` tab):**
   - Spot-check per-piece weights (`pieceWeightGrams`, default `18g`) and per-kg prices on your top-selling flavors so box-filler piece counts on the Printable Packing Slip are exact.

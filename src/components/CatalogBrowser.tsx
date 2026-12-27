@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Gift, Plus, Search, X } from 'lucide-react';
+import { BookOpen, Eye, Gift, MessageCircle, Plus, Search, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
-import { formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import { CardSkeleton } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -39,6 +39,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
   const [galleryIdx, setGalleryIdx] = useState(0);
 
   const showPrices = data.settings.showPrices;
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,6 +116,32 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
           />
         </div>
       </div>
+
+      {catalogOnly && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-[var(--accent-soft)]/70 border border-[var(--accent)]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[var(--ink-primary)]">
+            <BookOpen className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong>{lang === 'ar' ? 'وضع الكتالوج للعرض فقط: ' : 'Catalogue Mode Only: '}</strong>
+              {lang === 'ar'
+                ? 'يمكنك تصفح جميع الأصناف والتشكيلات هنا. الطلب الإلكتروني متوقف حالياً — تفضل بزيارة صالة عرض الطيونة أو تواصل معنا عبر واتساب.'
+                : 'Browse our complete handcrafted collection online. Online ordering is currently paused — visit our Tayyouneh, Beirut showroom or message us on WhatsApp to inquire.'}
+            </p>
+          </div>
+          <a
+            href={buildWhatsappUrl(
+              data.settings.whatsappNumber,
+              'Hello Peyrano Chocolate Factory, I am browsing your online catalogue and would like to inquire.',
+            )}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] text-xs font-bold shrink-0 transition"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>{lang === 'ar' ? 'استفسار واتساب' : 'Inquire on WhatsApp'}</span>
+          </a>
+        </div>
+      )}
 
       {/* Collection Pills */}
       <div className="flex flex-wrap gap-2">
@@ -219,6 +246,15 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     <span className="text-[11px] font-bold text-rose-600">
                       {lang === 'ar' ? 'نفد' : 'Out of Stock'}
                     </span>
+                  ) : catalogOnly ? (
+                    <button
+                      type="button"
+                      onClick={() => openQuickView(prod)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent-soft)] text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3 text-[var(--accent)]" />
+                      <span>{lang === 'ar' ? 'التفاصيل' : 'View'}</span>
+                    </button>
                   ) : prod.sellingMode === 'unit_bar' ? (
                     <button
                       type="button"
@@ -357,7 +393,22 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
               </div>
 
               <div className="pt-2">
-                {activeProduct.sellingMode === 'unit_bar' ? (
+                {catalogOnly ? (
+                  <a
+                    href={buildWhatsappUrl(
+                      data.settings.whatsappNumber,
+                      `Hello Peyrano, I would like to inquire about "${activeProduct.name.en}"${activeProduct.skuCode ? ` (${activeProduct.skuCode})` : ''}.`,
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-3 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] text-sm font-bold inline-flex items-center justify-center gap-2 transition"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>
+                      {lang === 'ar' ? 'استفسر عن هذا الصنف عبر واتساب' : 'Inquire About This Item on WhatsApp'}
+                    </span>
+                  </a>
+                ) : activeProduct.sellingMode === 'unit_bar' ? (
                   <button
                     type="button"
                     onClick={() => {
