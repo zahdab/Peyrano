@@ -57,28 +57,31 @@ Uses **Resend** (free tier: 3,000 emails/month, 100/day).
 
 ---
 
-## 3. Google SSO (Customer Login on `/account`)
+## 3. Google SSO (Customer Login on `/account`) — *Do After Linking Custom Domain*
 
-*(Note: Email & Password account creation and Guest Order Tracking work immediately without Google SSO.)*
+> **Recommended Order:** Wait until the official production domain (e.g. `https://peyranochocolatefactory.com`) is linked to Cloudflare in Step 1 before publishing Google OAuth, so your Branding URLs, Privacy Policy URL, and Authorized Domain are configured once on the real domain.
+> *(Email & Password accounts and Guest Order Tracking already work live without Google SSO.)*
 
-- [ ] Open https://console.cloud.google.com → create or select a project (e.g. `Peyrano Storefront`).
-- [ ] Go to **APIs & Services → OAuth consent screen**:
-  - User Type: **External**
+- [ ] **Prerequisite:** Confirm your custom domain is live on Cloudflare and both `https://<your-custom-domain>/privacy` and `https://<your-custom-domain>/terms` load properly.
+- [ ] Open https://console.cloud.google.com → create or select a project (e.g. `Peyrano Chocolate Factory`).
+- [ ] Go to **Google Auth Platform → Branding / OAuth consent screen**:
+  - User Type / Audience: **External**
   - App name: `Peyrano Chocolate Factory`
-  - Add logo, support email, and authorized domain(s)
-  - Scopes: `openid`, `email`, `profile`
-  - **Publish** the consent screen to Production (otherwise only test users can sign in).
-- [ ] Go to **APIs & Services → Credentials → Create Credentials → OAuth Client ID → Web application**:
+  - **Application home page:** `https://<your-custom-domain>`
+  - **Privacy Policy link:** `https://<your-custom-domain>/privacy`
+  - **Terms of Service link:** `https://<your-custom-domain>/terms`
+  - **Authorized domain:** `<your-custom-domain>` (e.g. `peyranochocolatefactory.com`)
+  - Scopes: `openid`, `email`, `profile` (100% free, no paid verification required)
+  - Go to **Audience → Publish App** (otherwise only manually added test users can sign in).
+- [ ] Go to **Clients** (or **APIs & Services → Credentials → Create Credentials → OAuth Client ID → Web application**):
   - **Authorized JavaScript origins:**
-    - `https://peyrano.zaher-dabboussi.workers.dev`
-    - *(Add your custom domain once live, e.g. `https://peyranochocolatefactory.com`)*
+    - `https://<your-custom-domain>`
   - **Authorized redirect URIs:**
-    - `https://peyrano.zaher-dabboussi.workers.dev/api/auth/google/callback`
-    - *(Add `https://<your-custom-domain>/api/auth/google/callback` once live)*
-- [ ] Copy the **Client ID** and **Client Secret** into Cloudflare Secrets:
-  - `GOOGLE_CLIENT_ID`
-  - `GOOGLE_CLIENT_SECRET`
-- [ ] **Test Live Login:** Visit `/account` → click **Continue with Google (SSO)** and confirm sign-in succeeds and shows your Google profile + order history.
+    - `https://<your-custom-domain>/api/auth/google/callback`
+- [ ] Copy the **Client ID** and **Client Secret** into Cloudflare Secrets (`Workers & Pages → peyrano → Settings → Variables and Secrets`):
+  - `GOOGLE_CLIENT_ID` *(Secret)*
+  - `GOOGLE_CLIENT_SECRET` *(Secret)*
+- [ ] **Test Live Login:** Visit `https://<your-custom-domain>/account` → click **Continue with Google (SSO)** and confirm sign-in succeeds and shows your Google profile + order history.
 
 ---
 
