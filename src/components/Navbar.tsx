@@ -237,7 +237,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
         </div>
       )}
 
-      {/* Fixed 4-Tab Fluid Mobile Bottom Navigation */}
+      {/* Fixed 4-Tab Fluid Mobile Bottom Navigation (Hidden on /build-box to maximize vertical space for box building) */}
+      {!isBuildBoxRoute && (
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-elevated)]/96 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-8px_24px_rgba(36,22,16,0.12)]">
         <div className="grid grid-cols-4 gap-1.5 px-2 py-2">
           <Link
@@ -326,6 +327,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
           )}
         </div>
       </nav>
+      )}
     </>
   );
 };

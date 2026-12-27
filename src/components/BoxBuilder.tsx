@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Gift,
   MessageCircle,
   Minus,
@@ -12,6 +14,7 @@ import {
   Scale,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -102,6 +105,8 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
 
   const [allocations, setAllocations] = useState<Record<string, number>>({});
   const [selectedChocTypes, setSelectedChocTypes] = useState<Record<string, ChocolateTypeId>>({});
+  const [expandedChocCards, setExpandedChocCards] = useState<Record<string, boolean>>({});
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
   const [packagingId, setPackagingId] = useState<string>(
     data.packagingOptions[0]?.id || 'pkg-standard',
   );
@@ -428,7 +433,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-44 md:pb-16 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-32 md:pb-16 space-y-5 sm:space-y-6">
       {/* Page Header + Visual 3-Step Roadmap */}
       <div className="space-y-4 animate-card-in">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
@@ -686,8 +691,8 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
           </div>
         </div>
 
-        {/* STICKY BOX FILL PROGRESS BAR — sticks only while filling flavors & picking packaging */}
-        <div className="sticky top-[56px] z-30 rounded-2xl bg-[var(--bg-elevated)]/96 backdrop-blur-md border border-[var(--border-subtle)] shadow-md shadow-[#241610]/8 p-3.5 space-y-2.5">
+        {/* BOX FILL PROGRESS BAR — sticky on desktop only; on mobile it scrolls naturally while the compact bottom thumb dock stays anchored */}
+        <div className="md:sticky md:top-[56px] z-30 rounded-2xl bg-[var(--bg-elevated)]/96 backdrop-blur-md border border-[var(--border-subtle)] shadow-md shadow-[#241610]/8 p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-sm sm:text-base font-bold text-[var(--ink-primary)]">
@@ -988,6 +993,16 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         const belgianOpt = PEYRANO_CHOCOLATE_TYPES[0];
                         const peyranoOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'peyrano');
                         const specialOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'special');
+                        const defaultChocId = getDefaultChocolateType(prod);
+                        const activeOpt =
+                          getChocolateTypeOption(activeChocType) ||
+                          getChocolateTypeOption(defaultChocId) ||
+                          belgianOpt;
+                        const isModified = Boolean(activeChocType && activeChocType !== defaultChocId);
+                        const isExpanded = Boolean(expandedChocCards[prod.id]);
+                        const addedTypesForProd = PEYRANO_CHOCOLATE_TYPES.filter(
+                          (ct) => (allocations[makeAllocKey(prod.id, ct.id)] || 0) > 0,
+                        );
 
                         const renderOptionBtn = (
                           ct: (typeof PEYRANO_CHOCOLATE_TYPES)[number],
@@ -1068,66 +1083,138 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                           if (id.endsWith('_dark')) return lang === 'ar' ? 'داكن' : 'Dark';
                           return lang === 'ar' ? 'أبيض' : 'White';
                         };
+                        const activeIsDark =
+                          activeOpt.id === 'peyrano_dark' ||
+                          activeOpt.id === 'special_dark' ||
+                          activeOpt.id === 'belgian';
 
                         return (
-                          <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                              {lang === 'ar' ? 'اختر نوع الشوكولا:' : 'Chocolate Type:'}
-                            </span>
+                          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                            {/* Compact Default Row + Modify Toggle Button */}
+                            <div
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border ${
+                                isModified
+                                  ? 'bg-red-500/10 border-red-400/50'
+                                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`w-3 h-3 rounded-full shrink-0 ${
+                                    activeOpt.isSpecial
+                                      ? 'ring-[1.5px] ring-[#D9AA5C]'
+                                      : activeIsDark
+                                        ? 'ring-1 ring-[#D9AA5C]/70'
+                                        : 'ring-1 ring-black/25'
+                                  }`}
+                                  style={{ backgroundColor: activeOpt.swatch }}
+                                />
+                                <span className="text-[11px] font-bold text-[var(--ink-primary)] truncate">
+                                  {tLoc(activeOpt.name, lang)}
+                                </span>
+                                {isModified && (
+                                  <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-black shrink-0">
+                                    {lang === 'ar' ? 'معدّل' : 'Modified'}
+                                  </span>
+                                )}
+                              </div>
 
-                            {/* Tier 1: Belgian (Full Width) */}
-                            {renderOptionBtn(
-                              belgianOpt,
-                              tLoc(belgianOpt.name, lang),
-                              {
-                                fullWidth: true,
-                                trailingPrice: showPrices ? `$${chocTypePrices.belgian}/kg` : undefined,
-                              },
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedChocCards((prev) => ({
+                                    ...prev,
+                                    [prod.id]: !prev[prod.id],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[var(--ink-primary)] text-[10px] font-extrabold shrink-0 cursor-pointer"
+                              >
+                                <SlidersHorizontal className="w-3 h-3 text-[var(--accent)]" />
+                                <span>
+                                  {isExpanded
+                                    ? lang === 'ar'
+                                      ? 'إغلاق'
+                                      : 'Done'
+                                    : lang === 'ar'
+                                      ? 'تعديل'
+                                      : 'Modify'}
+                                </span>
+                              </button>
+                            </div>
+
+                            {/* Compact summary if multiple chocolate types were added on this piece */}
+                            {!isExpanded && addedTypesForProd.length > 1 && (
+                              <div className="flex flex-wrap gap-1">
+                                {addedTypesForProd.map((ct) => (
+                                  <button
+                                    key={ct.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedChocTypes((prev) => ({ ...prev, [prod.id]: ct.id }))
+                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)] cursor-pointer"
+                                  >
+                                    <span>{allocations[makeAllocKey(prod.id, ct.id)]}</span>
+                                    <span>{tLoc(ct.shortName, lang)}</span>
+                                  </button>
+                                ))}
+                              </div>
                             )}
 
-                            {/* Tier 2: Peyrano (3 Equal Columns: Milk · Dark · White) */}
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
-                                <span>{lang === 'ar' ? 'شوكولا بيرانو' : 'Peyrano Chocolate'}</span>
-                                {showPrices && peyranoRates.size === 1 && (
-                                  <span className="text-[var(--accent)]" dir="ltr">
-                                    ${chocTypePrices.peyrano_milk}/kg
-                                  </span>
-                                )}
-                              </div>
-                              <div className="grid grid-cols-3 gap-1.5">
-                                {peyranoOpts.map((ct) =>
-                                  renderOptionBtn(ct, variantWord(ct.id), {
-                                    trailingPrice:
-                                      showPrices && peyranoRates.size > 1
-                                        ? `$${chocTypePrices[ct.id]}`
-                                        : undefined,
-                                  }),
-                                )}
-                              </div>
-                            </div>
+                            {/* Expanded 3-Tier Chocolate Type Customizer */}
+                            {isExpanded && (
+                              <div className="space-y-2 pt-0.5 animate-card-in">
+                                {/* Tier 1: Belgian (Full Width) */}
+                                {renderOptionBtn(belgianOpt, tLoc(belgianOpt.name, lang), {
+                                  fullWidth: true,
+                                  trailingPrice: showPrices ? `$${chocTypePrices.belgian}/kg` : undefined,
+                                })}
 
-                            {/* Tier 3: Special (2 Equal Columns: Milk · Dark) */}
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
-                                <span>{lang === 'ar' ? 'شوكولا سبسيال' : 'Special Chocolate'}</span>
-                                {showPrices && specialRates.size === 1 && (
-                                  <span className="text-[var(--accent)]" dir="ltr">
-                                    ${chocTypePrices.special_milk}/kg
-                                  </span>
-                                )}
+                                {/* Tier 2: Peyrano (3 Equal Columns: Milk · Dark · White) */}
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
+                                    <span>{lang === 'ar' ? 'شوكولا بيرانو' : 'Peyrano Chocolate'}</span>
+                                    {showPrices && peyranoRates.size === 1 && (
+                                      <span className="text-[var(--accent)]" dir="ltr">
+                                        ${chocTypePrices.peyrano_milk}/kg
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {peyranoOpts.map((ct) =>
+                                      renderOptionBtn(ct, variantWord(ct.id), {
+                                        trailingPrice:
+                                          showPrices && peyranoRates.size > 1
+                                            ? `$${chocTypePrices[ct.id]}`
+                                            : undefined,
+                                      }),
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Tier 3: Special (2 Equal Columns: Milk · Dark) */}
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
+                                    <span>{lang === 'ar' ? 'شوكولا سبسيال' : 'Special Chocolate'}</span>
+                                    {showPrices && specialRates.size === 1 && (
+                                      <span className="text-[var(--accent)]" dir="ltr">
+                                        ${chocTypePrices.special_milk}/kg
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {specialOpts.map((ct) =>
+                                      renderOptionBtn(ct, variantWord(ct.id), {
+                                        trailingPrice:
+                                          showPrices && specialRates.size > 1
+                                            ? `$${chocTypePrices[ct.id]}`
+                                            : undefined,
+                                      }),
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {specialOpts.map((ct) =>
-                                  renderOptionBtn(ct, variantWord(ct.id), {
-                                    trailingPrice:
-                                      showPrices && specialRates.size > 1
-                                        ? `$${chocTypePrices[ct.id]}`
-                                        : undefined,
-                                  }),
-                                )}
-                              </div>
-                            </div>
+                            )}
                           </div>
                         );
                       })()}
@@ -1418,86 +1505,144 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
         </section>
       </Reveal>
 
-      {/* THUMB-ZONE MOBILE STICKY ACTION DOCK (Box Builder Only) */}
-      {(filledGrams > 0 || boxesInCartCount > 0) && (
-        <div className="md:hidden fixed bottom-[66px] inset-x-3 z-40 animate-card-in">
-          {isBoxReady ? (
-            <div className="p-3 rounded-2xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/70 shadow-[0_12px_30px_rgba(23,13,8,0.5)] space-y-2">
-              <div className="flex items-center justify-between text-xs px-1">
-                <span className="font-bold text-emerald-400 inline-flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" />
-                  <span>
-                    {lang === 'ar'
-                      ? `العلبة مكتملة (${formatWeight(filledGrams, lang)} · ${totalPieces} قطعة)`
-                      : `Box Ready (${formatWeight(filledGrams, lang)} · ${totalPieces} pcs)`}
-                  </span>
-                </span>
-                {showPrices && (
-                  <span className="font-extrabold text-[#E5C282]" dir="ltr">
-                    {formatUsd(totalBoxCost)}
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-12 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleAddBoxToCart(false)}
-                  className="col-span-5 py-2.5 px-2 rounded-xl bg-white/12 border border-white/20 text-[#FAF4EC] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{lang === 'ar' ? 'علبة أخرى' : 'Another Box'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAddBoxToCart(true)}
-                  className="col-span-7 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] cursor-pointer"
-                >
-                  <ShoppingBag className="w-4 h-4 shrink-0" />
-                  <span>{lang === 'ar' ? 'أضف وأتمم الطلب' : 'Add & Checkout'}</span>
-                </button>
-              </div>
-            </div>
-          ) : filledGrams > 0 ? (
-            <div className="px-3.5 py-2.5 rounded-2xl bg-[#180E09]/95 text-[#FAF4EC] border border-[#D9AA5C]/45 shadow-xl space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold">
-                  {formatWeight(filledGrams, lang)} / {formatWeight(targetGrams, lang)}
-                  <span className="text-[#E5C282] ms-1.5 font-semibold">
-                    ({lang === 'ar' ? `متبقي ~${formatWeight(remainingGrams, lang)}` : `~${formatWeight(remainingGrams, lang)} left`})
-                  </span>
-                </span>
-                {showPrices && (
-                  <span className="font-extrabold text-[#E5C282]" dir="ltr">
-                    {formatUsd(totalBoxCost)}
-                  </span>
-                )}
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+      {/* COMPACT THUMB-ZONE MOBILE BOTTOM DOCK (Docked cleanly at bottom-0 on /build-box for maximum viewport space) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#180E09]/98 backdrop-blur-md text-[#FAF4EC] border-t border-[#D9AA5C]/45 shadow-[0_-10px_28px_rgba(23,13,8,0.4)] px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+        {/* Expandable Selected Flavors Sheet inside Mobile Dock */}
+        {mobileSummaryOpen && selectedFlavors.length > 0 && (
+          <div className="mb-2.5 max-h-36 overflow-y-auto space-y-1.5 pb-2 border-b border-white/15">
+            {selectedFlavors.map((f) => {
+              const chocOpt = getChocolateTypeOption(f.chocolateType);
+              return (
                 <div
-                  style={{ width: `${fillPercent}%` }}
-                  className="h-full rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] transition-all duration-300"
-                />
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={onBoxAdded}
-              className="w-full px-4 py-3 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] font-black text-xs shadow-xl flex items-center justify-between cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4" />
+                  key={`${f.productId}-${f.chocolateType || 'std'}`}
+                  className="flex items-center justify-between gap-2 text-[11px] bg-white/8 rounded-lg px-2.5 py-1.5"
+                >
+                  <span className="truncate font-semibold">
+                    {tLoc(f.nameSnapshot, lang)}
+                    {chocOpt && (
+                      <span className="text-[#E5C282] ms-1">({tLoc(chocOpt.shortName, lang)})</span>
+                    )}
+                  </span>
+                  <span className="font-bold text-[#E5C282] shrink-0">
+                    {f.pieces} {lang === 'ar' ? 'قطعة' : 'pcs'} · {formatWeight(f.grams, lang)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {isBoxReady ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs px-0.5">
+              <button
+                type="button"
+                onClick={() => setMobileSummaryOpen((v) => !v)}
+                className="font-bold text-emerald-400 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
                 <span>
                   {lang === 'ar'
-                    ? `${boxesInCartCount} علبة جاهزة في السلة`
-                    : `${boxesInCartCount} Box${boxesInCartCount > 1 ? 'es' : ''} Ready in Cart`}
+                    ? `جاهزة (${formatWeight(filledGrams, lang)} · ${totalPieces} قطعة)`
+                    : `Ready (${formatWeight(filledGrams, lang)} · ${totalPieces} pcs)`}
                 </span>
+                {mobileSummaryOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-white/70" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5 text-white/70" />
+                )}
+              </button>
+              {showPrices && (
+                <span className="font-extrabold text-[#E5C282]" dir="ltr">
+                  {formatUsd(totalBoxCost)}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-12 gap-2">
+              <button
+                type="button"
+                onClick={() => handleAddBoxToCart(false)}
+                className="col-span-5 py-2.5 px-2 rounded-xl bg-white/12 border border-white/20 text-[#FAF4EC] text-xs font-bold inline-flex items-center justify-center gap-1 active:scale-[0.98] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{lang === 'ar' ? 'علبة أخرى' : 'Another Box'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAddBoxToCart(true)}
+                className="col-span-7 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span>{lang === 'ar' ? 'أضف وأتمم الطلب' : 'Add & Checkout'}</span>
+              </button>
+            </div>
+          </div>
+        ) : filledGrams > 0 ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setMobileSummaryOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 font-bold text-[#FAF4EC] cursor-pointer min-w-0"
+              >
+                <span className="truncate">
+                  {formatWeight(filledGrams, lang)} / {formatWeight(targetGrams, lang)}
+                </span>
+                <span className="text-[11px] text-[#E5C282] font-semibold shrink-0">
+                  ({lang === 'ar' ? `متبقي ~${formatWeight(remainingGrams, lang)}` : `~${formatWeight(remainingGrams, lang)} left`})
+                </span>
+                {mobileSummaryOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                )}
+              </button>
+              {showPrices && (
+                <span className="font-extrabold text-[#E5C282] shrink-0" dir="ltr">
+                  {formatUsd(totalBoxCost)}
+                </span>
+              )}
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+              <div
+                style={{ width: `${fillPercent}%` }}
+                className="h-full rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] transition-all duration-300"
+              />
+            </div>
+          </div>
+        ) : boxesInCartCount > 0 ? (
+          <button
+            type="button"
+            onClick={onBoxAdded}
+            className="w-full px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] font-black text-xs shadow-md flex items-center justify-between cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShoppingBag className="w-4 h-4" />
+              <span>
+                {lang === 'ar'
+                  ? `${boxesInCartCount} علبة جاهزة في السلة`
+                  : `${boxesInCartCount} Box${boxesInCartCount > 1 ? 'es' : ''} Ready in Cart`}
               </span>
-              <span>{lang === 'ar' ? 'الذهاب للدفع ←' : 'Go to Checkout →'}</span>
+            </span>
+            <span>{lang === 'ar' ? 'الذهاب للدفع ←' : 'Go to Checkout →'}</span>
+          </button>
+        ) : (
+          <div className="flex items-center justify-between text-xs px-0.5">
+            <span className="font-bold text-[#FAF4EC]">
+              {lang === 'ar'
+                ? `اختر نكهات علبتك (${formatWeight(targetGrams, lang)})`
+                : `Pick flavors for your ${formatWeight(targetGrams, lang)} box`}
+            </span>
+            <button
+              type="button"
+              onClick={() => scrollToStep('builder-step-1')}
+              className="text-[11px] font-bold text-[#E5C282] underline cursor-pointer"
+            >
+              {lang === 'ar' ? 'تغيير الوزن' : 'Size'}
             </button>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
