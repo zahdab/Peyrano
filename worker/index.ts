@@ -39,6 +39,7 @@ import type {
   CustomBoxOrderItem,
   DeliveryZone,
   Order,
+  OrderPackingProgress,
   OrderStatus,
   PackagingOption,
   PaymentMethod,
@@ -467,6 +468,162 @@ async function sendPeriodicStaffWhatsappSummary(env: WorkerEnv) {
   return { ok: sentCount > 0, mode: 'cloud_api', sentCount, quota: nextQuota, summaryText };
 }
 
+async function dispatchPackingCompletedAlert(
+  env: WorkerEnv,
+  order: Order,
+  settings: StoreSettings,
+  packedBy: string,
+  packingNotes?: string,
+) {
+  const recipients = Array.from(
+    new Set(
+      [
+        DEFAULT_NOTIFICATION_EMAIL,
+        settings.notificationEmail?.trim(),
+        settings.adminEmail?.trim(),
+      ].filter((e): e is string => Boolean(e && e.includes('@'))),
+    ),
+  );
+  const summaryText = `Order ${order.id} (${order.customer.name} · ${(order.totalWeightGrams / 1000).toFixed(2)} kg) packed by ${packedBy || 'Box Packer'}${packingNotes ? ` — Note: ${packingNotes}` : ''}. Status updated to Ready / Out for Delivery.`;
+
+  if (!env.RESEND_API_KEY) {
+    await saveNotificationLog(env.DB, {
+      channel: 'email',
+      kind: 'packing_completed',
+      recipient: recipients.join(', '),
+      summary: summaryText,
+      status: 'logged',
+    });
+    return;
+  }
+
+  const from = env.EMAIL_FROM || 'Peyrano Chocolate Factory <orders@pyrano.com>';
+  const html = `
+    <h2>Order Packed &amp; Ready — ${order.id}</h2>
+    <p><strong>Customer:</strong> ${order.customer.name}</p>
+    <p><strong>Packed By:</strong> ${packedBy || 'Box Packer'}</p>
+    <p><strong>Total Weight:</strong> ${(order.totalWeightGrams / 1000).toFixed(2)} kg</p>
+    <p><strong>Fulfillment:</strong> ${order.fulfillmentMethod === 'pickup' ? 'Tayyouneh Showroom Pickup' : `Delivery (${order.customer.area || ''})`}</p>
+    ${packingNotes ? `<p><strong>Packer Note:</strong> ${packingNotes}</p>` : ''}
+    <p><strong>Order Status:</strong> Automatically updated to <strong>Ready / Out for Delivery</strong>.</p>
+  `;
+
+  let delivered = false;
+  for (const to of recipients) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject: `[Peyrano Packed ✓] Order ${order.id} ready (${packedBy || 'Packer'})`,
+          html,
+        }),
+      });
+      if (res.ok) delivered = true;
+    } catch {
+      // keep non-fatal
+    }
+  }
+
+  await saveNotificationLog(env.DB, {
+    channel: 'email',
+    kind: 'packing_completed',
+    recipient: recipients.join(', '),
+    summary: summaryText,
+    status: delivered ? 'sent' : 'failed',
+  });
+}
+
+function sanitizeOrderForPublicPacking(
+  order: Order,
+  store: Awaited<ReturnType<typeof loadPublicStoreData>>,
+) {
+  const zone = store.deliveryZones.find((z) => z.id === order.deliveryZoneId);
+  const prodMap = new Map(store.products.map((p) => [p.id, p]));
+  const referencedProducts: Record<
+    string,
+    {
+      id: string;
+      imageUrl: string;
+      pieceWeightGrams?: number;
+      defaultChocolateType?: ChocolateTypeId;
+      categoryId: string;
+      subcategoryId: string;
+    }
+  > = {};
+
+  // Strip all prices from the public packer view
+  const sanitizedItems = order.items.map((item) => {
+    if (item.type === 'custom_box') {
+      return {
+        ...item,
+        packagingSurchargeUsd: 0,
+        computedSubtotalUsd: 0,
+        flavors: item.flavors.map((f) => {
+          const p = prodMap.get(f.productId);
+          if (p) {
+            referencedProducts[p.id] = {
+              id: p.id,
+              imageUrl: p.imageUrl,
+              pieceWeightGrams: p.pieceWeightGrams,
+              defaultChocolateType: p.defaultChocolateType,
+              categoryId: p.categoryId,
+              subcategoryId: p.subcategoryId,
+            };
+          }
+          return {
+            ...f,
+            imageUrl: f.imageUrl || p?.imageUrl,
+            unitPricePer100g: 0,
+          };
+        }),
+      };
+    }
+    const p = prodMap.get(item.productId);
+    if (p) {
+      referencedProducts[p.id] = {
+        id: p.id,
+        imageUrl: p.imageUrl,
+        pieceWeightGrams: p.pieceWeightGrams,
+        defaultChocolateType: p.defaultChocolateType,
+        categoryId: p.categoryId,
+        subcategoryId: p.subcategoryId,
+      };
+    }
+    return {
+      ...item,
+      imageUrl: item.imageUrl || p?.imageUrl,
+      unitPriceUsd: 0,
+      computedSubtotalUsd: 0,
+    };
+  });
+
+  return {
+    order: {
+      id: order.id,
+      createdAt: order.createdAt,
+      status: order.status,
+      fulfillmentMethod: order.fulfillmentMethod,
+      totalWeightGrams: order.totalWeightGrams,
+      deliveryZoneName: zone?.name,
+      items: sanitizedItems,
+      packing: order.packing || { checkedKeys: [] },
+      customer: {
+        name: order.customer.name,
+        area: order.customer.area,
+        preferredDate: order.customer.preferredDate,
+        notes: order.customer.notes,
+      },
+    },
+    products: Object.values(referencedProducts),
+  };
+}
+
 async function sendEndOfDayEmailSummary(env: WorkerEnv) {
   const snap = await computeOperationalSnapshot(env.DB);
   const recipients = Array.from(
@@ -692,6 +849,111 @@ export default {
           orderId: result.order.id,
           whishReference: result.order.whishReference,
         });
+      }
+
+      // ------------------------------------------------------------------
+      // PUBLIC ONLINE PACKING FORM (NO ADMIN LOGIN — GATED BY ORDER TOKEN)
+      // GET   /api/pack/:orderId/:token
+      // PATCH /api/pack/:orderId/:token/progress
+      // POST  /api/pack/:orderId/:token/complete
+      // ------------------------------------------------------------------
+      const publicPackMatch = pathname.match(
+        /^\/api\/pack\/([^/]+)\/([^/]+)(?:\/(progress|complete))?$/,
+      );
+      if (publicPackMatch) {
+        const orderId = decodeURIComponent(publicPackMatch[1]);
+        const token = decodeURIComponent(publicPackMatch[2]);
+        const action = publicPackMatch[3] || '';
+
+        const order = await findOrderById(env.DB, orderId);
+        if (
+          !order ||
+          !order.packingToken ||
+          !(await timingSafeEqualStrings(token, order.packingToken))
+        ) {
+          return json({ error: 'Invalid or expired packing slip link' }, 404);
+        }
+
+        if (!action && method === 'GET') {
+          const store = await loadPublicStoreData(env.DB, true);
+          return json(sanitizeOrderForPublicPacking(order, store));
+        }
+
+        if (action === 'progress' && method === 'PATCH') {
+          const body = (await request.json()) as Partial<OrderPackingProgress>;
+          const prev = order.packing || { checkedKeys: [] };
+          const nextPacking: OrderPackingProgress = {
+            ...prev,
+            checkedKeys: Array.isArray(body.checkedKeys)
+              ? body.checkedKeys.map(String).slice(0, 500)
+              : prev.checkedKeys,
+            modificationsConfirmed:
+              typeof body.modificationsConfirmed === 'boolean'
+                ? body.modificationsConfirmed
+                : prev.modificationsConfirmed,
+            packedBy:
+              typeof body.packedBy === 'string' ? body.packedBy.trim().slice(0, 80) : prev.packedBy,
+            packingNotes:
+              typeof body.packingNotes === 'string'
+                ? body.packingNotes.trim().slice(0, 400)
+                : prev.packingNotes,
+          };
+
+          // Automatically move 'new' or 'confirmed' orders into 'preparing' once packer starts checking items
+          const shouldAutoPrepare =
+            nextPacking.checkedKeys.length > 0 &&
+            (order.status === 'new' || order.status === 'confirmed');
+          const nextStatus: OrderStatus = shouldAutoPrepare ? 'preparing' : order.status;
+
+          await env.DB.prepare('UPDATE orders SET packing_json = ?, status = ? WHERE id = ?')
+            .bind(JSON.stringify(nextPacking), nextStatus, order.id)
+            .run();
+
+          return json({ ok: true, status: nextStatus, packing: nextPacking });
+        }
+
+        if (action === 'complete' && method === 'POST') {
+          const body = (await request.json().catch(() => ({}))) as Partial<OrderPackingProgress>;
+          const prev = order.packing || { checkedKeys: [] };
+          const packedBy = (body.packedBy ?? prev.packedBy ?? '').trim().slice(0, 80);
+          const packingNotes = (body.packingNotes ?? prev.packingNotes ?? '').trim().slice(0, 400);
+          const packedAt = new Date().toISOString();
+
+          const nextPacking: OrderPackingProgress = {
+            checkedKeys: Array.isArray(body.checkedKeys)
+              ? body.checkedKeys.map(String).slice(0, 500)
+              : prev.checkedKeys,
+            modificationsConfirmed: true,
+            packedBy: packedBy || undefined,
+            packedAt,
+            packingNotes: packingNotes || undefined,
+          };
+
+          // Advance status to 'ready_or_delivering' unless already completed/cancelled
+          const nextStatus: OrderStatus =
+            order.status === 'completed' || order.status === 'cancelled'
+              ? order.status
+              : 'ready_or_delivering';
+
+          await env.DB.prepare('UPDATE orders SET packing_json = ?, status = ? WHERE id = ?')
+            .bind(JSON.stringify(nextPacking), nextStatus, order.id)
+            .run();
+
+          const store = await loadPublicStoreData(env.DB, true);
+          ctx.waitUntil(
+            dispatchPackingCompletedAlert(
+              env,
+              { ...order, status: nextStatus, packing: nextPacking },
+              store.settings,
+              packedBy,
+              packingNotes || undefined,
+            ),
+          );
+
+          return json({ ok: true, status: nextStatus, packing: nextPacking });
+        }
+
+        return json({ error: 'Method not allowed' }, 405);
       }
 
       // ------------------------------------------------------------------
@@ -944,6 +1206,7 @@ export default {
           whishExternalId: whishExternalNumericId ? String(whishExternalNumericId) : undefined,
           whishReference: paymentMethod === 'whish' ? payload.whishReference?.trim() || undefined : undefined,
           whishReceiptUrl: paymentMethod === 'whish' ? payload.whishReceiptUrl || undefined : undefined,
+          packingToken: randomHex(12),
           totalWeightGrams,
           items: verifiedItems,
           deliveryZoneId: zone?.id,
@@ -978,9 +1241,10 @@ export default {
           `INSERT INTO orders (
             id, created_at, status, placed_with_prices_hidden, fulfillment_method,
             payment_method, payment_status, whish_external_id, whish_reference, whish_receipt_url,
+            packing_token, packing_json,
             total_weight_grams, items_json, delivery_zone_id, delivery_fee_usd,
             internal_estimate_total_usd, customer_json, user_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             order.id,
@@ -993,6 +1257,8 @@ export default {
             order.whishExternalId ?? null,
             order.whishReference ?? null,
             order.whishReceiptUrl ?? null,
+            order.packingToken ?? null,
+            null,
             order.totalWeightGrams,
             JSON.stringify(order.items),
             order.deliveryZoneId ?? null,
@@ -1533,6 +1799,25 @@ export default {
             .bind(body.paymentStatus, orderId)
             .run();
           return json({ ok: true });
+        }
+
+        const orderPackingLinkMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/packing-link$/);
+        if (orderPackingLinkMatch && method === 'POST') {
+          const orderId = decodeURIComponent(orderPackingLinkMatch[1]);
+          const order = await findOrderById(env.DB, orderId);
+          if (!order) return json({ error: 'Order not found' }, 404);
+          let token = order.packingToken;
+          if (!token) {
+            token = randomHex(12);
+            await env.DB.prepare('UPDATE orders SET packing_token = ? WHERE id = ?')
+              .bind(token, order.id)
+              .run();
+          }
+          return json({
+            ok: true,
+            token,
+            url: `${url.origin}/pack/${encodeURIComponent(order.id)}/${encodeURIComponent(token)}`,
+          });
         }
 
         const orderVerifyWhishMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/verify-whish$/);

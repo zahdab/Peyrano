@@ -215,6 +215,39 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
 
         {/* Scrollable Modal Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Online Packing Form Completion / Progress Banner */}
+          {order.packing?.packedAt ? (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-extrabold inline-flex items-center gap-1.5 text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>
+                    {isAr
+                      ? `تمت التعبئة أونلاين ✓${order.packing.packedBy ? ` — بواسطة ${order.packing.packedBy}` : ''}`
+                      : `Packed via Online Form ✓${order.packing.packedBy ? ` — by ${order.packing.packedBy}` : ''}`}
+                  </span>
+                </p>
+                {order.packing.packingNotes && (
+                  <p className="text-emerald-900">
+                    <strong>{isAr ? 'ملاحظة الموظف: ' : 'Packer Note: '}</strong>
+                    {order.packing.packingNotes}
+                  </p>
+                )}
+              </div>
+              <span className="text-[11px] font-mono text-emerald-800" dir="ltr">
+                {new Date(order.packing.packedAt).toLocaleString()}
+              </span>
+            </div>
+          ) : order.packing?.checkedKeys?.length ? (
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold flex items-center justify-between gap-2">
+              <span>
+                {isAr
+                  ? `جاري التعبئة أونلاين (${order.packing.checkedKeys.length} أصناف تم تأكيدها)${order.packing.packedBy ? ` · ${order.packing.packedBy}` : ''}`
+                  : `Packing in progress online (${order.packing.checkedKeys.length} items checked)${order.packing.packedBy ? ` · ${order.packing.packedBy}` : ''}`}
+              </span>
+            </div>
+          ) : null}
+
           {/* Whish Transfer Reference & Receipt */}
           {order.paymentMethod === 'whish' && (order.whishReference || order.whishReceiptUrl) && (
             <div className="p-3.5 rounded-2xl bg-[#FFF4F6] border border-[#D61F4B]/25 flex flex-wrap items-center justify-between gap-3 text-xs">

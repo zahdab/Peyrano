@@ -124,11 +124,19 @@ export interface UserAccount {
 export interface NotificationLogRecord {
   id: string;
   channel: 'whatsapp' | 'email';
-  kind: 'periodic_summary' | 'eod_summary' | 'order_alert';
+  kind: 'periodic_summary' | 'eod_summary' | 'order_alert' | 'packing_completed';
   recipient: string;
   summary: string;
   status: 'sent' | 'logged' | 'locked' | 'failed';
   createdAt: string;
+}
+
+export interface OrderPackingProgress {
+  checkedKeys: string[];
+  modificationsConfirmed?: boolean;
+  packedBy?: string;
+  packedAt?: string;
+  packingNotes?: string;
 }
 
 export interface CustomBoxFlavorSelection {
@@ -193,6 +201,8 @@ export interface Order {
   whishExternalId?: string;
   whishReference?: string;
   whishReceiptUrl?: string;
+  packingToken?: string;
+  packing?: OrderPackingProgress;
   totalWeightGrams: number;
   items: CartItem[];
   deliveryZoneId?: string;

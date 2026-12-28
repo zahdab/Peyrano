@@ -1,9 +1,12 @@
 import type {
   CartItem,
   Category,
+  ChocolateTypeId,
   DeliveryZone,
+  LocalizedText,
   NotificationLogRecord,
   Order,
+  OrderPackingProgress,
   OrderStatus,
   PackagingOption,
   PaymentMethod,
@@ -51,6 +54,33 @@ export interface CustomerAuthMeResponse {
   authenticated: boolean;
   user: UserAccount | null;
   googleSsoEnabled: boolean;
+}
+
+export interface PublicPackingOrderPayload {
+  order: {
+    id: string;
+    createdAt: string;
+    status: OrderStatus;
+    fulfillmentMethod: 'delivery' | 'pickup';
+    totalWeightGrams: number;
+    deliveryZoneName?: LocalizedText;
+    items: CartItem[];
+    packing: OrderPackingProgress;
+    customer: {
+      name: string;
+      area?: string;
+      preferredDate?: string;
+      notes?: string;
+    };
+  };
+  products: Array<{
+    id: string;
+    imageUrl: string;
+    pieceWeightGrams?: number;
+    defaultChocolateType?: ChocolateTypeId;
+    categoryId: string;
+    subcategoryId: string;
+  }>;
 }
 
 export interface WhatsappMessageRecord {
@@ -131,6 +161,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ orderId }),
     }),
+
+  // Public Online Packing Form (no admin login — token-authenticated)
+  fetchPublicPackingOrder: (orderId: string, token: string) =>
+    apiJson<PublicPackingOrderPayload>(
+      `/api/pack/${encodeURIComponent(orderId)}/${encodeURIComponent(token)}`,
+    ),
+  savePackingProgress: (orderId: string, token: string, payload: Partial<OrderPackingProgress>) =>
+    apiJson<{ ok: boolean; status: OrderStatus; packing: OrderPackingProgress }>(
+      `/api/pack/${encodeURIComponent(orderId)}/${encodeURIComponent(token)}/progress`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    ),
+  completePublicPacking: (orderId: string, token: string, payload: Partial<OrderPackingProgress>) =>
+    apiJson<{ ok: boolean; status: OrderStatus; packing: OrderPackingProgress }>(
+      `/api/pack/${encodeURIComponent(orderId)}/${encodeURIComponent(token)}/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   submitContactInquiry: (payload: {
     topic: string;
@@ -244,6 +296,13 @@ export const api = {
     }>(`/api/admin/orders/${encodeURIComponent(orderId)}/verify-whish`, {
       method: 'POST',
     }),
+  createOrderPackingLink: (orderId: string) =>
+    apiJson<{ ok: boolean; token: string; url: string }>(
+      `/api/admin/orders/${encodeURIComponent(orderId)}/packing-link`,
+      {
+        method: 'POST',
+      },
+    ),
   markInquiryReplied: (id: string, status: 'new' | 'replied') =>
     apiJson<{ ok: boolean }>(`/api/admin/inquiries/${encodeURIComponent(id)}`, {
       method: 'PATCH',

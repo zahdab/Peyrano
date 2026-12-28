@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -89,6 +89,7 @@ import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { AdminOrderDetailModal } from './AdminOrderDetailModal';
 import { AdminPackingSlipModal } from './AdminPackingSlipModal';
 import { AdminWhatsappDrawer } from './AdminWhatsappDrawer';
+import { PRACTICE_PACK_RESULT_KEY } from './PublicPackingFormPage';
 import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
@@ -188,6 +189,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     dbConnected,
     lang,
     toggleLang,
+    loadAdminBootstrap,
     updateSettings,
     updateSiteMedia,
     upsertCategory,
@@ -221,6 +223,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [packingSlipOrder, setPackingSlipOrder] = useState<Order | null>(null);
   const [syncingWhishOrderId, setSyncingWhishOrderId] = useState<string | null>(null);
   const [whishSyncNotice, setWhishSyncNotice] = useState<string>('');
+  const [packingAlerts, setPackingAlerts] = useState<
+    Array<{ id: string; orderId: string; customerName: string; packedBy?: string; packedAt: string }>
+  >([]);
+  const seenPackedRef = useRef<Set<string> | null>(null);
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'status'; order: Order; nextStatus: OrderStatus }
     | { kind: 'payment'; order: Order; nextPayment: Order['paymentStatus'] }
@@ -293,6 +299,118 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     }, 15000);
     return () => window.clearInterval(timer);
   }, [trainingMode, autoPopEnabled, isAr]);
+
+  // Detect newly completed online packing forms on live orders & poll every 20s
+  useEffect(() => {
+    if (trainingMode) return;
+    if (seenPackedRef.current === null) {
+      const initial = new Set<string>();
+      data.orders.forEach((o) => {
+        if (o.packing?.packedAt) initial.add(`${o.id}:${o.packing.packedAt}`);
+      });
+      seenPackedRef.current = initial;
+      return;
+    }
+
+    const newlyPacked: Array<{
+      id: string;
+      orderId: string;
+      customerName: string;
+      packedBy?: string;
+      packedAt: string;
+    }> = [];
+
+    data.orders.forEach((o) => {
+      if (!o.packing?.packedAt) return;
+      const key = `${o.id}:${o.packing.packedAt}`;
+      if (!seenPackedRef.current!.has(key)) {
+        seenPackedRef.current!.add(key);
+        newlyPacked.push({
+          id: key,
+          orderId: o.id,
+          customerName: o.customer.name,
+          packedBy: o.packing.packedBy,
+          packedAt: o.packing.packedAt,
+        });
+      }
+    });
+
+    if (newlyPacked.length > 0) {
+      playTrainingChime();
+      setPackingAlerts((prev) => [...newlyPacked, ...prev].slice(0, 6));
+    }
+  }, [data.orders, trainingMode]);
+
+  useEffect(() => {
+    if (trainingMode) return;
+    const poll = () => {
+      if (document.visibilityState === 'visible') {
+        loadAdminBootstrap().catch(() => {});
+      }
+    };
+    const interval = window.setInterval(poll, 20000);
+    window.addEventListener('focus', poll);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', poll);
+    };
+  }, [trainingMode, loadAdminBootstrap]);
+
+  // Listen for Training Mode online packing completions from another tab
+  useEffect(() => {
+    if (!trainingMode) return;
+    const syncPracticePacking = () => {
+      try {
+        const raw = localStorage.getItem(PRACTICE_PACK_RESULT_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          orderId: string;
+          status: OrderStatus;
+          packing: Order['packing'];
+          ts: number;
+        };
+        if (!parsed?.orderId || !parsed.packing?.packedAt) return;
+        setTrainingOrders((prev) => {
+          const target = prev.find((o) => o.id === parsed.orderId);
+          if (!target || target.packing?.packedAt === parsed.packing?.packedAt) return prev;
+          playTrainingChime();
+          setPackingAlerts((alerts) => {
+            const alertId = `${parsed.orderId}:${parsed.packing!.packedAt}`;
+            if (alerts.some((a) => a.id === alertId)) return alerts;
+            return [
+              {
+                id: alertId,
+                orderId: parsed.orderId,
+                customerName: target.customer.name,
+                packedBy: parsed.packing?.packedBy,
+                packedAt: parsed.packing!.packedAt!,
+              },
+              ...alerts,
+            ].slice(0, 6);
+          });
+          setTrainingProgress((p) => ({ ...p, advancedStatus: true }));
+          return prev.map((o) =>
+            o.id === parsed.orderId
+              ? { ...o, status: parsed.status, packing: parsed.packing }
+              : o,
+          );
+        });
+      } catch {
+        // ignore
+      }
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PRACTICE_PACK_RESULT_KEY) syncPracticePacking();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', syncPracticePacking);
+    syncPracticePacking();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', syncPracticePacking);
+    };
+  }, [trainingMode]);
 
   const activeOrders = trainingMode ? trainingOrders : data.orders;
 
@@ -862,6 +980,53 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       {/* ===================================================================== */}
       {tab === 'orders' && (
         <div className="space-y-6">
+          {/* LIVE PACKING COMPLETED NOTIFICATIONS FROM ONLINE PACKING FORM */}
+          {packingAlerts.length > 0 && (
+            <div className="space-y-2">
+              {packingAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className="rounded-2xl bg-emerald-600 text-white px-4 py-3.5 shadow-lg flex flex-wrap items-center justify-between gap-3 animate-card-in"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-100 shrink-0" />
+                    <div className="text-xs sm:text-sm">
+                      <p className="font-extrabold">
+                        {isAr
+                          ? `تمت تعبئة الطلب ${alert.orderId} (${alert.customerName})${alert.packedBy ? ` بواسطة ${alert.packedBy}` : ''} ✓`
+                          : `Order ${alert.orderId} (${alert.customerName}) Packed${alert.packedBy ? ` by ${alert.packedBy}` : ''} ✓`}
+                      </p>
+                      <p className="text-[11px] text-emerald-100">
+                        {isAr
+                          ? 'تم تحديث حالة الطلب تلقائياً إلى «جاهز / قيد التوصيل»'
+                          : 'Order status automatically updated to Ready / Out for Delivery'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDetailOrderId(alert.orderId)}
+                      className="px-3 py-1.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-extrabold transition cursor-pointer"
+                    >
+                      {isAr ? 'عرض الطلب' : 'View Order'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPackingAlerts((prev) => prev.filter((a) => a.id !== alert.id))
+                      }
+                      aria-label="Dismiss packing alert"
+                      className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* STAFF TRAINING MODE CONTROL BANNER */}
           {trainingMode && (
             <div className="rounded-3xl bg-gradient-to-br from-violet-950 via-[#2A1747] to-[#1E1338] text-white p-5 sm:p-6 border-2 border-violet-400/50 shadow-xl space-y-4 animate-card-in">
@@ -1322,6 +1487,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stMeta.pill}`}>
                           {isAr ? stMeta.ar : stMeta.en}
                         </span>
+
+                        {order.packing?.packedAt ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-600 text-white shadow-xs">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>
+                              {isAr
+                                ? `تمت التعبئة${order.packing.packedBy ? ` · ${order.packing.packedBy}` : ''}`
+                                : `Packed${order.packing.packedBy ? ` · ${order.packing.packedBy}` : ''}`}
+                            </span>
+                          </span>
+                        ) : order.packing?.checkedKeys?.length ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                            <span>
+                              {isAr
+                                ? `قيد التعبئة (${order.packing.checkedKeys.length})`
+                                : `Packing (${order.packing.checkedKeys.length})`}
+                            </span>
+                          </span>
+                        ) : null}
 
                         {hasGift && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--accent)]">

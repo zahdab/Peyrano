@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS orders (
   whish_external_id TEXT,
   whish_reference TEXT,
   whish_receipt_url TEXT,
+  packing_token TEXT,
+  packing_json TEXT,
   total_weight_grams INTEGER NOT NULL,
   items_json TEXT NOT NULL,
   delivery_zone_id TEXT,

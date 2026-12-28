@@ -13,6 +13,7 @@ import type {
   DeliveryZone,
   NotificationLogRecord,
   Order,
+  OrderPackingProgress,
   OrderStatus,
   PackagingOption,
   PaymentStatus,
@@ -186,6 +187,8 @@ const SCHEMA_STATEMENTS = [
     whish_external_id TEXT,
     whish_reference TEXT,
     whish_receipt_url TEXT,
+    packing_token TEXT,
+    packing_json TEXT,
     total_weight_grams INTEGER NOT NULL,
     items_json TEXT NOT NULL,
     delivery_zone_id TEXT,
@@ -270,6 +273,8 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
         'ALTER TABLE products ADD COLUMN default_chocolate_type TEXT',
         'ALTER TABLE orders ADD COLUMN user_id TEXT',
         'ALTER TABLE orders ADD COLUMN whish_external_id TEXT',
+        'ALTER TABLE orders ADD COLUMN packing_token TEXT',
+        'ALTER TABLE orders ADD COLUMN packing_json TEXT',
       ]) {
         try {
           await db.prepare(alterSql).run();
@@ -552,6 +557,14 @@ export async function loadAllOrders(db: D1Database): Promise<Order[]> {
 }
 
 function mapOrderRow(r: Record<string, unknown>): Order {
+  let packing: OrderPackingProgress | undefined;
+  if (r.packing_json) {
+    try {
+      packing = JSON.parse(String(r.packing_json)) as OrderPackingProgress;
+    } catch {
+      packing = undefined;
+    }
+  }
   return {
     id: String(r.id),
     userId: r.user_id ? String(r.user_id) : undefined,
@@ -564,6 +577,8 @@ function mapOrderRow(r: Record<string, unknown>): Order {
     whishExternalId: r.whish_external_id ? String(r.whish_external_id) : undefined,
     whishReference: r.whish_reference ? String(r.whish_reference) : undefined,
     whishReceiptUrl: r.whish_receipt_url ? String(r.whish_receipt_url) : undefined,
+    packingToken: r.packing_token ? String(r.packing_token) : undefined,
+    packing,
     totalWeightGrams: Number(r.total_weight_grams || 0),
     items: JSON.parse(String(r.items_json || '[]')),
     deliveryZoneId: r.delivery_zone_id ? String(r.delivery_zone_id) : undefined,
@@ -685,7 +700,9 @@ export async function loadNotificationLogs(db: D1Database): Promise<Notification
         ? 'eod_summary'
         : r.kind === 'order_alert'
           ? 'order_alert'
-          : 'periodic_summary',
+          : r.kind === 'packing_completed'
+            ? 'packing_completed'
+            : 'periodic_summary',
     recipient: String(r.recipient || ''),
     summary: String(r.summary || ''),
     status:

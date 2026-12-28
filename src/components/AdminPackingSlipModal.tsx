@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
+  ExternalLink,
   FileText,
   Gift,
   Image as ImageIcon,
+  Link2,
   Loader2,
+  MessageCircle,
   Package,
   Printer,
   Receipt,
@@ -12,6 +17,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { api } from '../api/client';
 import type { DeliveryZone, Language, Order, Product } from '../types';
 import {
   computeBoxTotalPieces,
@@ -20,6 +26,7 @@ import {
   tLoc,
 } from '../utils/calculations';
 import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
+import { PRACTICE_PACK_PREFIX } from './PublicPackingFormPage';
 
 interface AdminPackingSlipModalProps {
   order: Order | null;
@@ -46,12 +53,17 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
   const [showPhotos, setShowPhotos] = useState(true);
   const [savingPdf, setSavingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [shareUrl, setShareUrl] = useState('');
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (order) {
       setSlipLang(lang);
       setPdfError('');
+      setShareUrl('');
+      setCopiedLink(false);
     }
   }, [order?.id, lang]);
 
@@ -95,6 +107,88 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
     window.requestAnimationFrame(() => {
       window.print();
     });
+  };
+
+  const resolveOnlinePackingUrl = async (): Promise<string | null> => {
+    if (!order) return null;
+    setCreatingLink(true);
+    setPdfError('');
+    try {
+      let baseUrl = shareUrl;
+      if (trainingMode) {
+        const referencedIds = new Set<string>();
+        order.items.forEach((item) => {
+          if (item.type === 'custom_box') {
+            item.flavors.forEach((f) => referencedIds.add(f.productId));
+          } else {
+            referencedIds.add(item.productId);
+          }
+        });
+        const slimProducts = products
+          .filter((p) => referencedIds.has(p.id))
+          .map((p) => ({
+            id: p.id,
+            imageUrl: p.imageUrl,
+            pieceWeightGrams: p.pieceWeightGrams,
+            defaultChocolateType: p.defaultChocolateType,
+            categoryId: p.categoryId,
+            subcategoryId: p.subcategoryId,
+          }));
+        localStorage.setItem(
+          `${PRACTICE_PACK_PREFIX}${order.id}`,
+          JSON.stringify({
+            order,
+            deliveryZoneName: zone?.name,
+            products: slimProducts,
+          }),
+        );
+        baseUrl = `${window.location.origin}/pack/${encodeURIComponent(order.id)}/practice`;
+      } else if (!baseUrl) {
+        const res = await api.createOrderPackingLink(order.id);
+        baseUrl = res.url;
+      }
+      setShareUrl(baseUrl);
+      return `${baseUrl}?lang=${slipLang}`;
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذر إنشاء رابط التعبئة الأونلاين.'
+            : 'Could not generate online packing form link.',
+      );
+      return null;
+    } finally {
+      setCreatingLink(false);
+    }
+  };
+
+  const handleCopyOnlineLink = async () => {
+    const fullUrl = await resolveOnlinePackingUrl();
+    if (!fullUrl) return;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2600);
+    } catch {
+      // fallback if clipboard permission blocked
+      window.prompt(isAr ? 'انسخ رابط استمارة التعبئة:' : 'Copy packing form link:', fullUrl);
+    }
+  };
+
+  const handleSendLinkWhatsapp = async () => {
+    const fullUrl = await resolveOnlinePackingUrl();
+    if (!fullUrl || !order) return;
+    const msg = isAr
+      ? `استمارة تعبئة الطلب ${order.id} (${order.customer.name} · ${formatWeight(order.totalWeightGrams, 'ar')})\nافتح الرابط لتأكيد القطع والتعديلات وإتمام التعبئة:\n${fullUrl}`
+      : `Packing Form for Order ${order.id} (${order.customer.name} · ${formatWeight(order.totalWeightGrams, 'en')})\nOpen to check off pieces & modifications and mark Packed:\n${fullUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenOnlineForm = async () => {
+    const fullUrl = await resolveOnlinePackingUrl();
+    if (!fullUrl) return;
+    window.open(fullUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleSavePdf = async () => {
@@ -341,6 +435,75 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
             {pdfError}
           </div>
         )}
+
+        {/* Online Interactive Packing Form Share Strip (No Admin Login Required!) */}
+        <div className="no-print px-5 py-3 bg-[#FAF4EC] border-b border-[#D9AA5C]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link2 className="w-4 h-4 text-[#A6722E] shrink-0" />
+            <div className="min-w-0">
+              <span className="font-extrabold text-[#180E09] block">
+                {isAr
+                  ? 'إرسال كاستمارة تعبئة أونلاين لموظف التحضير (بدون تسجيل دخول)'
+                  : 'Send as Interactive Online Packing Form (No Admin Login Needed)'}
+              </span>
+              <span className="text-[11px] text-[#6B5748] block">
+                {isAr
+                  ? 'يؤشّر الموظف على القطع والتعديلات ويضغط «إتمام التعبئة» ليصل إشعار فوري للإدارة وتتحدث الحالة تلقائياً.'
+                  : 'Packer checks off each piece & confirms modifications, then taps Complete to notify Admin & auto-update status.'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={creatingLink}
+              onClick={handleCopyOnlineLink}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold transition cursor-pointer disabled:opacity-50 ${
+                copiedLink
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#180E09] hover:bg-[#352015] text-white'
+              }`}
+            >
+              {creatingLink ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : copiedLink ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {copiedLink
+                  ? isAr
+                    ? 'تم نسخ الرابط ✓'
+                    : 'Link Copied ✓'
+                  : isAr
+                    ? 'نسخ رابط التعبئة'
+                    : 'Copy Form Link'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={creatingLink}
+              onClick={handleSendLinkWhatsapp}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#0D2917] font-extrabold transition cursor-pointer disabled:opacity-50"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إرسال عبر واتساب' : 'Send via WhatsApp'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={creatingLink}
+              onClick={handleOpenOnlineForm}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#EFE7DA] text-[#180E09] border border-[#D9AA5C]/45 font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#A6722E]" />
+              <span>{isAr ? 'فتح الاستمارة' : 'Open Form'}</span>
+            </button>
+          </div>
+        </div>
 
         {/* Scrollable Preview Canvas */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#E8E2D8] flex justify-center items-start">

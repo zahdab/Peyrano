@@ -32,6 +32,11 @@ const ContactPage = lazy(() =>
 const LegalPage = lazy(() =>
   import('./components/LegalPage').then((m) => ({ default: m.LegalPage })),
 );
+const PublicPackingFormPage = lazy(() =>
+  import('./components/PublicPackingFormPage').then((m) => ({
+    default: m.PublicPackingFormPage,
+  })),
+);
 
 const PageLoader: React.FC = () => (
   <div className="min-h-[55vh] flex items-center justify-center p-8">
@@ -135,8 +140,11 @@ const AppShell: React.FC = () => {
     }
   }, [catalogOnly, cartOpen]);
 
+  const isStandalonePackRoute = location.pathname.startsWith('/pack/');
+
   // Scroll to top & update browser tab title per route
   useEffect(() => {
+    if (isStandalonePackRoute) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const titles: Record<string, { en: string; ar: string }> = {
       '/': {
@@ -178,7 +186,7 @@ const AppShell: React.FC = () => {
     };
     const match = titles[location.pathname] || titles['/'];
     document.title = lang === 'ar' ? match.ar : match.en;
-  }, [location.pathname, lang]);
+  }, [location.pathname, lang, isStandalonePackRoute]);
 
   const goToBoxBuilder = (subId?: string, weightKg?: number) => {
     const params = new URLSearchParams();
@@ -191,6 +199,17 @@ const AppShell: React.FC = () => {
   const goToCatalog = (subId?: string) => {
     navigate(subId ? `/catalog?collection=${encodeURIComponent(subId)}` : '/catalog');
   };
+
+  if (isStandalonePackRoute) {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route path="/pack/:orderId/:token" element={<PublicPackingFormPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors duration-300">
