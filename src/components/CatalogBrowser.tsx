@@ -1,7 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Eye, Gift, MessageCircle, Plus, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpDown,
+  BookOpen,
+  Check,
+  ExternalLink,
+  Eye,
+  Gift,
+  MessageCircle,
+  Plus,
+  Search,
+  Share2,
+  X,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import type { Product } from '../types';
+import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import {
   getChocolateTypePrices,
@@ -9,7 +23,6 @@ import {
   PEYRANO_CHOCOLATE_TYPES,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
-import { CardSkeleton } from './Reveal';
 import { SmartImage } from './SmartImage';
 
 interface CatalogBrowserProps {
@@ -37,62 +50,71 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
     onSubcategoryChange?.(subId);
   };
   const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'default' | 'price_asc' | 'price_desc'>('default');
   const [visibleCount, setVisibleCount] = useState<number>(CATALOG_BATCH_SIZE);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const sentinelRef = useRef<HTMLDivElement>(null);
 
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [galleryIdx, setGalleryIdx] = useState(0);
+  const [copiedProductLink, setCopiedProductLink] = useState(false);
 
   const showPrices = data.settings.showPrices;
   const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
+  // Escape closes Quick-View dialog cleanly
+  useEffect(() => {
+    if (!activeProduct) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveProduct(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeProduct]);
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return data.products.filter((p) => {
+    const matched = data.products.filter((p) => {
       if (p.status === 'inactive') return false;
       if (selectedSub !== 'all' && p.subcategoryId !== selectedSub) return false;
-      if (!q) return true;
-      return (
-        p.name.en.toLowerCase().includes(q) ||
-        p.name.ar.toLowerCase().includes(q) ||
-        p.description.en.toLowerCase().includes(q) ||
-        p.description.ar.toLowerCase().includes(q) ||
-        (p.skuCode || '').toLowerCase().includes(q)
-      );
+      return matchesBilingualSearch(query, [
+        p.name.en,
+        p.name.ar,
+        p.description.en,
+        p.description.ar,
+        p.skuCode,
+      ]);
     });
-  }, [data.products, selectedSub, query]);
+
+    if (sortBy === 'default') return matched;
+    const priceOf = (p: Product) =>
+      p.sellingMode === 'unit_bar'
+        ? p.pricePerUnit ?? 0
+        : getEffectivePricePerKg(p, data.settings) / 10;
+    return [...matched].sort((a, b) =>
+      sortBy === 'price_asc' ? priceOf(a) - priceOf(b) : priceOf(b) - priceOf(a),
+    );
+  }, [data.products, data.settings, selectedSub, query, sortBy]);
 
   useEffect(() => {
     setVisibleCount(CATALOG_BATCH_SIZE);
-  }, [selectedSub, query]);
+  }, [selectedSub, query, sortBy]);
 
   const hasMore = visibleCount < filtered.length;
-
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setLoadingMore(true);
-          setTimeout(() => {
-            setVisibleCount((prev) => Math.min(prev + CATALOG_BATCH_SIZE, filtered.length));
-            setLoadingMore(false);
-          }, 220);
-        }
-      },
-      { rootMargin: '280px 0px' },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [hasMore, filtered.length]);
-
   const displayed = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
 
   const openQuickView = (prod: Product) => {
     setActiveProduct(prod);
     setGalleryIdx(0);
+    setCopiedProductLink(false);
+  };
+
+  const handleShareProduct = async (prod: Product) => {
+    const url = `${window.location.origin}/p/${encodeURIComponent(prod.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedProductLink(true);
+      setTimeout(() => setCopiedProductLink(false), 2200);
+    } catch {
+      window.prompt(lang === 'ar' ? 'انسخ رابط المنتج:' : 'Copy product link:', url);
+    }
   };
 
   return (
@@ -109,17 +131,37 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
           </h1>
         </div>
 
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              lang === 'ar' ? 'ابحث بالاسم أو الكود...' : 'Search by name, filling, or SKU...'
-            }
-            className="w-full ps-10 pe-4 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+          <div className="relative flex-1 sm:w-72">
+            <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                lang === 'ar'
+                  ? 'ابحث بالاسم أو الكود (مثل: ملبن، كنافة)...'
+                  : 'Search name, Arabizi (malban, kunafa) or SKU...'
+              }
+              className="w-full ps-10 pe-4 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+
+          {showPrices && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-semibold">
+              <ArrowUpDown className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'default' | 'price_asc' | 'price_desc')}
+                aria-label={lang === 'ar' ? 'ترتيب المنتجات' : 'Sort products'}
+                className="bg-transparent text-[var(--ink-primary)] focus:outline-none cursor-pointer"
+              >
+                <option value="default">{lang === 'ar' ? 'الترتيب الافتراضي' : 'Sort: Featured'}</option>
+                <option value="price_asc">{lang === 'ar' ? 'السعر: من الأقل للأعلى' : 'Price: Low to High'}</option>
+                <option value="price_desc">{lang === 'ar' ? 'السعر: من الأعلى للأقل' : 'Price: High to Low'}</option>
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
@@ -149,14 +191,14 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
         </div>
       )}
 
-      {/* Collection Pills */}
-      <div className="flex flex-wrap gap-2">
+      {/* Single-Row Horizontal Scrollable Collection Pills (Clean on Mobile!) */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
         <button
           type="button"
           onClick={() => handleSelectSub('all')}
-          className={`px-3.5 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+          className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
             selectedSub === 'all'
-              ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
+              ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] shadow-xs'
               : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
           }`}
         >
@@ -167,9 +209,9 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
             key={sub.id}
             type="button"
             onClick={() => handleSelectSub(sub.id)}
-            className={`px-3.5 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+            className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
               selectedSub === sub.id
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent)] text-white shadow-xs'
                 : 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
             }`}
           >
@@ -286,12 +328,10 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
           );
         })}
 
-        {loadingMore &&
-          Array.from({ length: 5 }).map((_, i) => <CardSkeleton key={`sk-cat-${i}`} aspect="aspect-square" />)}
       </div>
 
       {hasMore && (
-        <div ref={sentinelRef} className="pt-4 flex justify-center">
+        <div className="pt-4 flex justify-center">
           <button
             type="button"
             onClick={() => setVisibleCount((prev) => Math.min(prev + CATALOG_BATCH_SIZE, filtered.length))}
@@ -304,9 +344,12 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
         </div>
       )}
 
-      {/* Quick View Lightbox Modal */}
+      {/* Accessible Quick View Lightbox Modal */}
       {activeProduct && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={tLoc(activeProduct.name, lang)}
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setActiveProduct(null)}
         >
@@ -432,7 +475,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                 )}
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 space-y-2">
                 {catalogOnly ? (
                   <a
                     href={buildWhatsappUrl(
@@ -472,6 +515,35 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                     {lang === 'ar' ? 'أضف هذه التشكيلة إلى علبتك الخاصة' : 'Select in Custom Box Builder'}
                   </button>
                 )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleShareProduct(activeProduct)}
+                    className="py-2 px-3 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    {copiedProductLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>{lang === 'ar' ? 'تم النسخ ✓' : 'Link Copied ✓'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>{lang === 'ar' ? 'نسخ رابط المنتج' : 'Share Link'}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <Link
+                    to={`/p/${encodeURIComponent(activeProduct.id)}`}
+                    onClick={() => setActiveProduct(null)}
+                    className="py-2 px-3 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>{lang === 'ar' ? 'صفحة المنتج' : 'Product Page'}</span>
+                  </Link>
+                </div>
               </div>
             </div>
           </div>

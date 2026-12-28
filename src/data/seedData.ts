@@ -450,6 +450,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
     en: 'Peyrano Chocolate Factory (Challouf Est.)',
     ar: 'مصنع بيرانو للشوكولا (مؤسسة شلوف)',
   },
+  lbpRate: 89500,
+  showLbpApprox: false,
   notificationEmail: 'info@pyrano.com',
   staffWhatsappNumbers: ['+961 71 455 565'],
   whatsappSummaryEnabled: true,

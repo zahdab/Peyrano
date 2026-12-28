@@ -202,9 +202,17 @@ export const AccountPage: React.FC = () => {
                   </span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)]">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)]">
                   <Banknote className="w-3 h-3" />
-                  <span>{isAr ? 'الدفع عند الاستلام' : 'Pay on Delivery'}</span>
+                  <span>
+                    {order.fulfillmentMethod === 'pickup'
+                      ? isAr
+                        ? 'الدفع نقداً في المتجر'
+                        : 'Cash at Pickup'
+                      : isAr
+                        ? 'الدفع عند الاستلام'
+                        : 'Pay on Delivery'}
+                  </span>
                 </span>
               )}
             </div>
@@ -390,23 +398,17 @@ export const AccountPage: React.FC = () => {
               : 'My Account & Order History'}
         </h1>
         <p className="text-sm text-[var(--ink-muted)] max-w-2xl">
-          {isAr
-            ? 'سجّل الدخول بحساب Google أو البريد الإلكتروني لمتابعة حالة طلباتك مباشرة وحفظ سجل علبتك، أو تتبع أي طلب عبر رقمه.'
-            : 'Sign in with Google SSO or email to track live order status and view your full Peyrano history — or look up any order as a guest.'}
+          {googleSsoEnabled
+            ? isAr
+              ? 'سجّل الدخول بحساب Google أو البريد الإلكتروني لمتابعة حالة طلباتك مباشرة وحفظ سجل علبتك، أو تتبع أي طلب عبر رقمه.'
+              : 'Sign in with Google or email to track live order status and view your full Peyrano history — or look up any order as a guest.'
+            : isAr
+              ? 'سجّل الدخول ببريدك الإلكتروني لمتابعة حالة طلباتك مباشرة وعرض سجل طلباتك، أو تتبع أي طلب عبر رقمه.'
+              : 'Sign in with your email to track live order status and view your full Peyrano history — or look up any order as a guest.'}
         </p>
       </div>
 
-      {/* SSO Callback Notices */}
-      {ssoParam === 'not_configured' && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-          <span>
-            {isAr
-              ? 'تسجيل الدخول عبر Google SSO جاهز وسيعمل تلقائياً فور إضافة مفاتيح Google في Cloudflare Secrets. يمكنك الآن استخدام البريد الإلكتروني وكلمة المرور.'
-              : 'Google SSO is wired and activates as soon as GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET are added in Cloudflare Secrets. You can sign in or create an account with Email & Password right now.'}
-          </span>
-        </div>
-      )}
+      {/* SSO Callback Notices (Clean customer-facing copy, no internal env var names) */}
       {ssoParam === 'error' && (
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs sm:text-sm flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -551,29 +553,28 @@ export const AccountPage: React.FC = () => {
               </p>
             </div>
 
-            {/* Google SSO Button */}
-            <a
-              href="/api/auth/google"
-              className="w-full py-3 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-bold text-sm flex items-center justify-center gap-2.5 shadow-xs transition"
-            >
-              <GoogleLogoSvg />
-              <span>
-                {isAr ? 'المتابعة باستخدام Google (SSO)' : 'Continue with Google (SSO)'}
-              </span>
-              {!googleSsoEnabled && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-soft)] text-[var(--ink-muted)]">
-                  {isAr ? 'جاهز للربط' : 'Setup Ready'}
-                </span>
-              )}
-            </a>
+            {/* Google SSO Button (Only shown to customers once live OAuth is enabled) */}
+            {googleSsoEnabled && (
+              <>
+                <a
+                  href="/api/auth/google"
+                  className="w-full py-3 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-bold text-sm flex items-center justify-center gap-2.5 shadow-xs transition"
+                >
+                  <GoogleLogoSvg />
+                  <span>
+                    {isAr ? 'المتابعة باستخدام Google' : 'Continue with Google'}
+                  </span>
+                </a>
 
-            <div className="relative flex items-center justify-center">
-              <div className="border-t border-[var(--border-subtle)] w-full" />
-              <span className="px-3 bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--ink-muted)] whitespace-nowrap">
-                {isAr ? 'أو بالبريد الإلكتروني' : 'or with email'}
-              </span>
-              <div className="border-t border-[var(--border-subtle)] w-full" />
-            </div>
+                <div className="relative flex items-center justify-center">
+                  <div className="border-t border-[var(--border-subtle)] w-full" />
+                  <span className="px-3 bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--ink-muted)] whitespace-nowrap">
+                    {isAr ? 'أو بالبريد الإلكتروني' : 'or with email'}
+                  </span>
+                  <div className="border-t border-[var(--border-subtle)] w-full" />
+                </div>
+              </>
+            )}
 
             {/* Mode Tabs */}
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--bg-soft)]">

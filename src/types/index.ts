@@ -102,6 +102,9 @@ export interface StoreSettings {
   whishEnabled: boolean;
   whishNumber: string;
   whishAccountName: LocalizedText;
+  // Optional Lebanese Pound (LBP) approximate display
+  lbpRate?: number;
+  showLbpApprox?: boolean;
   // Automated staff summaries & order email notifications
   notificationEmail?: string;
   staffWhatsappNumbers?: string[];
@@ -211,13 +214,18 @@ export interface Order {
   customer: {
     name: string;
     phone: string;
-    email: string;
+    email?: string;
     area?: string;
     building?: string;
     floor?: string;
     landmark?: string;
     mapsLink?: string;
     preferredDate?: string;
+    deliveryTimeSlot?: string;
+    isGiftRecipient?: boolean;
+    recipientName?: string;
+    recipientPhone?: string;
+    surpriseNoCall?: boolean;
     notes?: string;
   };
 }

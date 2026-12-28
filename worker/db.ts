@@ -598,7 +598,7 @@ export async function loadOrdersForUser(
   return all.filter(
     (o) =>
       o.userId === userId ||
-      (normEmail && o.customer.email.trim().toLowerCase() === normEmail),
+      (normEmail && (o.customer.email || '').trim().toLowerCase() === normEmail),
   );
 }
 

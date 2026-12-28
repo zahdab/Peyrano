@@ -520,10 +520,44 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                   <p className="flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                     <span>
-                      {isAr ? 'التاريخ المفضل: ' : 'Preferred Date: '}
-                      <strong dir="ltr">{order.customer.preferredDate}</strong>
+                      {isAr ? 'التاريخ والوقت: ' : 'Schedule: '}
+                      <strong dir="ltr">
+                        {order.customer.preferredDate}
+                        {order.customer.deliveryTimeSlot ? ` · ${order.customer.deliveryTimeSlot}` : ''}
+                      </strong>
                     </span>
                   </p>
+                )}
+                {!order.customer.preferredDate && order.customer.deliveryTimeSlot && (
+                  <p className="flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span>
+                      {isAr ? 'الفترة الزمنية: ' : 'Time Slot: '}
+                      <strong dir="ltr">{order.customer.deliveryTimeSlot}</strong>
+                    </span>
+                  </p>
+                )}
+
+                {order.customer.isGiftRecipient && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-0.5">
+                    <p className="font-extrabold flex items-center gap-1.5">
+                      <Gift className="w-3.5 h-3.5 text-amber-700" />
+                      <span>
+                        {isAr ? 'هدية لشخص آخر (المستلم):' : 'Gift Delivery Recipient:'}
+                      </span>
+                    </p>
+                    <p>
+                      {order.customer.recipientName}
+                      {order.customer.recipientPhone ? ` · ${order.customer.recipientPhone}` : ''}
+                    </p>
+                    {order.customer.surpriseNoCall && (
+                      <p className="font-bold text-rose-800">
+                        {isAr
+                          ? 'مفاجأة: يرجى عدم الاتصال بالمستلم مسبقاً'
+                          : 'SURPRISE: Do not call recipient ahead'}
+                      </p>
+                    )}
+                  </div>
                 )}
 
                 {order.customer.mapsLink && (

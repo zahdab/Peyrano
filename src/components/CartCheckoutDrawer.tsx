@@ -6,9 +6,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Gift,
-  Mail,
+  LocateFixed,
   MapPin,
   MessageCircle,
   Minus,
@@ -31,12 +32,32 @@ import {
   compressImageFile,
   computeCartSubtotalUsd,
   computeCartWeightGrams,
+  formatLbpApprox,
   formatUsd,
   formatWeight,
+  isValidLebaneseOrIntlPhone,
+  normalizeLebanesePhone,
   tLoc,
 } from '../utils/calculations';
 import { getChocolateTypeOption } from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
+
+const CHECKOUT_DRAFT_KEY = 'peyrano_checkout_draft_v1';
+
+const DELIVERY_TIME_SLOTS: Array<{ id: string; en: string; ar: string }> = [
+  { id: '10:00 AM – 1:00 PM', en: 'Morning (10:00 AM – 1:00 PM)', ar: 'صباحاً (10:00 ص – 1:00 ظ)' },
+  { id: '1:00 PM – 4:00 PM', en: 'Afternoon (1:00 PM – 4:00 PM)', ar: 'بعد الظهر (1:00 ظ – 4:00 ع)' },
+  { id: '4:00 PM – 8:00 PM', en: 'Evening (4:00 PM – 8:00 PM)', ar: 'مساءً (4:00 ع – 8:00 م)' },
+];
+
+function readCheckoutDraft(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 
 interface CartCheckoutDrawerProps {
   open: boolean;
@@ -55,7 +76,6 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     cart,
     currentUser,
     whishApiConfigured,
-    whishEnv,
     removeCartItem,
     updateUnitBarQuantity,
     submitCheckoutOrder,
@@ -73,24 +93,55 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const [copiedWhish, setCopiedWhish] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement>(null);
 
-  const [zoneId, setZoneId] = useState<string>(data.deliveryZones[0]?.id || 'zone-1');
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [area, setArea] = useState('');
-  const [building, setBuilding] = useState('');
-  const [floor, setFloor] = useState('');
-  const [landmark, setLandmark] = useState('');
-  const [mapsLink, setMapsLink] = useState('');
+  const savedDraft = readCheckoutDraft();
+  const [zoneId, setZoneId] = useState<string>(savedDraft.zoneId || data.deliveryZones[0]?.id || 'zone-1');
+  const [name, setName] = useState(savedDraft.name || '');
+  const [phone, setPhone] = useState(savedDraft.phone || '');
+  const [email, setEmail] = useState(savedDraft.email || '');
+  const [area, setArea] = useState(savedDraft.area || '');
+  const [building, setBuilding] = useState(savedDraft.building || '');
+  const [floor, setFloor] = useState(savedDraft.floor || '');
+  const [landmark, setLandmark] = useState(savedDraft.landmark || '');
+  const [mapsLink, setMapsLink] = useState(savedDraft.mapsLink || '');
+  const [locating, setLocating] = useState(false);
   const [preferredDate, setPreferredDate] = useState('');
+  const [deliveryTimeSlot, setDeliveryTimeSlot] = useState(DELIVERY_TIME_SLOTS[0].id);
+  const [isGiftRecipient, setIsGiftRecipient] = useState(false);
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [surpriseNoCall, setSurpriseNoCall] = useState(false);
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
-  const [previewEmailTab, setPreviewEmailTab] = useState<'customer' | 'admin'>('customer');
 
   const showPrices = data.settings.showPrices;
+  const showLbp = Boolean(data.settings.showLbpApprox && data.settings.lbpRate);
+  const lbpRate = data.settings.lbpRate;
   const whishEnabled = data.settings.whishEnabled;
   const useWhishAutoApi = whishEnabled && whishApiConfigured && showPrices;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  // Persist customer contact & address details across visits
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CHECKOUT_DRAFT_KEY,
+        JSON.stringify({ zoneId, name, phone, email, area, building, floor, landmark, mapsLink }),
+      );
+    } catch {
+      // ignore
+    }
+  }, [zoneId, name, phone, email, area, building, floor, landmark, mapsLink]);
+
+  // Escape to close drawer cleanly
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
   const totalGrams = computeCartWeightGrams(cart);
   const totalKg = totalGrams / 1000;
   const subtotalUsd = computeCartSubtotalUsd(cart);
@@ -161,62 +212,175 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     }
   };
 
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'تحديد الموقع غير مدعوم على هذا المتصفح.'
+          : 'Geolocation is not supported by this browser.',
+      );
+      return;
+    }
+    setLocating(true);
+    setErrorMsg('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        setMapsLink(`https://maps.google.com/?q=${lat},${lng}`);
+        setLocating(false);
+      },
+      () => {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذر قراءة موقعك — يمكنك لصق رابط خرائط Google يدوياً.'
+            : 'Could not read your location — you can paste a Google Maps link manually.',
+        );
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const buildDirectCartWhatsappText = () => {
+    const isAr = lang === 'ar';
+    const lines: string[] = [
+      isAr
+        ? 'مرحباً مصنع بيرانو للشوكولا — أود تأكيد طلبي من السلة:'
+        : 'Hello Peyrano Chocolate Factory — I would like to place this cart order:',
+      isAr
+        ? `الوزن الإجمالي: ${formatWeight(totalGrams, 'ar')}`
+        : `Total Weight: ${formatWeight(totalGrams, 'en')}`,
+      '',
+    ];
+    cart.forEach((item, idx) => {
+      if (item.type === 'custom_box') {
+        const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
+        lines.push(
+          isAr
+            ? `${idx + 1}. علبة مصممة (${formatWeight(actualW, 'ar')}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية بدون سعر]' : ''}`
+            : `${idx + 1}. Custom Box (${formatWeight(actualW, 'en')}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT]' : ''}`,
+        );
+        item.flavors.forEach((f) => {
+          const chocLabel = isAr
+            ? f.chocolateTypeLabel?.ar || getChocolateTypeOption(f.chocolateType)?.name.ar
+            : f.chocolateTypeLabel?.en || getChocolateTypeOption(f.chocolateType)?.name.en;
+          lines.push(
+            `   • ${f.pieces ? `${f.pieces} ${isAr ? 'قطعة' : 'pcs'} (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${tLoc(f.nameSnapshot, lang)}${chocLabel ? ` [${chocLabel}]` : ''}`,
+          );
+        });
+      } else {
+        lines.push(
+          `${idx + 1}. ${item.quantity}x ${tLoc(item.nameSnapshot, lang)}${item.variant ? ` (${item.variant})` : ''}`,
+        );
+      }
+    });
+    if (showPrices) {
+      lines.push('');
+      lines.push(
+        isAr
+          ? `المجموع الفرعي: ${formatUsd(subtotalUsd)}`
+          : `Subtotal: ${formatUsd(subtotalUsd)}`,
+      );
+    }
+    return lines.join('\n');
+  };
+
   const buildOrderWhatsappText = (order: Order) => {
+    const isAr = lang === 'ar';
     const paymentLabel =
       order.paymentMethod === 'whish'
-        ? `Whish Money${order.whishReference ? ` (Ref: ${order.whishReference})` : ' (Transfer Pending)'}`
+        ? isAr
+          ? `ويش موني${order.whishReference ? ` (مرجع: ${order.whishReference})` : ''}`
+          : `Whish Money${order.whishReference ? ` (Ref: ${order.whishReference})` : ''}`
         : order.fulfillmentMethod === 'pickup'
-          ? 'Cash at Showroom (Tayyouneh)'
-          : 'Pay on Delivery (Cash)';
+          ? isAr
+            ? 'الدفع نقداً في صالة الطيونة'
+            : 'Cash at Showroom (Tayyouneh)'
+          : isAr
+            ? 'الدفع عند الاستلام (نقداً)'
+            : 'Pay on Delivery (Cash)';
 
     const lines: string[] = [
-      `Peyrano Chocolate Factory — Order ${order.id}`,
-      `Customer: ${order.customer.name} (${order.customer.phone})`,
-      `Payment Method: ${paymentLabel}`,
-      `Fulfillment: ${
-        order.fulfillmentMethod === 'pickup'
-          ? 'In-Store Pickup (Tayyouneh, Beirut)'
-          : `Delivery — ${tLoc(selectedZone?.name, 'en')} (${order.customer.area || ''}, ${order.customer.building || ''}, Floor ${order.customer.floor || ''}, Near ${order.customer.landmark || ''})`
-      }`,
-      `Total Weight: ${formatWeight(order.totalWeightGrams, 'en')}`,
+      isAr
+        ? `مصنع بيرانو للشوكولا — طلب رقم ${order.id}`
+        : `Peyrano Chocolate Factory — Order ${order.id}`,
+      isAr
+        ? `العميل: ${order.customer.name} (${order.customer.phone})`
+        : `Customer: ${order.customer.name} (${order.customer.phone})`,
+      isAr ? `طريقة الدفع: ${paymentLabel}` : `Payment Method: ${paymentLabel}`,
+      isAr
+        ? `الاستلام: ${
+            order.fulfillmentMethod === 'pickup'
+              ? 'استلام من صالة العرض (الطيونة، بيروت)'
+              : `توصيل — ${tLoc(selectedZone?.name, 'ar')} (${[order.customer.area, order.customer.building, order.customer.floor, order.customer.landmark].filter(Boolean).join('، ')})`
+          }`
+        : `Fulfillment: ${
+            order.fulfillmentMethod === 'pickup'
+              ? 'In-Store Pickup (Tayyouneh, Beirut)'
+              : `Delivery — ${tLoc(selectedZone?.name, 'en')} (${[order.customer.area, order.customer.building, order.customer.floor, order.customer.landmark].filter(Boolean).join(', ')})`
+          }`,
+      isAr
+        ? `الوزن الإجمالي: ${formatWeight(order.totalWeightGrams, 'ar')}`
+        : `Total Weight: ${formatWeight(order.totalWeightGrams, 'en')}`,
       '',
-      'Items:',
+      isAr ? 'الأصناف:' : 'Items:',
     ];
     order.items.forEach((item, idx) => {
       if (item.type === 'custom_box') {
         const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
-          `${idx + 1}. Custom Box (${formatWeight(actualW, 'en')} actual / ${formatWeight(item.targetWeightGrams, 'en')} box) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
+          isAr
+            ? `${idx + 1}. علبة مصممة (${formatWeight(actualW, 'ar')}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية — بدون فاتورة أسعار]' : ''}`
+            : `${idx + 1}. Custom Box (${formatWeight(actualW, 'en')}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
         );
         item.flavors.forEach((f) => {
-          const chocLabel =
-            f.chocolateTypeLabel?.en || getChocolateTypeOption(f.chocolateType)?.name.en;
+          const chocLabel = isAr
+            ? f.chocolateTypeLabel?.ar || getChocolateTypeOption(f.chocolateType)?.name.ar
+            : f.chocolateTypeLabel?.en || getChocolateTypeOption(f.chocolateType)?.name.en;
           lines.push(
-            `   • ${f.pieces ? `${f.pieces} pcs (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${f.nameSnapshot.en}${chocLabel ? ` [${chocLabel}]` : ''}`,
+            `   • ${f.pieces ? `${f.pieces} ${isAr ? 'قطعة' : 'pcs'} (` : ''}${f.grams}g${f.pieces ? ')' : ''} ${tLoc(f.nameSnapshot, lang)}${chocLabel ? ` [${chocLabel}]` : ''}`,
           );
         });
         if (item.isGift && item.giftMessage) {
-          lines.push(`   Gift Note: "${item.giftMessage}"`);
+          lines.push(isAr ? `   بطاقة الإهداء: "${item.giftMessage}"` : `   Gift Note: "${item.giftMessage}"`);
         }
       } else {
         lines.push(
-          `${idx + 1}. ${item.quantity}x ${item.nameSnapshot.en}${item.variant ? ` (${item.variant})` : ''} [${item.unitWeightGrams}g]`,
+          `${idx + 1}. ${item.quantity}x ${tLoc(item.nameSnapshot, lang)}${item.variant ? ` (${item.variant})` : ''} [${item.unitWeightGrams}g]`,
         );
       }
     });
     lines.push('');
     if (order.placedWithPricesHidden) {
-      lines.push('Pricing: Placed with Prices Hidden — Please confirm final total via WhatsApp.');
+      lines.push(
+        isAr
+          ? 'التسعير: يرجى تأكيد السعر النهائي عبر واتساب.'
+          : 'Pricing: Placed with Prices Hidden — Please confirm final total via WhatsApp.',
+      );
     } else {
       lines.push(
-        `Estimated Total: ${formatUsd(order.internalEstimateTotalUsd)} (incl. ${formatUsd(order.deliveryFeeUsd)} delivery)`,
+        isAr
+          ? `الإجمالي: ${formatUsd(order.internalEstimateTotalUsd)} (شامل التوصيل ${formatUsd(order.deliveryFeeUsd)})`
+          : `Estimated Total: ${formatUsd(order.internalEstimateTotalUsd)} (incl. ${formatUsd(order.deliveryFeeUsd)} delivery)`,
       );
     }
-    if (order.customer.preferredDate) {
-      lines.push(`Preferred Date: ${order.customer.preferredDate}`);
+    if (order.customer.isGiftRecipient && order.customer.recipientName) {
+      lines.push(
+        isAr
+          ? `هدية إلى المستلم: ${order.customer.recipientName} (${order.customer.recipientPhone || ''})${order.customer.surpriseNoCall ? ' — مفاجأة (بدون اتصال مسبق)' : ''}`
+          : `Gift Recipient: ${order.customer.recipientName} (${order.customer.recipientPhone || ''})${order.customer.surpriseNoCall ? ' — Surprise (Do not call ahead)' : ''}`,
+      );
+    }
+    if (order.customer.preferredDate || order.customer.deliveryTimeSlot) {
+      lines.push(
+        isAr
+          ? `الموعد المفضل: ${[order.customer.preferredDate, order.customer.deliveryTimeSlot].filter(Boolean).join(' · ')}`
+          : `Preferred Schedule: ${[order.customer.preferredDate, order.customer.deliveryTimeSlot].filter(Boolean).join(' · ')}`,
+      );
     }
     if (order.customer.notes) {
-      lines.push(`Notes: ${order.customer.notes}`);
+      lines.push(isAr ? `ملاحظات: ${order.customer.notes}` : `Notes: ${order.customer.notes}`);
     }
     return lines.join('\n');
   };
@@ -224,11 +388,19 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (!name.trim() || !phone.trim() || !email.trim()) {
+    if (!name.trim() || !phone.trim()) {
       setErrorMsg(
         lang === 'ar'
-          ? 'يرجى تعبئة الاسم ورقم الهاتف والبريد الإلكتروني.'
-          : 'Please complete your name, phone number, and email.',
+          ? 'يرجى تعبئة الاسم الكامل ورقم الهاتف / واتساب.'
+          : 'Please complete your full name and phone / WhatsApp number.',
+      );
+      return;
+    }
+    if (!isValidLebaneseOrIntlPhone(phone)) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'يرجى إدخال رقم هاتف لبناني صحيح (مثال: 71 455 565 أو 03 512 908) أو رقم دولي مع رمز الدولة.'
+          : 'Please enter a valid Lebanese phone number (e.g. 71 455 565 or 03 512 908) or international number starting with +.',
       );
       return;
     }
@@ -237,6 +409,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         lang === 'ar'
           ? 'يرجى إدخال المنطقة واسم المبنى للتوصيل.'
           : 'Please provide your delivery area and building name.',
+      );
+      return;
+    }
+    if (isGiftRecipient && (!recipientName.trim() || !recipientPhone.trim())) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'يرجى إدخال اسم ورقم هاتف المستلم لطلب الإهداء.'
+          : 'Please enter the gift recipient’s name and phone number.',
       );
       return;
     }
@@ -256,6 +436,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       return;
     }
 
+    const formattedPhone = normalizeLebanesePhone(phone);
+    const formattedRecipientPhone =
+      isGiftRecipient && recipientPhone.trim() ? normalizeLebanesePhone(recipientPhone) : undefined;
+
     setSubmittingOrder(true);
     try {
       const { order: savedOrder, whishCollectUrl } = await submitCheckoutOrder({
@@ -269,14 +453,19 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         deliveryZoneId: fulfillment === 'delivery' ? selectedZone?.id : undefined,
         customer: {
           name: name.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
+          phone: formattedPhone,
+          email: email.trim() || undefined,
           area: area.trim() || undefined,
           building: building.trim() || undefined,
           floor: floor.trim() || undefined,
           landmark: landmark.trim() || undefined,
           mapsLink: mapsLink.trim() || undefined,
           preferredDate: preferredDate || undefined,
+          deliveryTimeSlot: fulfillment === 'delivery' ? deliveryTimeSlot : undefined,
+          isGiftRecipient,
+          recipientName: isGiftRecipient ? recipientName.trim() || undefined : undefined,
+          recipientPhone: formattedRecipientPhone,
+          surpriseNoCall: isGiftRecipient ? surpriseNoCall : undefined,
           notes: notes.trim() || undefined,
         },
       });
@@ -302,7 +491,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'سلة التسوق وإتمام الطلب' : 'Shopping Cart & Checkout'}
+      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-xl h-full bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xl flex flex-col overflow-hidden border-s border-[var(--border-subtle)]"
         onClick={(e) => e.stopPropagation()}
@@ -699,7 +894,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                             : 'Pay on Delivery (Cash)'}
                       </span>
                       <span className="block text-[11px] text-[var(--ink-muted)] mt-0.5">
-                        {lang === 'ar' ? 'نقداً بالدولار عند التسليم' : 'Cash USD upon delivery'}
+                        {fulfillment === 'pickup'
+                          ? lang === 'ar'
+                            ? 'نقداً (دولار أو ليرة) عند الاستلام من المتجر'
+                            : 'Cash (USD or LBP) at Tayyouneh pickup'
+                          : lang === 'ar'
+                            ? 'نقداً (دولار أو ليرة بسعر اليوم) عند التسليم'
+                            : 'Cash (Fresh USD or LBP) upon delivery'}
                       </span>
                     </div>
                   </button>
@@ -718,11 +919,6 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        {whishEnv === 'sandbox' && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold uppercase">
-                            Sandbox
-                          </span>
-                        )}
                         <span className="px-2.5 py-1 rounded-full bg-[#D61F4B] text-white text-xs font-bold" dir="ltr">
                           {formatUsd(grandTotalUsd)}
                         </span>
@@ -883,10 +1079,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 </div>
               )}
 
-              {/* Customer Contact */}
+              {/* Customer Contact (+961 Phone Primary, Optional Email) */}
               <div className="space-y-3">
                 <label className="block text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                  {lang === 'ar' ? '3. بيانات العميل' : '3. Contact Information'}
+                  {lang === 'ar' ? '3. بيانات التواصل' : '3. Contact Information'}
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
@@ -897,32 +1093,129 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     placeholder={lang === 'ar' ? 'الاسم الكامل *' : 'Full Name *'}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
                   />
-                  <input
-                    required
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder={lang === 'ar' ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp * (+961...)'}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
-                  />
+                  <div className="flex items-stretch rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] focus-within:border-[var(--accent)] overflow-hidden" dir="ltr">
+                    <span className="px-3 flex items-center bg-[var(--bg-soft)] text-xs font-extrabold text-[var(--ink-secondary)] border-e border-[var(--border-subtle)] select-none">
+                      +961
+                    </span>
+                    <input
+                      required
+                      type="tel"
+                      inputMode="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="71 455 565 *"
+                      className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <input
-                  required
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={lang === 'ar' ? 'البريد الإلكتروني للتأكيد *' : 'Email for Order Confirmation *'}
+                  placeholder={
+                    lang === 'ar'
+                      ? 'البريد الإلكتروني (اختياري — لإرسال نسخة الإيصال)'
+                      : 'Email (Optional — for receipt copy)'
+                  }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
                 />
+              </div>
+
+              {/* Send as a Gift to Someone Else */}
+              <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isGiftRecipient}
+                    onChange={(e) => setIsGiftRecipient(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[var(--accent)]"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="text-xs sm:text-sm font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
+                      <Gift className="w-4 h-4 text-[var(--accent)]" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'إرسال كهدية لشخص آخر في لبنان؟'
+                          : 'Sending as a gift to someone else?'}
+                      </span>
+                    </span>
+                    <span className="block text-xs text-[var(--ink-muted)]">
+                      {lang === 'ar'
+                        ? 'أدخل اسم ورقم هاتف المستلم ليتواصل السائق معه مباشرة (بدون إظهار الأسعار).'
+                        : 'Add the recipient’s name & phone so the driver coordinates delivery without showing prices.'}
+                    </span>
+                  </div>
+                </label>
+
+                {isGiftRecipient && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        required
+                        type="text"
+                        value={recipientName}
+                        onChange={(e) => setRecipientName(e.target.value)}
+                        placeholder={lang === 'ar' ? 'اسم المستلم *' : 'Recipient Full Name *'}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                      />
+                      <div className="flex items-stretch rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--accent)] overflow-hidden" dir="ltr">
+                        <span className="px-2.5 flex items-center bg-[var(--bg-soft)] text-xs font-extrabold text-[var(--ink-secondary)] border-e border-[var(--border-subtle)]">
+                          +961
+                        </span>
+                        <input
+                          required
+                          type="tel"
+                          inputMode="tel"
+                          value={recipientPhone}
+                          onChange={(e) => setRecipientPhone(e.target.value)}
+                          placeholder={lang === 'ar' ? 'رقم المستلم *' : 'Recipient Phone *'}
+                          className="flex-1 min-w-0 px-3 py-2 bg-transparent text-sm focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={surpriseNoCall}
+                        onChange={(e) => setSurpriseNoCall(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--accent)]"
+                      />
+                      <span>
+                        {lang === 'ar'
+                          ? 'هدية مفاجأة — يرجى عدم الاتصال بالمستلم مسبقاً'
+                          : 'Surprise delivery — please do not call recipient ahead'}
+                      </span>
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Lebanese Delivery Addressing */}
               {fulfillment === 'delivery' && !deliveryLockedToPickup && (
                 <div className="space-y-3">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>{lang === 'ar' ? '4. عنوان التوصيل في لبنان' : '4. Lebanese Delivery Address'}</span>
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>{lang === 'ar' ? '4. عنوان التوصيل في لبنان' : '4. Lebanese Delivery Address'}</span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={handleUseMyLocation}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                    >
+                      <LocateFixed className="w-3.5 h-3.5" />
+                      <span>
+                        {locating
+                          ? lang === 'ar'
+                            ? 'جاري تحديد الموقع...'
+                            : 'Locating...'
+                          : lang === 'ar'
+                            ? 'استخدم موقعي الحالي'
+                            : 'Use My Location'}
+                      </span>
+                    </button>
+                  </div>
 
                   <select
                     value={zoneId}
@@ -937,7 +1230,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     ))}
                   </select>
                   {selectedZone && (
-                    <p className="text-[11px] text-[var(--ink-muted)] px-1">
+                    <p className="text-xs text-[var(--ink-muted)] px-1">
                       {tLoc(selectedZone.areas, lang)}
                     </p>
                   )}
@@ -988,32 +1281,85 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 </div>
               )}
 
-              {/* Schedule & Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[var(--ink-muted)] mb-1">
-                    {lang === 'ar' ? 'التاريخ المفضل' : 'Preferred Date'}
-                  </label>
-                  <input
-                    type="date"
-                    value={preferredDate}
-                    onChange={(e) => setPreferredDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
-                  />
+              {/* Schedule, Time Slots & Notes */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
+                      {lang === 'ar' ? 'التاريخ المفضل' : 'Preferred Date'}
+                    </label>
+                    <input
+                      type="date"
+                      min={todayIso}
+                      value={preferredDate}
+                      onChange={(e) => setPreferredDate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                    />
+                  </div>
+
+                  {fulfillment === 'delivery' && !deliveryLockedToPickup ? (
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--ink-muted)] mb-1 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>{lang === 'ar' ? 'فترة التوصيل' : 'Delivery Time Slot'}</span>
+                      </label>
+                      <select
+                        value={deliveryTimeSlot}
+                        onChange={(e) => setDeliveryTimeSlot(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                      >
+                        {DELIVERY_TIME_SLOTS.map((slot) => (
+                          <option key={slot.id} value={slot.id}>
+                            {lang === 'ar' ? slot.ar : slot.en}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-xs font-semibold text-[var(--ink-muted)] mb-1">
+                        {lang === 'ar' ? 'ملاحظات إضافية' : 'Order Notes'}
+                      </label>
+                      <input
+                        type="text"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder={lang === 'ar' ? 'لون الشريط أو وقت الاستلام...' : 'Ribbon color or pickup timing...'}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                      />
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[var(--ink-muted)] mb-1">
-                    {lang === 'ar' ? 'ملاحظات إضافية' : 'Order Notes'}
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={lang === 'ar' ? 'وقت التوصيل المفضل...' : 'Timing or ribbon color preference...'}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
-                  />
-                </div>
+
+                {fulfillment === 'delivery' && !deliveryLockedToPickup && (
+                  <>
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={
+                        lang === 'ar'
+                          ? 'ملاحظات إضافية (لون الشريط، تعليمات السائق...)'
+                          : 'Order notes (ribbon preference, driver instructions...)'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
+                    />
+                    <p className="text-xs text-[var(--ink-muted)] px-1 leading-relaxed">
+                      {lang === 'ar'
+                        ? 'اطلب قبل الساعة 2:00 ظهراً للتوصيل في نفس اليوم داخل بيروت · جميع الشوكولا تُحفظ وتُغلّف بعناية ضد الحرارة.'
+                        : 'Order before 2:00 PM for same-day Beirut delivery · All chocolates are packed with heat-safe care.'}
+                    </p>
+                  </>
+                )}
               </div>
+
+              {paymentMethod === 'cod' && (
+                <p className="text-xs text-[var(--ink-muted)] px-1">
+                  {lang === 'ar'
+                    ? 'نقبل الدفع بالدولار (فريش) أو بالليرة اللبنانية بسعر الصرف اليومي. يُفضّل تجهيز المبلغ بدقة.'
+                    : 'Fresh USD or LBP at today’s rate accepted. Please keep exact change handy for our courier.'}
+                </p>
+              )}
 
               {!showPrices && (
                 <div className="p-3.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-xs text-[var(--ink-secondary)]">
@@ -1031,10 +1377,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
             </form>
           )}
 
-          {/* STEP 3: ORDER CONFIRMATION + EMAIL PREVIEWS + WHATSAPP */}
+          {/* STEP 3: CLEAN CUSTOMER ORDER CONFIRMATION (NO INTERNAL ADMIN EMAIL OR HIDDEN PRICE LEAKS!) */}
           {step === 'confirmed' && confirmedOrder && (
             <div className="space-y-5">
-              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
+              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2.5">
                 <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
                 <h3 className="font-display text-2xl font-semibold text-emerald-950">
                   {lang === 'ar' ? 'شكراً لطلبك من بيرانو!' : 'Thank You for Your Peyrano Order!'}
@@ -1056,20 +1402,74 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     <>
                       <Banknote className="w-3.5 h-3.5 text-[var(--accent)]" />
                       <span>
-                        {lang === 'ar' ? 'الدفع نقداً عند الاستلام' : 'Pay on Delivery (Cash)'}
+                        {confirmedOrder.fulfillmentMethod === 'pickup'
+                          ? lang === 'ar'
+                            ? 'الدفع نقداً في المتجر (الطيونة)'
+                            : 'Cash at Showroom (Tayyouneh)'
+                          : lang === 'ar'
+                            ? 'الدفع نقداً عند الاستلام'
+                            : 'Pay on Delivery (Cash)'}
                       </span>
                     </>
                   )}
                 </div>
-                <p className="text-xs text-emerald-900/85 pt-1">
+                <p className="text-xs text-emerald-900/90 pt-1 leading-relaxed">
                   {confirmedOrder.placedWithPricesHidden
                     ? lang === 'ar'
-                      ? 'تم تسجيل طلبك وسيتواصل معك فريقنا عبر واتساب لإبلاغك بالتكلفة النهائية وتأكيد التحضير.'
-                      : 'Your order is logged. Our team will message you on WhatsApp with the final quote for confirmation.'
+                      ? 'تم تسجيل طلبك بنجاح! سيتواصل معك فريق بيرانو عبر واتساب لإبلاغك بالتكلفة النهائية وتأكيد التحضير.'
+                      : 'Your order is logged! Our Peyrano team will message you on WhatsApp with the final quote for confirmation.'
                     : lang === 'ar'
-                      ? 'تم إرسال ملخص الطلب إلى بريدك الإلكتروني وإلى إدارة مصنع بيرانو.'
-                      : `Confirmation dispatched to ${confirmedOrder.customer.email} & ${data.settings.adminEmail}.`}
+                      ? 'تم استلام طلبك بنجاح في مصنع بيرانو! سيبدأ فريقنا بتجهيز علبتك طازجة وسنتواصل معك عبر واتساب.'
+                      : 'Your order has been received by Peyrano Chocolate Factory! We will prepare your chocolates fresh and confirm via WhatsApp.'}
                 </p>
+              </div>
+
+              {/* Clean Customer Order Summary (Respects Hidden Prices!) */}
+              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs space-y-2.5 text-[var(--ink-secondary)]">
+                <p className="font-bold text-sm text-[var(--ink-primary)]">
+                  {lang === 'ar' ? 'ملخص طلبك' : 'Order Summary'}
+                </p>
+                <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                  {confirmedOrder.items.map((item, i) => (
+                    <div key={i}>
+                      {item.type === 'custom_box' ? (
+                        <div>
+                          <p className="font-semibold text-[var(--ink-primary)]">
+                            {lang === 'ar' ? 'علبة مصممة' : 'Custom Box'} (
+                            {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}) —{' '}
+                            {tLoc(item.packagingNameSnapshot, lang)}
+                          </p>
+                          <ul className="ps-4 list-disc text-xs text-[var(--ink-muted)]">
+                            {item.flavors.map((f, fIdx) => (
+                              <li key={`${f.productId}-${f.chocolateType || fIdx}`}>
+                                {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
+                                {formatWeight(f.grams, lang)} {tLoc(f.nameSnapshot, lang)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <p className="font-semibold text-[var(--ink-primary)]">
+                          {item.quantity} × {tLoc(item.nameSnapshot, lang)}
+                          {item.variant ? ` (${item.variant})` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {!confirmedOrder.placedWithPricesHidden && (
+                  <div className="border-t border-[var(--border-subtle)] pt-2 flex items-center justify-between font-bold text-sm text-[var(--ink-primary)]">
+                    <span>{lang === 'ar' ? 'الإجمالي' : 'Total'}</span>
+                    <span dir="ltr">
+                      {formatUsd(confirmedOrder.internalEstimateTotalUsd)}
+                      {showLbp && (
+                        <span className="ms-1.5 text-xs font-semibold text-[var(--ink-muted)]">
+                          ({formatLbpApprox(confirmedOrder.internalEstimateTotalUsd, lbpRate, lang)})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <a
@@ -1081,8 +1481,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 <MessageCircle className="w-5 h-5" />
                 <span>
                   {lang === 'ar'
-                    ? 'تأكيد الطلب مباشرة عبر واتساب'
-                    : 'Confirm via WhatsApp (+961 71 455 565)'}
+                    ? `تأكيد الطلب عبر واتساب (${data.settings.whatsappNumber})`
+                    : `Confirm via WhatsApp (${data.settings.whatsappNumber})`}
                 </span>
               </a>
 
@@ -1097,99 +1497,6 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     : 'Track Live Order Status & Order History'}
                 </span>
               </Link>
-
-              {/* Transactional Email Previews (Customer vs Admin) */}
-              <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden">
-                <div className="flex border-b border-[var(--border-subtle)] text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewEmailTab('customer')}
-                    className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer ${
-                      previewEmailTab === 'customer'
-                        ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
-                        : 'text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
-                    }`}
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'بريد العميل' : 'Customer Email Preview'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewEmailTab('admin')}
-                    className={`flex-1 py-2.5 px-3 flex items-center justify-center gap-1.5 cursor-pointer ${
-                      previewEmailTab === 'admin'
-                        ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)]'
-                        : 'text-[var(--ink-muted)] hover:bg-[var(--bg-soft)]'
-                    }`}
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === 'ar'
-                        ? 'بريد المصنع'
-                        : `Admin Email (${data.settings.notificationEmail || 'info@pyrano.com'})`}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="p-4 text-xs space-y-2.5 text-[var(--ink-secondary)]">
-                  <p>
-                    <strong>To:</strong>{' '}
-                    {previewEmailTab === 'customer'
-                      ? confirmedOrder.customer.email
-                      : data.settings.adminEmail}
-                  </p>
-                  <p>
-                    <strong>Payment:</strong>{' '}
-                    {confirmedOrder.paymentMethod === 'whish'
-                      ? `Whish Money${confirmedOrder.whishReference ? ` · Ref ${confirmedOrder.whishReference}` : ''}`
-                      : 'Pay on Delivery (Cash)'}
-                  </p>
-                  <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1.5">
-                    {confirmedOrder.items.map((item, i) => (
-                      <div key={i}>
-                        {item.type === 'custom_box' ? (
-                          <div>
-                            <p className="font-semibold text-[var(--ink-primary)]">
-                              Custom Box ({formatWeight(item.targetWeightGrams, 'en')}) —{' '}
-                              {tLoc(item.packagingNameSnapshot, 'en')}
-                            </p>
-                            <ul className="ps-4 list-disc text-[11px]">
-                              {item.flavors.map((f, fIdx) => (
-                                <li key={`${f.productId}-${f.chocolateType || fIdx}`}>
-                                  {f.pieces ? `${f.pieces} pcs · ` : ''}
-                                  {f.grams}g × {f.nameSnapshot.en}
-                                  {f.chocolateTypeLabel?.en ? ` (${f.chocolateTypeLabel.en})` : ''}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ) : (
-                          <p className="font-semibold text-[var(--ink-primary)]">
-                            {item.quantity} × {item.nameSnapshot.en}
-                            {item.variant ? ` (${item.variant})` : ''}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="border-t border-[var(--border-subtle)] pt-2 font-semibold">
-                    {confirmedOrder.placedWithPricesHidden ? (
-                      previewEmailTab === 'customer' ? (
-                        <span className="text-[var(--accent)]">
-                          Final total will be sent via WhatsApp for confirmation.
-                        </span>
-                      ) : (
-                        <span className="text-amber-800">
-                          Placed with Prices Hidden — Internal Estimate:{' '}
-                          {formatUsd(confirmedOrder.internalEstimateTotalUsd)}
-                        </span>
-                      )
-                    ) : (
-                      <span>Total: {formatUsd(confirmedOrder.internalEstimateTotalUsd)}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
             </div>
           )}
         </div>
@@ -1215,9 +1522,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between text-base font-extrabold text-[var(--ink-primary)] pt-1 border-t border-[var(--border-subtle)]">
+                <div className="flex justify-between items-baseline text-base font-extrabold text-[var(--ink-primary)] pt-1 border-t border-[var(--border-subtle)]">
                   <span>{lang === 'ar' ? 'الإجمالي' : 'Total'}</span>
-                  <span dir="ltr">{formatUsd(step === 'checkout' ? grandTotalUsd : subtotalUsd)}</span>
+                  <div className="text-end" dir="ltr">
+                    <span>{formatUsd(step === 'checkout' ? grandTotalUsd : subtotalUsd)}</span>
+                    {showLbp && (
+                      <span className="block text-[11px] font-semibold text-[var(--ink-muted)]">
+                        {formatLbpApprox(step === 'checkout' ? grandTotalUsd : subtotalUsd, lbpRate, lang)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1227,16 +1541,35 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               </div>
             )}
 
+            <p className="text-[11px] text-center text-[var(--ink-muted)]">
+              {lang === 'ar'
+                ? 'صُنع طازجاً في الطيونة منذ 1996 · استلام مجاني · دفع عند الاستلام أو ويش موني'
+                : 'Freshly crafted in Tayyouneh since 1996 · Free pickup · Cash or Whish Money'}
+            </p>
+
             {step === 'cart' ? (
-              <button
-                type="button"
-                onClick={() => setStep('checkout')}
-                className="w-full py-4 px-5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] text-sm sm:text-base font-extrabold transition shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 active:scale-[0.985] cursor-pointer"
-              >
-                {lang === 'ar'
-                  ? `المتابعة لإتمام الطلب والدفع${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} ←`
-                  : `Proceed to Checkout${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} →`}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setStep('checkout')}
+                  className="w-full py-4 px-5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] text-sm sm:text-base font-extrabold transition shadow-lg shadow-[#A6722E]/30 ring-1 ring-[#F4DBA4]/60 active:scale-[0.985] cursor-pointer"
+                >
+                  {lang === 'ar'
+                    ? `المتابعة لإتمام الطلب والدفع${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} ←`
+                    : `Proceed to Checkout${showPrices ? ` · ${formatUsd(subtotalUsd)}` : ''} →`}
+                </button>
+                <a
+                  href={buildWhatsappUrl(data.settings.whatsappNumber, buildDirectCartWhatsappText())}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full py-2.5 px-4 rounded-full bg-[#25D366]/15 hover:bg-[#25D366] text-[#116932] hover:text-[#0D2917] text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>
+                    {lang === 'ar' ? 'أو أرسل السلة مباشرة عبر واتساب' : 'Or Send My Cart via WhatsApp'}
+                  </span>
+                </a>
+              </div>
             ) : (
               <button
                 type="submit"
@@ -1265,9 +1598,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                         : lang === 'ar'
                           ? `تأكيد الطلب عبر ويش موني · ${formatUsd(grandTotalUsd)}`
                           : `Confirm Whish Money Order · ${formatUsd(grandTotalUsd)}`
-                      : lang === 'ar'
-                        ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
-                        : `Confirm Cash Order · ${formatUsd(grandTotalUsd)}`
+                      : fulfillment === 'pickup'
+                        ? lang === 'ar'
+                          ? `تأكيد الاستلام من المتجر · ${formatUsd(grandTotalUsd)}`
+                          : `Confirm Showroom Pickup · ${formatUsd(grandTotalUsd)}`
+                        : lang === 'ar'
+                          ? `تأكيد الطلب (الدفع عند الاستلام) · ${formatUsd(grandTotalUsd)}`
+                          : `Confirm Cash Order · ${formatUsd(grandTotalUsd)}`
                     : lang === 'ar'
                       ? 'إرسال الطلب للتأكيد عبر واتساب'
                       : 'Submit Order for WhatsApp Confirmation'}

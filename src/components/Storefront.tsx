@@ -3,18 +3,33 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
   Clock,
+  Gift,
   MapPin,
   MessageCircle,
   Minus,
   Plus,
   Shield,
+  ShoppingBag,
   Sparkles,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import type { Product } from '../types';
-import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import type { CustomBoxFlavorSelection, Product } from '../types';
+import {
+  buildWhatsappUrl,
+  computeBoxContentsCost,
+  formatUsd,
+  formatWeight,
+  getPieceWeightGrams,
+  tLoc,
+} from '../utils/calculations';
+import {
+  getChocolateTypeOption,
+  getDefaultChocolateType,
+  getEffectivePricePerKg,
+  supportsChocolateTypeSelection,
+} from '../utils/chocolateTypes';
 import { Reveal } from './Reveal';
 import { SmartImage } from './SmartImage';
 
@@ -23,6 +38,7 @@ interface StorefrontProps {
   onOpenFullCatalog: (subcategoryId?: string) => void;
   onOpenAbout: () => void;
   onOpenContact: () => void;
+  onOpenCart?: () => void;
 }
 
 const FEATURED_COLLECTION_IDS = [
@@ -41,13 +57,71 @@ const QUICK_WEIGHTS = [
   { kg: 2, en: '2 kg', ar: '2 كغ' },
 ];
 
+const OCCASION_CARDS: Array<{
+  id: string;
+  en: string;
+  ar: string;
+  hintEn: string;
+  hintAr: string;
+  subId: string;
+  weightKg: number;
+}> = [
+  {
+    id: 'wedding',
+    en: 'Wedding & Mlabbas',
+    ar: 'الزفاف والملبّس',
+    hintEn: 'Dragees, ribbons & favors',
+    hintAr: 'ملبّس وتوزيعات فاخرة',
+    subId: 'sub-dragees',
+    weightKg: 1.5,
+  },
+  {
+    id: 'baby',
+    en: 'Newborn / Mabrouk',
+    ar: 'مولود جديد / مبروك',
+    hintEn: 'Cookies, pralines & Meghli',
+    hintAr: 'كوكيز ومغلي وشوكولا',
+    subId: 'sub-special',
+    weightKg: 1,
+  },
+  {
+    id: 'eid',
+    en: 'Eid & Ramadan',
+    ar: 'رمضان والعيد',
+    hintEn: 'Stuffed dates & malban',
+    hintAr: 'تمور محشوة وملبن لبناني',
+    subId: 'sub-dates',
+    weightKg: 1,
+  },
+  {
+    id: 'gifting',
+    en: 'Luxury Gifting',
+    ar: 'هدايا فاخرة',
+    hintEn: 'Belgian & exposed jewels',
+    hintAr: 'بلجيكي ومكشوف فاخر',
+    subId: 'sub-belgian',
+    weightKg: 1,
+  },
+  {
+    id: 'corporate',
+    en: 'Corporate & Hosting',
+    ar: 'شركات وضيافة',
+    hintEn: 'Event platters & grand boxes',
+    hintAr: 'صواني ضيافة وعلب كبيرة',
+    subId: 'sub-plates',
+    weightKg: 2,
+  },
+];
+
 export const Storefront: React.FC<StorefrontProps> = ({
   onStartBoxBuilder,
   onOpenFullCatalog,
   onOpenAbout,
   onOpenContact,
+  onOpenCart,
 }) => {
-  const { data, lang, cart, updateUnitBarQuantity } = useStore();
+  const { data, lang, cart, updateUnitBarQuantity, addCustomBoxToCart } = useStore();
+  const [curatedAddedId, setCuratedAddedId] = useState<string | null>(null);
   const [showAllCollections, setShowAllCollections] = useState(false);
   const [selectedMainCat, setSelectedMainCat] = useState<string>('all');
   const [unitTab, setUnitTab] = useState<'bars' | 'plates'>('bars');
@@ -135,6 +209,127 @@ export const Storefront: React.FC<StorefrontProps> = ({
       ? 'مرحباً مصنع بيرانو للشوكولا، أرغب بالاستفسار عن طلبات الجملة، المناسبات، أو التصنيع الخاص (Private Label).'
       : 'Hello Peyrano Chocolate Factory, I would like to inquire about Wholesale, Corporate Events, or Private Label chocolate orders.',
   );
+
+  // 1-Tap Pre-Made Curated Gift Boxes (composed dynamically from live in-stock catalog!)
+  const curatedBoxes = useMemo(() => {
+    const inStockBoxItems = data.products.filter(
+      (p) =>
+        p.sellingMode === 'box_filling' &&
+        p.inStock &&
+        p.status !== 'inactive' &&
+        p.status !== 'out_of_stock',
+    );
+    const defaultPkg = data.packagingOptions[0];
+    const buildPreset = (
+      id: string,
+      title: { en: string; ar: string },
+      subtitle: { en: string; ar: string },
+      targetGrams: number,
+      preferredSubs: string[],
+      imageFallback: string,
+    ) => {
+      const picks: Product[] = [];
+      for (const subId of preferredSubs) {
+        const matches = inStockBoxItems.filter((p) => p.subcategoryId === subId);
+        if (matches[0]) picks.push(matches[0]);
+        if (matches[1]) picks.push(matches[1]);
+      }
+      if (picks.length < 4) {
+        for (const p of inStockBoxItems) {
+          if (!picks.some((x) => x.id === p.id)) picks.push(p);
+          if (picks.length >= 4) break;
+        }
+      }
+      const chosen = picks.slice(0, targetGrams <= 500 ? 4 : targetGrams <= 1000 ? 5 : 6);
+      const flavors: CustomBoxFlavorSelection[] = [];
+      let actualGrams = 0;
+      const slice = Math.ceil(targetGrams / Math.max(1, chosen.length));
+      chosen.forEach((prod, idx) => {
+        if (actualGrams >= targetGrams) return;
+        const pieceW = getPieceWeightGrams(prod);
+        const rem = targetGrams - actualGrams;
+        const target = idx === chosen.length - 1 ? rem : Math.min(rem, slice);
+        const pieces = Math.max(1, Math.ceil(target / pieceW));
+        const grams = Math.round(pieces * pieceW);
+        const isChoc = supportsChocolateTypeSelection(prod);
+        const defaultChocId = isChoc ? getDefaultChocolateType(prod) : undefined;
+        const chocOpt = getChocolateTypeOption(defaultChocId);
+        const effectiveKg = getEffectivePricePerKg(prod, data.settings, chocOpt?.id);
+        actualGrams += grams;
+        flavors.push({
+          productId: prod.id,
+          nameSnapshot: prod.name,
+          chocolateType: chocOpt?.id,
+          chocolateTypeLabel: chocOpt?.name,
+          defaultChocolateType: defaultChocId,
+          isChocolateCustomized: false,
+          pieces,
+          pieceWeightGrams: pieceW,
+          grams,
+          unitPricePer100g: effectiveKg / 10,
+          imageUrl: prod.imageUrl,
+        });
+      });
+      const subtotal =
+        Math.round((computeBoxContentsCost(flavors) + (defaultPkg?.surchargeUsd ?? 0)) * 100) / 100;
+      return {
+        id,
+        title,
+        subtitle,
+        targetGrams,
+        actualGrams,
+        flavors,
+        subtotal,
+        imageUrl: chosen[0]?.imageUrl || imageFallback,
+        packaging: defaultPkg,
+      };
+    };
+
+    return [
+      buildPreset(
+        'curated-500',
+        { en: '0.5 kg Beirut Tasting Box', ar: 'علبة التذوق الفاخرة (0.5 كغ)' },
+        { en: '4 bestselling Peyrano & Belgian pralines', ar: '4 من أشهر نكهات بيرانو والبلجيكي' },
+        500,
+        ['sub-peyrano', 'sub-belgian'],
+        '/media/Untitled-1_19a6a9.webp',
+      ),
+      buildPreset(
+        'curated-1000',
+        { en: '1 kg Classic House Mix', ar: 'تشكيلة بيرانو الكلاسيكية (1 كغ)' },
+        { en: 'Belgian, Signature, Special & Pistachio Verdi', ar: 'مزيج البلجيكي والكلاسيكي والسبسيال والفستق' },
+        1000,
+        ['sub-belgian', 'sub-peyrano', 'sub-special', 'sub-verdi'],
+        '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
+      ),
+      buildPreset(
+        'curated-1500',
+        { en: '1.5 kg Grand Celebration Box', ar: 'علبة المناسبات الكبرى (1.5 كغ)' },
+        { en: 'Our signature luxury hosting assortment', ar: 'تشكيلة الضيافة الفاخرة للمناسبات والهدايا' },
+        1500,
+        ['sub-belgian', 'sub-transparent', 'sub-special', 'sub-verdi'],
+        '/media/ch_aef72a.webp',
+      ),
+    ].filter((b) => b.flavors.length > 0);
+  }, [data.products, data.packagingOptions, data.settings]);
+
+  const handleAddCuratedBox = (preset: (typeof curatedBoxes)[number]) => {
+    addCustomBoxToCart({
+      type: 'custom_box',
+      boxId: `box-${Date.now().toString(36)}`,
+      targetWeightGrams: preset.targetGrams,
+      actualWeightGrams: preset.actualGrams,
+      flavors: preset.flavors,
+      packagingId: preset.packaging?.id || 'pkg-standard',
+      packagingNameSnapshot: preset.packaging?.name,
+      packagingSurchargeUsd: preset.packaging?.surchargeUsd ?? 0,
+      isGift: false,
+      computedSubtotalUsd: preset.subtotal,
+    });
+    setCuratedAddedId(preset.id);
+    setTimeout(() => setCuratedAddedId((curr) => (curr === preset.id ? null : curr)), 2200);
+    onOpenCart?.();
+  };
 
   return (
     <div className="pb-16 md:pb-0">
@@ -384,6 +579,135 @@ export const Storefront: React.FC<StorefrontProps> = ({
               <span>{lang === 'ar' ? 'توصيل لكافة لبنان' : 'Lebanon Delivery'}</span>
               <span className="text-[#D9AA5C]">·</span>
               <span>{lang === 'ar' ? 'استلام مجاني من الطيونة' : 'Free Tayyouneh Pickup'}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* =================================================================== */}
+      {/* 2B. SHOP BY OCCASION + 1-TAP CURATED GIFT BOXES (LEBANESE GIFTING)  */}
+      {/* =================================================================== */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 space-y-8">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--ink-primary)]">
+              {lang === 'ar' ? 'تسوّق حسب المناسبة' : 'Shop by Occasion'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => onOpenFullCatalog()}
+              className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              {lang === 'ar' ? 'كل التشكيلات ←' : 'All Collections →'}
+            </button>
+          </div>
+          <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1.5 no-scrollbar">
+            {OCCASION_CARDS.map((occ) => (
+              <button
+                key={occ.id}
+                type="button"
+                onClick={() =>
+                  catalogOnly || occ.subId === 'sub-plates'
+                    ? onOpenFullCatalog(occ.subId)
+                    : onStartBoxBuilder(occ.subId, occ.weightKg)
+                }
+                className="shrink-0 w-[168px] sm:w-[210px] p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-start transition shadow-2xs hover:shadow-md cursor-pointer space-y-1"
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ink-primary)]">
+                  <Gift className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span className="truncate">{lang === 'ar' ? occ.ar : occ.en}</span>
+                </span>
+                <span className="block text-xs text-[var(--ink-muted)] line-clamp-1">
+                  {lang === 'ar' ? occ.hintAr : occ.hintEn}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!catalogOnly && curatedBoxes.length > 0 && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <span className="block text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">
+                  {lang === 'ar' ? 'جاهزة للطلب بضغطة واحدة' : 'Ready in One Tap'}
+                </span>
+                <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)]">
+                  {lang === 'ar' ? 'علب الهدايا الجاهزة الأكثر طلباً' : 'Bestselling Curated Gift Boxes'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onStartBoxBuilder()}
+                className="text-xs font-bold text-[var(--ink-secondary)] hover:text-[var(--accent)] underline underline-offset-4 cursor-pointer"
+              >
+                {lang === 'ar' ? 'أو صمّم علبتك الخاصة قطعة بقطعة' : 'Or compose your own box piece by piece'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {curatedBoxes.map((preset) => {
+                const justAdded = curatedAddedId === preset.id;
+                return (
+                  <div
+                    key={preset.id}
+                    className="atelier-card rounded-2xl overflow-hidden flex flex-col justify-between"
+                  >
+                    <div className="relative aspect-[16/10] bg-white overflow-hidden">
+                      <SmartImage
+                        src={preset.imageUrl}
+                        alt={tLoc(preset.title, lang)}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-3 start-3 px-2.5 py-1 rounded-full bg-[#180E09]/85 text-[#E5C282] text-xs font-extrabold">
+                        {formatWeight(preset.targetGrams, lang)}
+                      </span>
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1">
+                        <h3 className="font-display text-lg font-semibold text-[var(--ink-primary)]">
+                          {tLoc(preset.title, lang)}
+                        </h3>
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          {tLoc(preset.subtitle, lang)}
+                        </p>
+                      </div>
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                        {showPrices ? (
+                          <span className="text-base font-extrabold text-[var(--ink-primary)]" dir="ltr">
+                            {formatUsd(preset.subtotal)}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-[var(--accent)]">
+                            {lang === 'ar' ? 'التسعير عند التأكيد' : 'Custom Quote'}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleAddCuratedBox(preset)}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                            justAdded
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-gradient-to-r from-[#C89B4F] to-[#DFB975] hover:from-[#D5A85C] hover:to-[#EAD092] text-[#170D08] shadow-sm'
+                          }`}
+                        >
+                          {justAdded ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'أُضيفت ✓' : 'Added ✓'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'أضف للسلة فوراً' : 'Add Box Now'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -908,109 +1232,6 @@ export const Storefront: React.FC<StorefrontProps> = ({
           </button>
         </div>
       </section>
-
-      {/* =================================================================== */}
-      {/* 8. DEEP ESPRESSO ARCHITECTURAL FOOTER                               */}
-      {/* =================================================================== */}
-      <footer className="bg-[#120A06] text-[#D8CBBF] border-t border-[#D9AA5C]/25">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-8 space-y-8 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-            <div className="space-y-2">
-              <p className="font-display text-lg font-semibold text-[#FAF4EC]">
-                {lang === 'ar' ? 'مصنع بيرانو للشوكولا' : 'Peyrano Chocolate Factory'}
-              </p>
-              <p className="leading-relaxed text-[#C7B8AA]">
-                {lang === 'ar'
-                  ? 'مؤسسة شلوف — الطيونة، بيروت، لبنان. صناعة الشوكولا والسكاكر الفاخرة منذ 1996.'
-                  : 'Challouf Establishment — Tayyouneh, Beirut, Lebanon. Handcrafted chocolate & confections since 1996.'}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
-                {lang === 'ar' ? 'تصفح' : 'Explore'}
-              </p>
-              <div className="flex flex-col gap-1.5 items-start">
-                <button type="button" onClick={() => onStartBoxBuilder()} className="hover:text-[#E5C282] transition cursor-pointer">
-                  {lang === 'ar' ? 'صمّم علبتك الخاصة' : 'Build a Custom Box'}
-                </button>
-                <button type="button" onClick={() => onOpenFullCatalog()} className="hover:text-[#E5C282] transition cursor-pointer">
-                  {lang === 'ar' ? 'الكتالوج الكامل' : 'Full Catalog'}
-                </button>
-                <button type="button" onClick={onOpenAbout} className="hover:text-[#E5C282] transition cursor-pointer">
-                  {lang === 'ar' ? 'من نحن' : 'About Us'}
-                </button>
-                <button type="button" onClick={onOpenContact} className="hover:text-[#E5C282] transition cursor-pointer">
-                  {lang === 'ar' ? 'اتصل بنا' : 'Contact Us'}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
-                {lang === 'ar' ? 'تواصل مباشر' : 'Direct Concierge'}
-              </p>
-              <div className="space-y-1 text-[#C7B8AA]" dir="ltr">
-                <p>WhatsApp: {data.settings.whatsappNumber}</p>
-                <p>{data.settings.landlines.join(' · ')}</p>
-                <p>{data.settings.adminEmail}</p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
-                {lang === 'ar' ? 'تابعنا' : 'Connect'}
-              </p>
-              <div className="flex flex-col gap-1.5 items-start">
-                <a
-                  href="https://www.instagram.com/chocolatepeyrano/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-[#E5C282] transition"
-                >
-                  Instagram
-                </a>
-                <a
-                  href="https://www.facebook.com/profile.php?id=61579405877771"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-[#E5C282] transition"
-                >
-                  Facebook
-                </a>
-                <a
-                  href="https://www.tiktok.com/@peyranochocolate?lang=en"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-[#E5C282] transition"
-                >
-                  TikTok
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[#A8988A]">
-            <p>
-              © {new Date().getFullYear()}{' '}
-              {lang === 'ar'
-                ? 'مصنع بيرانو للشوكولا (مؤسسة شلوف) — بيروت، لبنان.'
-                : 'Peyrano Chocolate Factory (Challouf Establishment) — Beirut, Lebanon.'}
-            </p>
-            <div className="flex flex-wrap items-center gap-4">
-              <Link to="/privacy" className="hover:text-[#E5C282] transition">
-                {lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}
-              </Link>
-              <Link to="/terms" className="hover:text-[#E5C282] transition">
-                {lang === 'ar' ? 'شروط الاستخدام' : 'Terms of Service'}
-              </Link>
-              <Link to="/admin" className="hover:text-[#E5C282] transition">
-                {lang === 'ar' ? 'بوابة الإدارة' : 'Admin Portal'}
-              </Link>
-            </div>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 };

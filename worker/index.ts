@@ -312,20 +312,30 @@ async function dispatchOrderEmails(
     return;
   }
 
-  await Promise.all([
-    sendOne(
-      order.customer.email,
-      `Peyrano Order Confirmation — ${order.id}`,
-      `<h2>Thank you for your Peyrano order (${order.id})</h2>${itemsHtml}${customerPricing}<p>WhatsApp: ${settings.whatsappNumber}</p>`,
-    ),
-    ...staffRecipients.map((recipient) =>
+  const emailTasks: Array<Promise<void>> = [];
+  if (order.customer.email && order.customer.email.includes('@')) {
+    emailTasks.push(
+      sendOne(
+        order.customer.email,
+        `Peyrano Order Confirmation — ${order.id}`,
+        `<h2>Thank you for your Peyrano order (${order.id})</h2>${itemsHtml}${customerPricing}<p>WhatsApp: ${settings.whatsappNumber}</p>`,
+      ),
+    );
+  }
+  for (const recipient of staffRecipients) {
+    emailTasks.push(
       sendOne(
         recipient,
         `[New Order] ${order.id} — ${order.customer.name} (${(order.totalWeightGrams / 1000).toFixed(2)} kg)`,
-        `<h2>New Peyrano Order: ${order.id}</h2><p>Customer: ${order.customer.name} (${order.customer.phone})</p>${itemsHtml}${adminPricing}`,
+        `<h2>New Peyrano Order: ${order.id}</h2><p>Customer: ${order.customer.name} (${order.customer.phone})</p>${
+          order.customer.isGiftRecipient
+            ? `<p><strong>Gift Recipient:</strong> ${order.customer.recipientName || ''} (${order.customer.recipientPhone || ''})${order.customer.surpriseNoCall ? ' — SURPRISE (Do not call recipient ahead)' : ''}</p>`
+            : ''
+        }${order.customer.deliveryTimeSlot ? `<p><strong>Delivery Slot:</strong> ${order.customer.deliveryTimeSlot}</p>` : ''}${itemsHtml}${adminPricing}`,
       ),
-    ),
-  ]);
+    );
+  }
+  await Promise.all(emailTasks);
 
   await saveNotificationLog(env.DB, {
     channel: 'email',
@@ -691,6 +701,128 @@ async function sendEndOfDayEmailSummary(env: WorkerEnv) {
   return { ok: delivered, mode: 'resend', summary: summaryLine, recipients };
 }
 
+function escapeHtmlAttr(val: string): string {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function serveSeoEnhancedHtml(
+  request: Request,
+  env: WorkerEnv,
+  url: URL,
+): Promise<Response> {
+  if (!env.ASSETS) return new Response('Not found', { status: 404 });
+  const assetRes = await env.ASSETS.fetch(request);
+  const contentType = assetRes.headers.get('content-type') || '';
+  if (!contentType.includes('text/html')) return assetRes;
+
+  const { pathname } = url;
+  const origin = url.origin;
+  let title = 'Peyrano Chocolate Factory — Beirut Boutique (Est. 1996)';
+  let description =
+    'Handcrafted Belgian couverture, Lebanese malban, stuffed dates & bespoke 0.5–2 kg chocolate boxes crafted in Tayyouneh, Beirut since 1996.';
+  let imageUrl = `${origin}/media/peyrano_cover_a8c50d.webp`;
+  let jsonLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'LocalBusiness',
+    name: 'Peyrano Chocolate Factory (Challouf Establishment)',
+    url: origin,
+    image: imageUrl,
+    telephone: '+96171455565',
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: 'Tayyouneh',
+      addressLocality: 'Beirut',
+      addressCountry: 'LB',
+    },
+  };
+
+  try {
+    if (pathname.startsWith('/p/')) {
+      const productId = decodeURIComponent(pathname.slice('/p/'.length));
+      await ensureDatabaseReady(env.DB);
+      const store = await loadPublicStoreData(env.DB, false);
+      const prod = store.products.find(
+        (p) =>
+          p.id === productId ||
+          (p.skuCode && p.skuCode.toLowerCase() === productId.toLowerCase()),
+      );
+      if (prod) {
+        title = `${prod.name.en} | Peyrano Chocolate Factory`;
+        description = prod.description.en || description;
+        imageUrl = prod.imageUrl.startsWith('http') ? prod.imageUrl : `${origin}${prod.imageUrl}`;
+        const price =
+          prod.sellingMode === 'unit_bar'
+            ? prod.pricePerUnit ?? 0
+            : getEffectivePricePerKg(prod, store.settings) / 10;
+        jsonLd = {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: prod.name.en,
+          description,
+          image: [imageUrl],
+          sku: prod.skuCode || prod.id,
+          brand: { '@type': 'Brand', name: 'Peyrano Chocolate Factory' },
+          ...(store.settings.showPrices && price > 0
+            ? {
+                offers: {
+                  '@type': 'Offer',
+                  priceCurrency: 'USD',
+                  price: price.toFixed(2),
+                  availability: prod.inStock
+                    ? 'https://schema.org/InStock'
+                    : 'https://schema.org/OutOfStock',
+                  url: `${origin}/p/${encodeURIComponent(prod.id)}`,
+                },
+              }
+            : {}),
+        };
+      }
+    } else if (pathname === '/build-box') {
+      title = 'Build Your Custom Chocolate Box | Peyrano Chocolate Factory';
+      description =
+        'Compose a custom 0.5 kg, 1 kg, 1.5 kg, or 2 kg Beirut chocolate box from 215+ Belgian & Peyrano handcrafted flavors.';
+    } else if (pathname === '/catalog') {
+      title = 'Complete Chocolate Catalog | Peyrano Chocolate Factory';
+      description =
+        'Explore 215+ handcrafted chocolates, Belgian pralines, stuffed dates, malban, mlabbas & event platters from Peyrano Beirut.';
+    } else if (pathname === '/about') {
+      title = 'Our Story Since 1996 | Peyrano Chocolate Factory';
+    } else if (pathname === '/contact') {
+      title = 'Contact & Tayyouneh Showroom | Peyrano Chocolate Factory';
+    }
+  } catch {
+    // Keep default metadata if DB lookup fails
+  }
+
+  const rawHtml = await assetRes.text();
+  const seoBlock = [
+    `<meta name="description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:type" content="${pathname.startsWith('/p/') ? 'product' : 'website'}" />`,
+    `<meta property="og:site_name" content="Peyrano Chocolate Factory" />`,
+    `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta property="og:image" content="${escapeHtmlAttr(imageUrl)}" />`,
+    `<meta property="og:url" content="${escapeHtmlAttr(url.href)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtmlAttr(imageUrl)}" />`,
+    `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`,
+  ].join('\n    ');
+
+  const updatedHtml = rawHtml
+    .replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtmlAttr(title)}</title>`)
+    .replace(/<\/head>/i, `    ${seoBlock}\n  </head>`);
+
+  const headers = new Headers(assetRes.headers);
+  headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return new Response(updatedHtml, { status: assetRes.status, headers });
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -698,8 +830,55 @@ export default {
     const method = request.method.toUpperCase();
     const isHttps = url.protocol === 'https:';
 
-    // Serve static SPA assets for non-API/non-upload paths
+    // Dynamic robots.txt & sitemap.xml for SEO
+    if (pathname === '/robots.txt' && method === 'GET') {
+      const body = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /admin',
+        'Disallow: /pack/',
+        'Disallow: /api/',
+        `Sitemap: ${url.origin}/sitemap.xml`,
+      ].join('\n');
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
+    if (pathname === '/sitemap.xml' && method === 'GET') {
+      try {
+        await ensureDatabaseReady(env.DB);
+        const store = await loadPublicStoreData(env.DB, false);
+        const staticPaths = ['/', '/build-box', '/catalog', '/about', '/contact', '/privacy', '/terms'];
+        const collectionPaths = store.subcategories.map(
+          (s) => `/catalog?collection=${encodeURIComponent(s.id)}`,
+        );
+        const productPaths = store.products.map((p) => `/p/${encodeURIComponent(p.id)}`);
+        const urls = [...staticPaths, ...collectionPaths, ...productPaths]
+          .map((p) => `  <url><loc>${escapeHtmlAttr(`${url.origin}${p}`)}</loc></url>`)
+          .join('\n');
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`;
+        return new Response(xml, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        });
+      } catch {
+        return new Response('Sitemap unavailable', { status: 500 });
+      }
+    }
+
+    // Serve static SPA assets (with Worker-injected SEO/Open Graph meta on HTML routes)
     if (!pathname.startsWith('/api/') && !pathname.startsWith('/uploads/')) {
+      if (method === 'GET' && !pathname.startsWith('/assets/') && !pathname.startsWith('/media/')) {
+        return serveSeoEnhancedHtml(request, env, url);
+      }
       if (env.ASSETS) {
         return env.ASSETS.fetch(request);
       }
@@ -1019,8 +1198,8 @@ export default {
         if (!Array.isArray(payload.items) || payload.items.length === 0) {
           return json({ error: 'Cart is empty' }, 400);
         }
-        if (!payload.customer?.name?.trim() || !payload.customer?.phone?.trim() || !payload.customer?.email?.trim()) {
-          return json({ error: 'Name, phone, and email are required' }, 400);
+        if (!payload.customer?.name?.trim() || !payload.customer?.phone?.trim()) {
+          return json({ error: 'Name and phone / WhatsApp number are required' }, 400);
         }
 
         const store = await loadPublicStoreData(env.DB);
@@ -1215,13 +1394,24 @@ export default {
           customer: {
             name: payload.customer.name.trim(),
             phone: payload.customer.phone.trim(),
-            email: payload.customer.email.trim(),
+            email: payload.customer.email?.trim() || undefined,
             area: payload.customer.area?.trim() || undefined,
             building: payload.customer.building?.trim() || undefined,
             floor: payload.customer.floor?.trim() || undefined,
             landmark: payload.customer.landmark?.trim() || undefined,
             mapsLink: payload.customer.mapsLink?.trim() || undefined,
             preferredDate: payload.customer.preferredDate || undefined,
+            deliveryTimeSlot: payload.customer.deliveryTimeSlot?.trim() || undefined,
+            isGiftRecipient: Boolean(payload.customer.isGiftRecipient),
+            recipientName: payload.customer.isGiftRecipient
+              ? payload.customer.recipientName?.trim() || undefined
+              : undefined,
+            recipientPhone: payload.customer.isGiftRecipient
+              ? payload.customer.recipientPhone?.trim() || undefined
+              : undefined,
+            surpriseNoCall: Boolean(
+              payload.customer.isGiftRecipient && payload.customer.surpriseNoCall,
+            ),
             notes: payload.customer.notes?.trim() || undefined,
           },
         };

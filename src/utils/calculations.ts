@@ -86,6 +86,51 @@ export function formatUsd(amount: number): string {
   return `$${amount.toFixed(2)}`;
 }
 
+export function formatLbpApprox(usd: number, rate?: number, lang: Language = 'en'): string {
+  const effectiveRate = Number(rate || 0);
+  if (!Number.isFinite(effectiveRate) || effectiveRate <= 0 || usd <= 0) return '';
+  const lbp = Math.round((usd * effectiveRate) / 1000) * 1000;
+  const formatted = lbp.toLocaleString('en-US');
+  return lang === 'ar' ? `≈ ${formatted} ل.ل.` : `≈ ${formatted} LBP`;
+}
+
+/**
+ * Formats a Lebanese phone input into canonical +961 format, stripping leading 0 after +961.
+ * Accepts local inputs like "71 455 565", "03 512 908", or full "+961 71 455 565".
+ */
+export function normalizeLebanesePhone(raw: string): string {
+  const cleaned = String(raw || '').trim();
+  const digits = cleaned.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  // International non-Lebanese numbers with explicit + or 00 (e.g. diaspora ordering)
+  if ((cleaned.startsWith('+') || cleaned.startsWith('00')) && !digits.startsWith('961') && !digits.startsWith('00961')) {
+    const intl = digits.startsWith('00') ? digits.slice(2) : digits;
+    return `+${intl}`;
+  }
+  let local = digits;
+  if (local.startsWith('00961')) local = local.slice(5);
+  else if (local.startsWith('961')) local = local.slice(3);
+  if (local.startsWith('0')) local = local.slice(1);
+  return `+961 ${local}`;
+}
+
+export function isValidLebaneseOrIntlPhone(raw: string): boolean {
+  const cleaned = String(raw || '').trim();
+  const digits = cleaned.replace(/[^\d]/g, '');
+  if (digits.length < 7) return false;
+  // International number (diaspora)
+  if (cleaned.startsWith('+') && !digits.startsWith('961')) {
+    return digits.length >= 8 && digits.length <= 15;
+  }
+  let local = digits;
+  if (local.startsWith('00961')) local = local.slice(5);
+  else if (local.startsWith('961')) local = local.slice(3);
+  if (local.startsWith('0')) local = local.slice(1);
+  // Lebanese mobiles: 3xxxxxx (7 digits) or 70/71/76/78/79/81 + 6 digits (8 digits)
+  // Lebanese landlines: 1/4/5/6/7/8/9 + 6 digits (7 digits)
+  return /^(3\d{6}|(70|71|76|78|79|81)\d{6}|[1456789]\d{6})$/.test(local);
+}
+
 export function formatWeight(grams: number, lang: Language): string {
   if (grams >= 1000) {
     const kg = grams / 1000;

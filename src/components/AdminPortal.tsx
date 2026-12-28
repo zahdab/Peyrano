@@ -2737,6 +2737,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </div>
             </div>
 
+            {/* Optional LBP Equivalent Rate */}
+            <div className="p-4 rounded-2xl bg-[var(--bg-soft)]/70 border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2.5 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(data.settings.showLbpApprox)}
+                  onChange={(e) => updateSettings({ showLbpApprox: e.target.checked })}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>
+                  {isAr
+                    ? 'عرض القيمة التقريبية بالليرة اللبنانية (≈ ل.ل.) بجانب الأسعار في السلة والدفع'
+                    : 'Show approximate LBP equivalent (≈ LBP) next to USD totals in Cart & Checkout'}
+                </span>
+              </label>
+
+              <div className="flex items-center gap-2 shrink-0" dir="ltr">
+                <span className="text-xs font-bold text-[var(--ink-muted)]">1 USD =</span>
+                <input
+                  type="number"
+                  min={1500}
+                  step={500}
+                  value={data.settings.lbpRate ?? 89500}
+                  onChange={(e) =>
+                    updateSettings({ lbpRate: Math.max(1500, Number(e.target.value) || 89500) })
+                  }
+                  className="w-28 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-extrabold"
+                />
+                <span className="text-xs font-bold text-[var(--ink-muted)]">LBP</span>
+              </div>
+            </div>
+
             <div className="space-y-3 pt-4 border-t border-[var(--border-subtle)]">
               <h3 className="font-bold text-base">
                 {isAr ? 'مناطق ورسوم التوصيل في لبنان ($)' : 'Lebanese Delivery Zones ($)'}

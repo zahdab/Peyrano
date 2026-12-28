@@ -4,7 +4,9 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParam
 import { api } from './api/client';
 import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
 import { FestiveBanner } from './components/FestiveBanner';
+import { FloatingWhatsappButton } from './components/FloatingWhatsappButton';
 import { Navbar } from './components/Navbar';
+import { SiteFooter } from './components/SiteFooter';
 import { Storefront } from './components/Storefront';
 import { StoreProvider, useStore } from './context/StoreContext';
 
@@ -35,6 +37,11 @@ const LegalPage = lazy(() =>
 const PublicPackingFormPage = lazy(() =>
   import('./components/PublicPackingFormPage').then((m) => ({
     default: m.PublicPackingFormPage,
+  })),
+);
+const ProductDetailPage = lazy(() =>
+  import('./components/ProductDetailPage').then((m) => ({
+    default: m.ProductDetailPage,
   })),
 );
 
@@ -295,6 +302,7 @@ const AppShell: React.FC = () => {
                   onOpenFullCatalog={goToCatalog}
                   onOpenAbout={() => navigate('/about')}
                   onOpenContact={() => navigate('/contact')}
+                  onOpenCart={() => setCartOpen(true)}
                 />
               }
             />
@@ -306,6 +314,17 @@ const AppShell: React.FC = () => {
                   onStartBoxWithSubcategory={(subId) =>
                     catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId)
                   }
+                />
+              }
+            />
+            <Route
+              path="/p/:productId"
+              element={
+                <ProductDetailPage
+                  onStartBoxWithSubcategory={(subId) =>
+                    catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId)
+                  }
+                  onOpenCart={() => setCartOpen(true)}
                 />
               }
             />
@@ -342,6 +361,9 @@ const AppShell: React.FC = () => {
         onClose={() => setCartOpen(false)}
         onStartBuilding={() => (catalogOnly ? goToCatalog() : goToBoxBuilder())}
       />
+
+      {!location.pathname.startsWith('/admin') && <SiteFooter />}
+      <FloatingWhatsappButton />
     </div>
   );
 };
