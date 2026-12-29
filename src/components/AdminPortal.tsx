@@ -76,12 +76,13 @@ import {
   tLoc,
 } from '../utils/calculations';
 import {
+  ACTIVE_CHOCOLATE_TYPES,
   DEFAULT_CHOCOLATE_TYPE_PRICES,
   getChocolateTypeOption,
   getChocolateTypePrices,
   getDefaultChocolateType,
   getEffectivePricePerKg,
-  PEYRANO_CHOCOLATE_TYPES,
+  isSimplifiedBoxItem,
   resolveFlavorChocolateMeta,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
@@ -1066,6 +1067,34 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({
+                      boxBuilderMode:
+                        (data.settings.boxBuilderMode ?? 'simplified_flavors') === 'simplified_flavors'
+                          ? 'piece_weight'
+                          : 'simplified_flavors',
+                    })
+                  }
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                    (data.settings.boxBuilderMode ?? 'simplified_flavors') === 'simplified_flavors'
+                      ? 'bg-[#D9AA5C]/25 border-[#D9AA5C]/60 text-[#F3D79E] hover:bg-[#D9AA5C]/35'
+                      : 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>
+                    {(data.settings.boxBuilderMode ?? 'simplified_flavors') === 'simplified_flavors'
+                      ? isAr
+                        ? 'وضع العلب: المبسط (نكهات)'
+                        : 'Box Mode: Simplified Flavors'
+                      : isAr
+                        ? 'وضع العلب: تفصيلي (قطعة/100غ)'
+                        : 'Box Mode: Piece / 100g'}
+                  </span>
+                </button>
+
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
                   <Palette className="w-4 h-4 text-[#DFC291] shrink-0" />
                   <select
@@ -1580,7 +1609,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                             ? 'border-s-emerald-500'
                             : 'border-s-rose-400';
 
-                const boxCount = order.items.filter((i) => i.type === 'custom_box').length;
+                const customBoxItems = order.items.filter((i) => i.type === 'custom_box');
+                const boxCount = customBoxItems.length;
+                const allSimplifiedBoxes =
+                  boxCount > 0 &&
+                  customBoxItems.every((i) => i.type === 'custom_box' && isSimplifiedBoxItem(i));
+                const simplifiedChocLabels = Array.from(
+                  new Set(
+                    customBoxItems
+                      .filter((i) => i.type === 'custom_box' && isSimplifiedBoxItem(i))
+                      .map((i) => {
+                        if (i.type !== 'custom_box') return '';
+                        return i.boxChocolateTypeLabel
+                          ? tLoc(i.boxChocolateTypeLabel, adminLang)
+                          : getChocolateTypeOption(i.boxChocolateType)
+                            ? tLoc(getChocolateTypeOption(i.boxChocolateType)!.shortName, adminLang)
+                            : '';
+                      })
+                      .filter(Boolean),
+                  ),
+                );
                 const unitCount = order.items
                   .filter((i) => i.type === 'unit_bar')
                   .reduce((sum, i) => sum + (i.type === 'unit_bar' ? i.quantity : 0), 0);
@@ -1590,25 +1638,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 );
                 const totalPiecesCount = order.items.reduce(
                   (sum, i) =>
-                    sum + (i.type === 'custom_box' ? computeBoxTotalPieces(i.flavors, data.products) : 0),
+                    sum +
+                    (i.type === 'custom_box' && !isSimplifiedBoxItem(i)
+                      ? computeBoxTotalPieces(i.flavors, data.products)
+                      : 0),
                   0,
                 );
                 const hasGift = order.items.some((i) => i.type === 'custom_box' && i.isGift);
                 const customizedChocCount = order.items.reduce(
                   (sum, i) =>
                     sum +
-                    (i.type === 'custom_box'
+                    (i.type === 'custom_box' && !isSimplifiedBoxItem(i)
                       ? i.flavors.filter((f) => resolveFlavorChocolateMeta(f, data.products).isCustomized).length
                       : 0),
                   0,
                 );
                 const itemSummaryParts: string[] = [];
                 if (boxCount > 0) {
-                  itemSummaryParts.push(
-                    isAr
-                      ? `${boxCount} علبة (${flavorCount} نكهات · ${totalPiecesCount} قطعة)`
-                      : `${boxCount} Box${boxCount > 1 ? 'es' : ''} (${flavorCount} flavors · ${totalPiecesCount} pcs)`,
-                  );
+                  if (allSimplifiedBoxes) {
+                    const chocSuffix = simplifiedChocLabels.length ? ` · ${simplifiedChocLabels.join(', ')}` : '';
+                    itemSummaryParts.push(
+                      isAr
+                        ? `${boxCount} علبة تشكيلة${chocSuffix} (${flavorCount} نكهات)`
+                        : `${boxCount} Assorted Box${boxCount > 1 ? 'es' : ''}${chocSuffix} (${flavorCount} flavors)`,
+                    );
+                  } else {
+                    itemSummaryParts.push(
+                      isAr
+                        ? `${boxCount} علبة (${flavorCount} نكهات · ${totalPiecesCount} قطعة)`
+                        : `${boxCount} Box${boxCount > 1 ? 'es' : ''} (${flavorCount} flavors · ${totalPiecesCount} pcs)`,
+                    );
+                  }
                 }
                 if (unitCount > 0) {
                   itemSummaryParts.push(
@@ -1933,7 +1993,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   {isAr ? 'أسعار الشوكولا ($/كغ):' : 'Chocolate Rates ($/kg):'}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-[var(--bg-soft)] font-bold" dir="ltr">
-                  Belgian ${chocPrices.belgian} · Peyrano ${chocPrices.peyrano_milk} · Special ${chocPrices.special_milk}
+                  Belgian ${chocPrices.belgian_milk} · Peyrano ${chocPrices.peyrano_milk} · Yummy ${chocPrices.special_milk}
                 </span>
               </div>
 
@@ -1982,8 +2042,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                {ACTIVE_CHOCOLATE_TYPES.map((ct) => {
                   const rate = chocPrices[ct.id];
                   return (
                     <div
@@ -2226,7 +2286,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         }}
                         className="bg-transparent font-bold text-[var(--ink-primary)] text-[11px] focus:outline-none cursor-pointer max-w-[165px] truncate"
                       >
-                        {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
+                        {ACTIVE_CHOCOLATE_TYPES.map((ct) => (
                           <option key={ct.id} value={ct.id}>
                             {tLoc(ct.shortName, adminLang)} (${chocPrices[ct.id]}/kg)
                           </option>
@@ -2663,6 +2723,82 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
           {settingsSubTab === 'general' && (
           <div className="space-y-6">
+          {/* Box Shopping Experience Mode Toggle: Simplified Flavor-Pick vs Detailed Piece/100g */}
+          <div className="atelier-card rounded-3xl p-6 border border-[var(--accent)]/40 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-[#180E09] text-[#E5C282] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-lg font-bold text-[var(--ink-primary)]">
+                    {isAr
+                      ? 'تجربة تسوق العلب: الوضع المبسط (نكهات) أم التفصيلي (بالقطعة/100غ)'
+                      : 'Box Shopping Experience: Simplified Flavors vs. Piece / 100g'}
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] max-w-2xl leading-relaxed">
+                    {isAr
+                      ? 'اختر كيف يطلب العملاء علب الشوكولا على الموقع. يمكنك التبديل بين الوضعين في أي وقت دون التأثير على الطلبات السابقة.'
+                      : 'Choose how customers compose custom boxes on the storefront. You can switch between both modes anytime without affecting past orders.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(
+                [
+                  {
+                    id: 'simplified_flavors' as const,
+                    titleAr: 'الوضع المبسط — حجم العلبة + نوع الشوكولا + النكهات',
+                    titleEn: 'Simplified Mode — Box Size + Chocolate Type + Flavors',
+                    descAr:
+                      'يختار العميل حجم العلبة (0.5 / 1 / 1.5 / 2 كغ) ثم نوع الشوكولا (بلجيكي، بيرانو، أو يامي) ثم حتى 7 / 12 / 15 / 18 نكهة بدون حساب القطع أو الغرامات.',
+                    descEn:
+                      'Customers choose box size (0.5–2 kg), chocolate type (Belgian, Peyrano, or Yummy), and pick up to 7 / 12 / 15 / 18 flavors — no gram or piece math.',
+                  },
+                  {
+                    id: 'piece_weight' as const,
+                    titleAr: 'الوضع التفصيلي — تعبئة بالقطعة أو ~100غ',
+                    titleEn: 'Detailed Mode — Fill by Piece or ~100g Steps',
+                    descAr:
+                      'يضيف العميل كل قطعة على حدة أو بمضاعفات ~100غ مع إمكانية تغيير نوع الشوكولا لكل قطعة بشكل مستقل حتى يمتلئ الوزن المطلوب.',
+                    descEn:
+                      'Customers add chocolates piece-by-piece or in ~100g steps with per-piece chocolate-type customization until reaching target weight.',
+                  },
+                ]
+              ).map((opt) => {
+                const active = (data.settings.boxBuilderMode ?? 'simplified_flavors') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateSettings({ boxBuilderMode: opt.id })}
+                    className={`p-4 rounded-2xl border-2 text-start transition cursor-pointer space-y-1.5 ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/55 shadow-sm'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs sm:text-sm font-extrabold text-[var(--ink-primary)]">
+                        {isAr ? opt.titleAr : opt.titleEn}
+                      </span>
+                      {active && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#180E09] text-[#E5C282] text-[10px] font-black shrink-0">
+                          {isAr ? 'مفعّل ✓' : 'ACTIVE ✓'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                      {isAr ? opt.descAr : opt.descEn}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Storefront Mode: Full E-Commerce vs Catalogue-Only Showcase */}
           <div
             className={`rounded-3xl p-6 border space-y-4 ${
@@ -3686,7 +3822,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           }}
                           className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
                         >
-                          {PEYRANO_CHOCOLATE_TYPES.map((ct) => (
+                          {ACTIVE_CHOCOLATE_TYPES.map((ct) => (
                             <option key={ct.id} value={ct.id}>
                               {tLoc(ct.name, adminLang)} — {formatUsd(chocPrices[ct.id])} / kg
                             </option>

@@ -25,7 +25,11 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
-import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
+import {
+  getChocolateTypeOption,
+  isSimplifiedBoxItem,
+  resolveFlavorChocolateMeta,
+} from '../utils/chocolateTypes';
 
 const PACKER_NAME_KEY = 'peyrano_packer_name_v1';
 export const PRACTICE_PACK_PREFIX = 'peyrano_practice_pack_';
@@ -220,11 +224,14 @@ export const PublicPackingFormPage: React.FC = () => {
     payload.order.items.forEach((item) => {
       if (item.type === 'custom_box') {
         const bIdx = boxCounter++;
+        const simplified = isSimplifiedBoxItem(item);
         if (item.isGift) giftCount += 1;
-        totalPieces += computeBoxTotalPieces(item.flavors, lookupProducts);
+        if (!simplified) {
+          totalPieces += computeBoxTotalPieces(item.flavors, lookupProducts);
+        }
         item.flavors.forEach((f, fIdx) => {
           allKeys.push(getPackingFlavorKey(item.boxId, bIdx, f.productId, f.chocolateType, fIdx));
-          if (resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
+          if (!simplified && resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
             modifiedCount += 1;
           }
         });
@@ -641,6 +648,13 @@ export const PublicPackingFormPage: React.FC = () => {
         {/* CUSTOM BOXES CHECKLIST */}
         {customBoxes.map((item, boxIdx) => {
           if (item.type !== 'custom_box') return null;
+          const simplified = isSimplifiedBoxItem(item);
+          const boxChocOpt = getChocolateTypeOption(item.boxChocolateType);
+          const boxChocName = item.boxChocolateTypeLabel
+            ? tLoc(item.boxChocolateTypeLabel, lang)
+            : boxChocOpt
+              ? tLoc(boxChocOpt.name, lang)
+              : '';
           const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
           const boxPieces = computeBoxTotalPieces(item.flavors, lookupProducts);
           const boxChecked = item.flavors.filter((f, fIdx) =>
@@ -663,10 +677,23 @@ export const PublicPackingFormPage: React.FC = () => {
                         (isAr ? 'علبة بيرانو الفاخرة' : 'Signature Peyrano Box')}
                     </h2>
                     <p className="text-[11px] text-[#DFCFC0]/85">
-                      {formatWeight(actualW, lang)} / {formatWeight(item.targetWeightGrams, lang)} ·{' '}
-                      <strong>
-                        {boxPieces} {isAr ? 'قطعة' : 'pcs'}
-                      </strong>
+                      {simplified ? (
+                        <>
+                          {formatWeight(item.targetWeightGrams, lang)} ·{' '}
+                          <strong>
+                            {isAr
+                              ? `تشكيلة متوازنة (${item.flavors.length} نكهات)`
+                              : `Balanced Mix (${item.flavors.length} flavors)`}
+                          </strong>
+                        </>
+                      ) : (
+                        <>
+                          {formatWeight(actualW, lang)} / {formatWeight(item.targetWeightGrams, lang)} ·{' '}
+                          <strong>
+                            {boxPieces} {isAr ? 'قطعة' : 'pcs'}
+                          </strong>
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -680,6 +707,30 @@ export const PublicPackingFormPage: React.FC = () => {
                   {boxChecked}/{item.flavors.length}
                 </span>
               </div>
+
+              {/* Simplified Assortment Box: Prominent Box-Level Chocolate Type Banner */}
+              {simplified && boxChocName && (
+                <div className="px-4 py-3 bg-[#FAF4EC] border-b border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs text-[#180E09]">
+                  <span className="inline-flex items-center gap-2 font-black">
+                    {boxChocOpt && (
+                      <span
+                        className="w-4 h-4 rounded-full ring-2 ring-[#C89B4F] shrink-0"
+                        style={{ backgroundColor: boxChocOpt.swatch }}
+                      />
+                    )}
+                    <span>
+                      {isAr
+                        ? `نوع الشوكولا للعلبة بالكامل: ${boxChocName}`
+                        : `Use Chocolate Type for Entire Box: ${boxChocName}`}
+                    </span>
+                  </span>
+                  <span className="font-bold text-[#7A511D]">
+                    {isAr
+                      ? `توزيع متوازن لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
+                      : `Balanced fill to ${formatWeight(item.targetWeightGrams, 'en')}`}
+                  </span>
+                </div>
+              )}
 
               {/* Gift Card Alert */}
               {item.isGift && (
@@ -704,7 +755,9 @@ export const PublicPackingFormPage: React.FC = () => {
                   const key = getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx);
                   const isChecked = checkedSet.has(key);
                   const { pieces } = resolveFlavorPieces(f, lookupProducts);
-                  const chocMeta = resolveFlavorChocolateMeta(f, lookupProducts);
+                  const chocMeta = simplified
+                    ? { hasChocolateType: false, isCustomized: false, selectedLabelAr: '', selectedLabelEn: '', selectedOption: undefined }
+                    : resolveFlavorChocolateMeta(f, lookupProducts);
                   const prodMatch = lookupProducts.find((p) => p.id === f.productId);
                   const thumbUrl = f.imageUrl || prodMatch?.imageUrl || '';
                   const flavorName = tLoc(f.nameSnapshot, lang);
@@ -800,21 +853,33 @@ export const PublicPackingFormPage: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Exact Piece Count + Grams Pill */}
-                      <div className="text-end shrink-0 space-y-1">
+                      {/* Exact Piece Count OR Flavor Index Pill */}
+                      {simplified ? (
                         <span
-                          className={`inline-block px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-black shrink-0 ${
                             isChecked
                               ? 'bg-emerald-600 text-white'
-                              : 'bg-[#180E09] text-[#FAF4EC]'
+                              : 'bg-[#F5EDE1] text-[#5C3A16]'
                           }`}
                         >
-                          {pieces} {isAr ? 'قطعة' : 'pcs'}
+                          #{fIdx + 1}
                         </span>
-                        <span className="block text-[11px] font-bold text-stone-500" dir="ltr">
-                          {f.grams}g
-                        </span>
-                      </div>
+                      ) : (
+                        <div className="text-end shrink-0 space-y-1">
+                          <span
+                            className={`inline-block px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black ${
+                              isChecked
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#180E09] text-[#FAF4EC]'
+                            }`}
+                          >
+                            {pieces} {isAr ? 'قطعة' : 'pcs'}
+                          </span>
+                          <span className="block text-[11px] font-bold text-stone-500" dir="ltr">
+                            {f.grams}g
+                          </span>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

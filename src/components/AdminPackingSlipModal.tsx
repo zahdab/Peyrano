@@ -25,7 +25,11 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
-import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
+import {
+  getChocolateTypeOption,
+  isSimplifiedBoxItem,
+  resolveFlavorChocolateMeta,
+} from '../utils/chocolateTypes';
 import { PRACTICE_PACK_PREFIX } from './PublicPackingFormPage';
 
 interface AdminPackingSlipModalProps {
@@ -100,6 +104,13 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
     (sum, item) => sum + (item.type === 'unit_bar' ? item.quantity : 0),
     0,
   );
+  const grandTotalFlavors = customBoxes.reduce(
+    (sum, item) => sum + (item.type === 'custom_box' ? item.flavors.length : 0),
+    0,
+  );
+  const allBoxesSimplified =
+    customBoxes.length > 0 &&
+    customBoxes.every((item) => item.type === 'custom_box' && isSimplifiedBoxItem(item));
 
   const handlePrint = () => {
     document.body.classList.add('peyrano-printing-slip');
@@ -606,10 +617,18 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
 
               <div>
                 <span className="block text-[10px] font-bold uppercase text-neutral-600">
-                  {isAr ? 'إجمالي القطع / Total Pieces' : 'Total Pieces / القطع'}
+                  {allBoxesSimplified
+                    ? isAr
+                      ? 'إجمالي النكهات / Flavors'
+                      : 'Total Flavors / النكهات'
+                    : isAr
+                      ? 'إجمالي القطع / Total Pieces'
+                      : 'Total Pieces / القطع'}
                 </span>
                 <span className="font-black text-xl block">
-                  {grandTotalPieces} {isAr ? 'قطعة' : 'pcs'}
+                  {allBoxesSimplified
+                    ? `${grandTotalFlavors} ${isAr ? 'نكهة' : 'flavors'}`
+                    : `${grandTotalPieces} ${isAr ? 'قطعة' : 'pcs'}`}
                 </span>
                 <span className="text-[10px] font-bold text-neutral-600">
                   {isAr ? 'بدون أسعار (آمن للهدايا)' : 'Prices omitted'}
@@ -621,6 +640,10 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
             <div className="space-y-5">
               {customBoxes.map((item, boxIdx) => {
                 if (item.type !== 'custom_box') return null;
+                const simplified = isSimplifiedBoxItem(item);
+                const boxChocOpt = getChocolateTypeOption(item.boxChocolateType);
+                const boxChocEn = item.boxChocolateTypeLabel?.en || boxChocOpt?.name.en || '';
+                const boxChocAr = item.boxChocolateTypeLabel?.ar || boxChocOpt?.name.ar || '';
                 const boxPieces = computeBoxTotalPieces(item.flavors, products);
                 const actualWeight = item.actualWeightGrams ?? item.targetWeightGrams;
 
@@ -641,13 +664,33 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                       </div>
                       <div className="flex items-center gap-2 text-xs font-extrabold">
                         <span className="px-2 py-0.5 bg-white text-black rounded">
-                          {boxPieces} {isAr ? 'قطعة' : 'PCS'}
+                          {simplified
+                            ? `${item.flavors.length} ${isAr ? 'نكهات' : 'FLAVORS'}`
+                            : `${boxPieces} ${isAr ? 'قطعة' : 'PCS'}`}
                         </span>
                         <span>
-                          {formatWeight(actualWeight, slipLang)} / {formatWeight(item.targetWeightGrams, slipLang)}
+                          {simplified
+                            ? formatWeight(item.targetWeightGrams, slipLang)
+                            : `${formatWeight(actualWeight, slipLang)} / ${formatWeight(item.targetWeightGrams, slipLang)}`}
                         </span>
                       </div>
                     </div>
+
+                    {/* Simplified Box Chocolate Type Banner */}
+                    {simplified && (boxChocEn || boxChocAr) && (
+                      <div className="px-3.5 py-2 bg-neutral-200 border-b-2 border-black flex flex-wrap items-center justify-between gap-2 text-xs font-black text-black">
+                        <span>
+                          {isAr
+                            ? `نوع الشوكولا للعلبة بالكامل: ${boxChocAr}${boxChocEn ? ` (${boxChocEn})` : ''}`
+                            : `CHOCOLATE TYPE FOR ENTIRE BOX: ${boxChocEn}${boxChocAr ? ` (${boxChocAr})` : ''}`}
+                        </span>
+                        <span className="text-[11px] font-bold">
+                          {isAr
+                            ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
+                            : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Packing Table */}
                     <table className="w-full border-collapse">
@@ -657,12 +700,19 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                           <th className="py-2 px-2.5 text-start">
                             {isAr ? 'الصنف / النكهة (Chocolate Flavor)' : 'Chocolate Flavor / الصنف'}
                           </th>
-                          <th className="py-2 px-2.5 text-center w-24">
-                            {isAr ? 'عدد القطع' : 'PIECES'}
-                          </th>
-                          {!isThermal && (
+                          {!simplified && (
+                            <th className="py-2 px-2.5 text-center w-24">
+                              {isAr ? 'عدد القطع' : 'PIECES'}
+                            </th>
+                          )}
+                          {!simplified && !isThermal && (
                             <th className="py-2 px-2.5 text-end w-28">
                               {isAr ? 'الوزن التقريبي' : 'Est. Weight'}
+                            </th>
+                          )}
+                          {simplified && (
+                            <th className="py-2 px-2.5 text-center w-20">
+                              {isAr ? 'التشكيلة' : 'MIX'}
                             </th>
                           )}
                         </tr>
@@ -672,7 +722,9 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
                           const thumbUrl = f.imageUrl || matched?.imageUrl || '';
-                          const chocMeta = resolveFlavorChocolateMeta(f, products);
+                          const chocMeta = simplified
+                            ? { hasChocolateType: false, isCustomized: false, selectedLabelEn: '', selectedLabelAr: '', defaultOption: undefined }
+                            : resolveFlavorChocolateMeta(f, products);
                           const chocEn = chocMeta.selectedLabelEn;
                           const chocAr = chocMeta.selectedLabelAr;
                           return (
@@ -751,30 +803,40 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                                           [{matched.skuCode}]
                                         </span>
                                       )}
-                                      {isThermal && (
+                                      {!simplified && isThermal && (
                                         <span dir="ltr">({f.grams}g)</span>
                                       )}
                                     </div>
                                   </div>
                                 </div>
                               </td>
-                              <td className="py-2.5 px-2.5 text-center align-middle">
-                                <span className="inline-block px-2.5 py-1 rounded-md border-2 border-black font-black text-base leading-none bg-neutral-100">
-                                  {pieces}
-                                </span>
-                                <span className="block text-[10px] font-bold text-neutral-600 mt-0.5">
-                                  {isAr ? 'قطعة' : 'pcs'}
-                                </span>
-                              </td>
-                              {!isThermal && (
-                                <td className="py-2.5 px-2.5 text-end align-middle text-xs">
-                                  <span className="font-bold block" dir="ltr">
-                                    {f.grams}g
-                                  </span>
-                                  <span className="text-[10px] text-neutral-600" dir="ltr">
-                                    {pieceWeightGrams}g / pc
+                              {simplified ? (
+                                <td className="py-2.5 px-2.5 text-center align-middle">
+                                  <span className="inline-block px-2 py-1 rounded-md border border-black font-black text-xs bg-neutral-100">
+                                    #{fIdx + 1}
                                   </span>
                                 </td>
+                              ) : (
+                                <>
+                                  <td className="py-2.5 px-2.5 text-center align-middle">
+                                    <span className="inline-block px-2.5 py-1 rounded-md border-2 border-black font-black text-base leading-none bg-neutral-100">
+                                      {pieces}
+                                    </span>
+                                    <span className="block text-[10px] font-bold text-neutral-600 mt-0.5">
+                                      {isAr ? 'قطعة' : 'pcs'}
+                                    </span>
+                                  </td>
+                                  {!isThermal && (
+                                    <td className="py-2.5 px-2.5 text-end align-middle text-xs">
+                                      <span className="font-bold block" dir="ltr">
+                                        {f.grams}g
+                                      </span>
+                                      <span className="text-[10px] text-neutral-600" dir="ltr">
+                                        {pieceWeightGrams}g / pc
+                                      </span>
+                                    </td>
+                                  )}
+                                </>
                               )}
                             </tr>
                           );
@@ -787,13 +849,21 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                               ? `مجموع العلبة #${boxIdx + 1} (${item.flavors.length} نكهات)`
                               : `Box #${boxIdx + 1} Total (${item.flavors.length} flavors)`}
                           </td>
-                          <td className="py-2 px-2.5 text-center text-sm font-black">
-                            {boxPieces} {isAr ? 'قطعة' : 'pcs'}
-                          </td>
-                          {!isThermal && (
-                            <td className="py-2 px-2.5 text-end" dir="ltr">
-                              {formatWeight(actualWeight, 'en')}
+                          {simplified ? (
+                            <td className="py-2 px-2.5 text-center font-black">
+                              {formatWeight(item.targetWeightGrams, slipLang)}
                             </td>
+                          ) : (
+                            <>
+                              <td className="py-2 px-2.5 text-center text-sm font-black">
+                                {boxPieces} {isAr ? 'قطعة' : 'pcs'}
+                              </td>
+                              {!isThermal && (
+                                <td className="py-2 px-2.5 text-end" dir="ltr">
+                                  {formatWeight(actualWeight, 'en')}
+                                </td>
+                              )}
+                            </>
                           )}
                         </tr>
                       </tfoot>

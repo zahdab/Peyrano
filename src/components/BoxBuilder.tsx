@@ -34,6 +34,7 @@ import {
   tLoc,
 } from '../utils/calculations';
 import {
+  ACTIVE_CHOCOLATE_TYPES,
   getChocolateTypeOption,
   getChocolateTypePrices,
   getDefaultChocolateType,
@@ -42,6 +43,7 @@ import {
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
 import { CardSkeleton, Reveal } from './Reveal';
+import { SimplifiedBoxBuilder } from './SimplifiedBoxBuilder';
 import { SmartImage } from './SmartImage';
 
 interface BoxBuilderProps {
@@ -107,7 +109,16 @@ function normalizeAllowedKg(val?: number): number {
   return closest;
 }
 
-export const BoxBuilder: React.FC<BoxBuilderProps> = ({
+export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
+  const { data } = useStore();
+  const mode = data.settings.boxBuilderMode ?? 'simplified_flavors';
+  if (mode === 'simplified_flavors') {
+    return <SimplifiedBoxBuilder {...props} />;
+  }
+  return <PieceWeightBoxBuilder {...props} />;
+};
+
+const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
   initialSubcategoryId,
   initialWeightKg,
   onSubcategoryChange,
@@ -1128,14 +1139,14 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                       </div>
 
                       {canCustomizeChoc && !isOutOfStock && (() => {
-                        const belgianOpt = PEYRANO_CHOCOLATE_TYPES[0];
-                        const peyranoOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'peyrano');
-                        const specialOpts = PEYRANO_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'special');
+                        const belgianOpts = ACTIVE_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'belgian');
+                        const peyranoOpts = ACTIVE_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'peyrano');
+                        const yummyOpts = ACTIVE_CHOCOLATE_TYPES.filter((ct) => ct.tier === 'special');
                         const defaultChocId = getDefaultChocolateType(prod);
                         const activeOpt =
                           getChocolateTypeOption(activeChocType) ||
                           getChocolateTypeOption(defaultChocId) ||
-                          belgianOpt;
+                          belgianOpts[0];
                         const isModified = Boolean(activeChocType && activeChocType !== defaultChocId);
                         const isExpanded = Boolean(expandedChocCards[prod.id]);
                         const addedTypesForProd = PEYRANO_CHOCOLATE_TYPES.filter(
@@ -1149,7 +1160,8 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                         ) => {
                           const isSelected = activeChocType === ct.id;
                           const ctPieces = allocations[makeAllocKey(prod.id, ct.id)] || 0;
-                          const isDarkSwatch = ct.id === 'peyrano_dark' || ct.id === 'special_dark' || ct.id === 'belgian';
+                          const isDarkSwatch =
+                            ct.id.endsWith('_dark') || ct.id === 'belgian';
                           return (
                             <button
                               key={ct.id}
@@ -1214,17 +1226,16 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                           );
                         };
 
+                        const belgianRates = new Set(belgianOpts.map((o) => chocTypePrices[o.id]));
                         const peyranoRates = new Set(peyranoOpts.map((o) => chocTypePrices[o.id]));
-                        const specialRates = new Set(specialOpts.map((o) => chocTypePrices[o.id]));
+                        const yummyRates = new Set(yummyOpts.map((o) => chocTypePrices[o.id]));
                         const variantWord = (id: ChocolateTypeId) => {
                           if (id.endsWith('_milk')) return lang === 'ar' ? 'حليب' : 'Milk';
                           if (id.endsWith('_dark')) return lang === 'ar' ? 'داكن' : 'Dark';
                           return lang === 'ar' ? 'أبيض' : 'White';
                         };
                         const activeIsDark =
-                          activeOpt.id === 'peyrano_dark' ||
-                          activeOpt.id === 'special_dark' ||
-                          activeOpt.id === 'belgian';
+                          activeOpt.id.endsWith('_dark') || activeOpt.id === 'belgian';
 
                         return (
                           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
@@ -1302,13 +1313,29 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                             {/* Expanded 3-Tier Chocolate Type Customizer */}
                             {isExpanded && (
                               <div className="space-y-2 pt-0.5 animate-card-in">
-                                {/* Tier 1: Belgian (Full Width) */}
-                                {renderOptionBtn(belgianOpt, tLoc(belgianOpt.name, lang), {
-                                  fullWidth: true,
-                                  trailingPrice: showPrices ? `$${chocTypePrices.belgian}/kg` : undefined,
-                                })}
+                                {/* Tier 1: Belgian (Milk · Dark) */}
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
+                                    <span>{lang === 'ar' ? 'شوكولا بلجيكية' : 'Belgian Chocolate'}</span>
+                                    {showPrices && belgianRates.size === 1 && (
+                                      <span className="text-[var(--accent)]" dir="ltr">
+                                        ${chocTypePrices.belgian_milk}/kg
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    {belgianOpts.map((ct) =>
+                                      renderOptionBtn(ct, variantWord(ct.id), {
+                                        trailingPrice:
+                                          showPrices && belgianRates.size > 1
+                                            ? `$${chocTypePrices[ct.id]}`
+                                            : undefined,
+                                      }),
+                                    )}
+                                  </div>
+                                </div>
 
-                                {/* Tier 2: Peyrano (3 Equal Columns: Milk · Dark · White) */}
+                                {/* Tier 2: Peyrano (Milk · Dark) */}
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
                                     <span>{lang === 'ar' ? 'شوكولا بيرانو' : 'Peyrano Chocolate'}</span>
@@ -1318,7 +1345,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="grid grid-cols-3 gap-1.5">
+                                  <div className="grid grid-cols-2 gap-1.5">
                                     {peyranoOpts.map((ct) =>
                                       renderOptionBtn(ct, variantWord(ct.id), {
                                         trailingPrice:
@@ -1330,21 +1357,21 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = ({
                                   </div>
                                 </div>
 
-                                {/* Tier 3: Special (2 Equal Columns: Milk · Dark) */}
+                                {/* Tier 3: Yummy (Milk · Dark · White) */}
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between text-[10px] font-bold text-[var(--ink-muted)] px-0.5">
-                                    <span>{lang === 'ar' ? 'شوكولا سبسيال' : 'Special Chocolate'}</span>
-                                    {showPrices && specialRates.size === 1 && (
+                                    <span>{lang === 'ar' ? 'شوكولا يامي (Yummy)' : 'Yummy Chocolate'}</span>
+                                    {showPrices && yummyRates.size === 1 && (
                                       <span className="text-[var(--accent)]" dir="ltr">
                                         ${chocTypePrices.special_milk}/kg
                                       </span>
                                     )}
                                   </div>
-                                  <div className="grid grid-cols-2 gap-1.5">
-                                    {specialOpts.map((ct) =>
+                                  <div className="grid grid-cols-3 gap-1.5">
+                                    {yummyOpts.map((ct) =>
                                       renderOptionBtn(ct, variantWord(ct.id), {
                                         trailingPrice:
-                                          showPrices && specialRates.size > 1
+                                          showPrices && yummyRates.size > 1
                                             ? `$${chocTypePrices[ct.id]}`
                                             : undefined,
                                       }),

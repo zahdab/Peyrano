@@ -1,0 +1,1291 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Gift,
+  MessageCircle,
+  Package,
+  Plus,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useStore } from '../context/StoreContext';
+import type { ChocolateTypeId, CustomBoxFlavorSelection, Product } from '../types';
+import { matchesBilingualSearch } from '../utils/arabicSearch';
+import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
+import {
+  computeSimplifiedBoxPriceUsd,
+  getChocolateTypeOption,
+  getChocolateTypePrices,
+  getMaxFlavorsForBoxGrams,
+  isValidChocolateTypeId,
+  SIMPLIFIED_CHOCOLATE_TYPE_IDS,
+} from '../utils/chocolateTypes';
+import { CardSkeleton } from './Reveal';
+import { SmartImage } from './SmartImage';
+
+interface SimplifiedBoxBuilderProps {
+  initialSubcategoryId?: string;
+  initialWeightKg?: number;
+  onSubcategoryChange?: (subId: string) => void;
+  onBoxAdded: () => void;
+}
+
+const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
+
+const BOX_SIZE_CARDS: Array<{
+  kg: (typeof ALLOWED_BOX_WEIGHTS)[number];
+  grams: number;
+  maxFlavors: number;
+  labelEn: string;
+  labelAr: string;
+  imageUrl: string;
+}> = [
+  {
+    kg: 0.5,
+    grams: 500,
+    maxFlavors: 7,
+    labelEn: 'Half Kilo Box',
+    labelAr: 'علبة نصف كيلو',
+    imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
+  },
+  {
+    kg: 1,
+    grams: 1000,
+    maxFlavors: 12,
+    labelEn: 'Classic 1 kg Box',
+    labelAr: 'علبة كيلو كلاسيكية',
+    imageUrl: '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
+  },
+  {
+    kg: 1.5,
+    grams: 1500,
+    maxFlavors: 15,
+    labelEn: 'Sharing 1.5 kg Box',
+    labelAr: 'علبة كيلو ونصف',
+    imageUrl: '/media/ch_aef72a.webp',
+  },
+  {
+    kg: 2,
+    grams: 2000,
+    maxFlavors: 18,
+    labelEn: 'Grand 2 kg Box',
+    labelAr: 'علبة كيلوين فاخرة',
+    imageUrl: '/media/R6II4649_9cedd4.webp',
+  },
+];
+
+const FLAVOR_BATCH_SIZE = 16;
+const SIMPLIFIED_DRAFT_KEY = 'peyrano_simplified_box_draft_v1';
+
+interface SimplifiedDraftState {
+  targetKg: number;
+  chocolateType: ChocolateTypeId;
+  selectedFlavorIds: string[];
+  packagingId: string;
+  isGift: boolean;
+  giftMessage: string;
+}
+
+function readSimplifiedDraft(): Partial<SimplifiedDraftState> {
+  try {
+    const raw = localStorage.getItem(SIMPLIFIED_DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Partial<SimplifiedDraftState>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeAllowedKg(val?: number): (typeof ALLOWED_BOX_WEIGHTS)[number] {
+  if (!val || !Number.isFinite(val)) return 1;
+  let closest: (typeof ALLOWED_BOX_WEIGHTS)[number] = 1;
+  let minDiff = Infinity;
+  for (const w of ALLOWED_BOX_WEIGHTS) {
+    const d = Math.abs(w - val);
+    if (d < minDiff) {
+      minDiff = d;
+      closest = w;
+    }
+  }
+  return closest;
+}
+
+export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
+  initialSubcategoryId,
+  initialWeightKg,
+  onSubcategoryChange,
+  onBoxAdded,
+}) => {
+  const { data, lang, cart, addCustomBoxToCart } = useStore();
+  const isAr = lang === 'ar';
+  const showPrices = data.settings.showPrices;
+  const catalogOnly = Boolean(data.settings.catalogOnlyMode);
+
+  const initialDraft = useMemo(() => readSimplifiedDraft(), []);
+  const [targetKg, setTargetKg] = useState<(typeof ALLOWED_BOX_WEIGHTS)[number]>(() =>
+    normalizeAllowedKg(initialWeightKg ?? initialDraft.targetKg),
+  );
+  const [chocolateType, setChocolateType] = useState<ChocolateTypeId>(() => {
+    const saved = initialDraft.chocolateType;
+    if (saved && SIMPLIFIED_CHOCOLATE_TYPE_IDS.includes(saved) && isValidChocolateTypeId(saved)) {
+      return saved;
+    }
+    return 'belgian_milk';
+  });
+  const [selectedFlavorIds, setSelectedFlavorIds] = useState<string[]>(() =>
+    Array.isArray(initialDraft.selectedFlavorIds) ? initialDraft.selectedFlavorIds : [],
+  );
+  const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState<number>(FLAVOR_BATCH_SIZE);
+  const [loadingBatch, setLoadingBatch] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const [packagingId, setPackagingId] = useState<string>(
+    () => initialDraft.packagingId || data.packagingOptions[0]?.id || 'pkg-standard',
+  );
+  const [isGift, setIsGift] = useState<boolean>(() => Boolean(initialDraft.isGift));
+  const [giftMessage, setGiftMessage] = useState<string>(() => initialDraft.giftMessage || '');
+  const [packagingSheetMode, setPackagingSheetMode] = useState<null | 'checkout' | 'another'>(null);
+  const [justAddedToast, setJustAddedToast] = useState(false);
+  const [trimNotice, setTrimNotice] = useState('');
+
+  const targetGrams = Math.round(targetKg * 1000);
+  const maxFlavors = getMaxFlavorsForBoxGrams(targetGrams);
+  const chocPrices = useMemo(() => getChocolateTypePrices(data.settings), [data.settings]);
+  const activeChocOpt = getChocolateTypeOption(chocolateType) || getChocolateTypeOption('belgian_milk')!;
+
+  useEffect(() => {
+    setSelectedSub(initialSubcategoryId || 'all');
+  }, [initialSubcategoryId]);
+
+  useEffect(() => {
+    if (initialWeightKg) {
+      setTargetKg(normalizeAllowedKg(initialWeightKg));
+    }
+  }, [initialWeightKg]);
+
+  useEffect(() => {
+    try {
+      const draft: SimplifiedDraftState = {
+        targetKg,
+        chocolateType,
+        selectedFlavorIds,
+        packagingId,
+        isGift,
+        giftMessage,
+      };
+      localStorage.setItem(SIMPLIFIED_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [targetKg, chocolateType, selectedFlavorIds, packagingId, isGift, giftMessage]);
+
+  useEffect(() => {
+    if (!justAddedToast) return;
+    const t = window.setTimeout(() => setJustAddedToast(false), 5500);
+    return () => window.clearTimeout(t);
+  }, [justAddedToast]);
+
+  useEffect(() => {
+    if (!trimNotice) return;
+    const t = window.setTimeout(() => setTrimNotice(''), 4500);
+    return () => window.clearTimeout(t);
+  }, [trimNotice]);
+
+  useEffect(() => {
+    if (!packagingSheetMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPackagingSheetMode(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [packagingSheetMode]);
+
+  const boxesInCartCount = useMemo(
+    () => cart.filter((item) => item.type === 'custom_box').length,
+    [cart],
+  );
+
+  const boxSubcategories = useMemo(
+    () =>
+      data.subcategories
+        .filter((s) => s.defaultSellingMode === 'box_filling')
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [data.subcategories],
+  );
+
+  const allBoxProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
+    [data.products],
+  );
+
+  const prodById = useMemo(
+    () => new Map(allBoxProducts.map((p) => [p.id, p])),
+    [allBoxProducts],
+  );
+
+  // Clean out any stale/inactive/out-of-stock IDs from saved draft
+  const validSelectedIds = useMemo(
+    () =>
+      selectedFlavorIds
+        .filter((id) => {
+          const p = prodById.get(id);
+          return Boolean(p && p.inStock && p.status !== 'out_of_stock');
+        })
+        .slice(0, maxFlavors),
+    [selectedFlavorIds, prodById, maxFlavors],
+  );
+
+  const selectedSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
+  const selectedProducts = useMemo(
+    () => validSelectedIds.map((id) => prodById.get(id)).filter((p): p is Product => Boolean(p)),
+    [validSelectedIds, prodById],
+  );
+
+  const filteredProducts = useMemo(() => {
+    return allBoxProducts.filter((p) => {
+      if (selectedSub !== 'all' && p.subcategoryId !== selectedSub) return false;
+      return matchesBilingualSearch(searchQuery, [
+        p.name.en,
+        p.name.ar,
+        p.description.en,
+        p.description.ar,
+        p.skuCode,
+      ]);
+    });
+  }, [allBoxProducts, selectedSub, searchQuery]);
+
+  useEffect(() => {
+    setVisibleCount(FLAVOR_BATCH_SIZE);
+  }, [selectedSub, searchQuery]);
+
+  const hasMore = visibleCount < filteredProducts.length;
+  const displayedProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount],
+  );
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingBatch) {
+          setLoadingBatch(true);
+          window.setTimeout(() => {
+            setVisibleCount((prev) => Math.min(prev + FLAVOR_BATCH_SIZE, filteredProducts.length));
+            setLoadingBatch(false);
+          }, 180);
+        }
+      },
+      { rootMargin: '240px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingBatch, filteredProducts.length]);
+
+  const handleSelectBoxSize = (kg: (typeof ALLOWED_BOX_WEIGHTS)[number]) => {
+    setTargetKg(kg);
+    const nextMax = getMaxFlavorsForBoxGrams(kg * 1000);
+    if (selectedFlavorIds.length > nextMax) {
+      setSelectedFlavorIds((prev) => prev.slice(0, nextMax));
+      setTrimNotice(
+        isAr
+          ? `تم ضبط النكهات المختارة إلى ${nextMax} نكهات لتناسب علبة ${kg} كغ.`
+          : `Trimmed your selection to ${nextMax} flavors to fit the ${kg} kg box.`,
+      );
+    }
+  };
+
+  const handleToggleFlavor = (productId: string) => {
+    setSelectedFlavorIds((prev) => {
+      if (prev.includes(productId)) {
+        return prev.filter((id) => id !== productId);
+      }
+      if (prev.length >= maxFlavors) return prev;
+      return [...prev, productId];
+    });
+  };
+
+  const handleApplyChefsMix = () => {
+    const inStock = allBoxProducts.filter((p) => p.inStock && p.status !== 'out_of_stock');
+    const preferredOrder = ['sub-belgian', 'sub-peyrano', 'sub-special', 'sub-transparent', 'sub-verdi', 'sub-ashta'];
+    const picked: string[] = [];
+    for (const subId of preferredOrder) {
+      const subProds = inStock.filter((p) => p.subcategoryId === subId);
+      for (const p of subProds) {
+        if (picked.length >= maxFlavors) break;
+        if (!picked.includes(p.id)) picked.push(p.id);
+        if (picked.length >= Math.min(maxFlavors, 2 * (preferredOrder.indexOf(subId) + 1))) break;
+      }
+    }
+    for (const p of inStock) {
+      if (picked.length >= maxFlavors) break;
+      if (!picked.includes(p.id)) picked.push(p.id);
+    }
+    setSelectedFlavorIds(picked.slice(0, maxFlavors));
+  };
+
+  const handleSelectSub = (subId: string) => {
+    setSelectedSub(subId);
+    onSubcategoryChange?.(subId);
+  };
+
+  const selectedPackaging =
+    data.packagingOptions.find((p) => p.id === packagingId) || data.packagingOptions[0];
+  const boxContentsPriceUsd = computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings);
+  const packagingSurchargeUsd = selectedPackaging?.surchargeUsd ?? 0;
+  const totalBoxUsd = Math.round((boxContentsPriceUsd + packagingSurchargeUsd) * 100) / 100;
+  const minBoxStartPrice = (grams: number) => {
+    const lowestKgRate = Math.min(
+      chocPrices.special_milk,
+      chocPrices.special_dark,
+      chocPrices.special_white,
+      chocPrices.peyrano_milk,
+      chocPrices.belgian_milk,
+    );
+    return Math.round((grams / 1000) * lowestKgRate * 100) / 100;
+  };
+
+  const canCheckout = validSelectedIds.length > 0;
+  const isAtLimit = validSelectedIds.length >= maxFlavors;
+  const progressPct = Math.min(100, Math.round((validSelectedIds.length / maxFlavors) * 100));
+
+  const buildOrderItem = () => {
+    const flavors: CustomBoxFlavorSelection[] = selectedProducts.map((prod) => ({
+      productId: prod.id,
+      nameSnapshot: prod.name,
+      chocolateType: activeChocOpt.id,
+      chocolateTypeLabel: activeChocOpt.name,
+      defaultChocolateType: activeChocOpt.id,
+      isChocolateCustomized: false,
+      pieces: 0,
+      pieceWeightGrams: prod.pieceWeightGrams ?? 18,
+      grams: 0,
+      unitPricePer100g: 0,
+      imageUrl: prod.imageUrl,
+    }));
+
+    return {
+      type: 'custom_box' as const,
+      boxId: `box-${Date.now().toString(36)}`,
+      builderMode: 'simplified_flavors' as const,
+      boxChocolateType: activeChocOpt.id,
+      boxChocolateTypeLabel: activeChocOpt.name,
+      maxFlavorCount: maxFlavors,
+      targetWeightGrams: targetGrams,
+      actualWeightGrams: targetGrams,
+      flavors,
+      packagingId: selectedPackaging?.id || 'pkg-standard',
+      packagingNameSnapshot: selectedPackaging?.name,
+      packagingSurchargeUsd,
+      isGift,
+      giftMessage: isGift ? giftMessage.trim() : undefined,
+      computedSubtotalUsd: totalBoxUsd,
+    };
+  };
+
+  const handleConfirmBox = (mode: 'checkout' | 'another') => {
+    if (!canCheckout) return;
+    addCustomBoxToCart(buildOrderItem());
+    setSelectedFlavorIds([]);
+    setIsGift(false);
+    setGiftMessage('');
+    setPackagingSheetMode(null);
+    setMobileSummaryOpen(false);
+    try {
+      localStorage.removeItem(SIMPLIFIED_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+    if (mode === 'another') {
+      setJustAddedToast(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      onBoxAdded();
+    }
+  };
+
+  // Tier definitions for Step 2 (exact owner-requested 7 types)
+  const tierGroups: Array<{
+    id: 'belgian' | 'peyrano' | 'yummy';
+    titleEn: string;
+    titleAr: string;
+    descEn: string;
+    descAr: string;
+    optionIds: ChocolateTypeId[];
+    badgeEn?: string;
+    badgeAr?: string;
+  }> = [
+    {
+      id: 'belgian',
+      titleEn: 'Belgian Chocolate',
+      titleAr: 'شوكولا بلجيكية',
+      descEn: 'Finest imported Belgian couverture',
+      descAr: 'أفخر شوكولا بلجيكية أصلية',
+      badgeEn: 'Signature',
+      badgeAr: 'فاخرة',
+      optionIds: ['belgian_milk', 'belgian_dark'],
+    },
+    {
+      id: 'peyrano',
+      titleEn: 'Peyrano Chocolate',
+      titleAr: 'شوكولا بيرانو',
+      descEn: 'Our Beirut atelier classic recipe',
+      descAr: 'وصفة مصنع بيرانو الكلاسيكية',
+      optionIds: ['peyrano_milk', 'peyrano_dark'],
+    },
+    {
+      id: 'yummy',
+      titleEn: 'Yummy Chocolate',
+      titleAr: 'شوكولا يامي (Yummy)',
+      descEn: 'Everyday smooth family favorites',
+      descAr: 'تشكيلة يومية لذيذة للعائلة',
+      optionIds: ['special_milk', 'special_dark', 'special_white'],
+    },
+  ];
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-6 pb-20 md:pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div className="space-y-1 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {isAr ? 'تصميم سهل بـ 3 خطوات' : 'Easy 3-Step Box Builder'}
+            </span>
+          </div>
+          <h1 className="font-display text-2xl sm:text-4xl font-semibold text-[var(--ink-primary)] tracking-tight">
+            {isAr ? 'صمّم علبة الشوكولا الخاصة بك' : 'Build Your Custom Chocolate Box'}
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
+            {isAr
+              ? 'اختر حجم العلبة ونوع الشوكولا، ثم حدّد نكهاتك المفضلة — ونحن ننسّقها لك بتوازن مثالي.'
+              : 'Choose your box size, pick your chocolate type, and tap your favorite flavors — we pack a balanced assortment for you.'}
+          </p>
+        </div>
+
+        {boxesInCartCount > 0 && (
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/40 text-xs font-bold text-[var(--ink-primary)] self-start sm:self-auto">
+            <ShoppingBag className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>
+              {isAr
+                ? `${boxesInCartCount} علبة في السلة · تصمم العلبة #${boxesInCartCount + 1}`
+                : `${boxesInCartCount} Box${boxesInCartCount > 1 ? 'es' : ''} in Cart · Building #${boxesInCartCount + 1}`}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Catalogue-Only Banner */}
+      {catalogOnly && (
+        <div className="p-4 rounded-2xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-3 shadow-md">
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+            <BookOpen className="w-5 h-5 text-[#E5C282] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">
+                {isAr ? 'وضع الكتالوج مفعّل — الطلب عبر الإنترنت متوقف مؤقتاً' : 'Catalogue Mode Active — Online Ordering Paused'}
+              </p>
+              <p className="text-xs text-[#EEDEC8]/80">
+                {isAr
+                  ? 'يمكنك استعراض الأحجام والنكهات والتواصل معنا مباشرة عبر واتساب.'
+                  : 'Browse sizes and flavors freely and message us directly on WhatsApp to order.'}
+              </p>
+            </div>
+          </div>
+          <a
+            href={buildWhatsappUrl(
+              data.settings.whatsappNumber,
+              isAr
+                ? 'مرحباً بيرانو، أود طلب علبة شوكولا.'
+                : 'Hello Peyrano, I would like to order a custom chocolate box.',
+            )}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#25D366] text-[#0D2917] text-xs font-extrabold"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>{isAr ? 'واتساب' : 'WhatsApp'}</span>
+          </a>
+        </div>
+      )}
+
+      {/* Multi-box toast */}
+      {justAddedToast && (
+        <div className="p-3.5 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-bold flex flex-wrap items-center justify-between gap-2 shadow-lg animate-card-in">
+          <span className="inline-flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            {isAr
+              ? 'تمت إضافة العلبة إلى السلة! يمكنك الآن اختيار علبة إضافية.'
+              : 'Box added to cart! You can now build another box.'}
+          </span>
+          <button
+            type="button"
+            onClick={onBoxAdded}
+            className="px-3.5 py-1.5 rounded-full bg-white text-emerald-900 text-xs font-extrabold cursor-pointer"
+          >
+            {isAr ? 'عرض السلة ←' : 'View Cart →'}
+          </button>
+        </div>
+      )}
+
+      {trimNotice && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold">
+          {trimNotice}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* STEP 1: CHOOSE BOX SIZE (Visual Box Cards + Max Flavor Limits)     */}
+      {/* ================================================================= */}
+      <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
+              1
+            </span>
+            <div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)]">
+                {isAr ? 'اختر حجم العلبة' : 'Choose Box Size'}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
+                {isAr
+                  ? 'كل حجم يتيح لك اختيار عدد أكبر من النكهات المتنوعة'
+                  : 'Larger boxes unlock more distinct flavor varieties'}
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-extrabold">
+            {formatWeight(targetGrams, lang)} ·{' '}
+            {isAr ? `حتى ${maxFlavors} نكهات` : `Up to ${maxFlavors} flavors`}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+          {BOX_SIZE_CARDS.map((box) => {
+            const active = targetKg === box.kg;
+            return (
+              <button
+                key={box.kg}
+                type="button"
+                onClick={() => handleSelectBoxSize(box.kg)}
+                className={`group relative rounded-2xl overflow-hidden text-start border-2 transition cursor-pointer flex flex-col ${
+                  active
+                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/35 bg-[var(--bg-elevated)] shadow-md'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)]/60'
+                }`}
+              >
+                <div className="relative h-20 sm:h-24 w-full overflow-hidden bg-[#1D120D]">
+                  <SmartImage
+                    src={box.imageUrl}
+                    alt={isAr ? box.labelAr : box.labelEn}
+                    loading="eager"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#160C07]/85 via-[#160C07]/20 to-transparent" />
+                  <span className="absolute bottom-2 start-2.5 font-display text-lg sm:text-xl font-bold text-white drop-shadow">
+                    {formatWeight(box.grams, lang)}
+                  </span>
+                  {active && (
+                    <span className="absolute top-2 end-2 w-6 h-6 rounded-full bg-[var(--accent)] text-[#170D08] flex items-center justify-center shadow">
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+                <div className="p-2.5 sm:p-3 space-y-1 flex-1 flex flex-col justify-between">
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-[var(--ink-primary)] leading-tight">
+                      {isAr ? box.labelAr : box.labelEn}
+                    </p>
+                    <p className="text-[11px] font-extrabold text-[var(--accent)] mt-0.5">
+                      {isAr ? `حتى ${box.maxFlavors} نكهات` : `Up to ${box.maxFlavors} flavors`}
+                    </p>
+                  </div>
+                  {showPrices && (
+                    <p className="text-[11px] text-[var(--ink-muted)] font-semibold pt-0.5" dir="ltr">
+                      {isAr ? `ابتداءً من ${formatUsd(minBoxStartPrice(box.grams))}` : `From ${formatUsd(minBoxStartPrice(box.grams))}`}
+                    </p>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* STEP 2: CHOOSE CHOCOLATE TYPE (Live Price Per Selected Box)        */}
+      {/* ================================================================= */}
+      <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
+              2
+            </span>
+            <div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)]">
+                {isAr ? 'اختر نوع الشوكولا للعلبة' : 'Choose Your Chocolate Type'}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
+                {isAr
+                  ? `السعر المعروض محسوب لعلبة ${formatWeight(targetGrams, lang)}`
+                  : `Box prices shown below are for your ${formatWeight(targetGrams, lang)} box`}
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)]">
+            <span
+              className="w-3 h-3 rounded-full ring-1 ring-black/25 shrink-0"
+              style={{ backgroundColor: activeChocOpt.swatch }}
+            />
+            <span>{tLoc(activeChocOpt.name, lang)}</span>
+            {showPrices && (
+              <span className="text-[var(--accent)] font-extrabold" dir="ltr">
+                · {formatUsd(boxContentsPriceUsd)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {tierGroups.map((tier) => {
+            const tierOptions = tier.optionIds
+              .map((id) => getChocolateTypeOption(id))
+              .filter((o): o is NonNullable<typeof o> => Boolean(o));
+            const tierSelected = tier.optionIds.includes(chocolateType);
+            const samplePriceUsd = computeSimplifiedBoxPriceUsd(
+              targetGrams,
+              tier.optionIds[0],
+              data.settings,
+            );
+            const perKgRate = chocPrices[tier.optionIds[0]];
+            const distinctTierPrices = new Set(
+              tier.optionIds.map((id) => computeSimplifiedBoxPriceUsd(targetGrams, id, data.settings)),
+            );
+
+            return (
+              <div
+                key={tier.id}
+                className={`rounded-2xl p-3.5 sm:p-4 border-2 transition flex flex-col justify-between gap-3 ${
+                  tierSelected
+                    ? 'border-[var(--accent)] bg-[var(--bg-elevated)] shadow-md ring-1 ring-[var(--accent)]/30'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="font-display text-base sm:text-lg font-bold text-[var(--ink-primary)]">
+                        {isAr ? tier.titleAr : tier.titleEn}
+                      </h3>
+                      {tier.badgeEn && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08]">
+                          {isAr ? tier.badgeAr : tier.badgeEn}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                      {isAr ? tier.descAr : tier.descEn}
+                    </p>
+                  </div>
+
+                  {showPrices && distinctTierPrices.size === 1 && (
+                    <div className="text-end shrink-0">
+                      <span className="block text-base sm:text-lg font-extrabold text-[var(--accent)] leading-none" dir="ltr">
+                        {formatUsd(samplePriceUsd)}
+                      </span>
+                      <span className="block text-[10px] text-[var(--ink-muted)] mt-0.5" dir="ltr">
+                        ${perKgRate}/kg
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`grid gap-2 ${
+                    tierOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                  }`}
+                >
+                  {tierOptions.map((opt) => {
+                    const isActive = chocolateType === opt.id;
+                    const optBoxUsd = computeSimplifiedBoxPriceUsd(targetGrams, opt.id, data.settings);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setChocolateType(opt.id)}
+                        className={`flex flex-col items-center justify-center gap-1 px-2.5 py-2.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                          isActive
+                            ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-sm ring-1 ring-[#D9AA5C]'
+                            : 'bg-[var(--bg-soft)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full shrink-0 ${
+                              isActive ? 'ring-2 ring-[#E5C282]' : 'ring-1 ring-black/25'
+                            }`}
+                            style={{ backgroundColor: opt.swatch }}
+                          />
+                          <span>{tLoc(opt.variantLabel, lang)}</span>
+                          {isActive && <Check className="w-3.5 h-3.5 text-[#E5C282] stroke-[3]" />}
+                        </div>
+                        {showPrices && distinctTierPrices.size > 1 && (
+                          <span
+                            className={`text-[10px] font-bold ${
+                              isActive ? 'text-[#E5C282]' : 'text-[var(--accent)]'
+                            }`}
+                            dir="ltr"
+                          >
+                            {formatUsd(optBoxUsd)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ================================================================= */}
+      {/* STICKY FLAVOR COUNTER & CHECKOUT BAR                               */}
+      {/* ================================================================= */}
+      <div className="sticky top-[56px] sm:top-[64px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg px-3.5 sm:px-5 py-2.5 sm:py-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Left: Progress Count + Active Config */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSummaryOpen((o) => !o)}
+              className="inline-flex items-center gap-2 text-start cursor-pointer"
+            >
+              <span className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] whitespace-nowrap">
+                {validSelectedIds.length}{' '}
+                <span className="text-[var(--ink-muted)] font-semibold">/ {maxFlavors}</span>{' '}
+                <span className="text-xs sm:text-sm font-bold text-[var(--accent)]">
+                  {isAr ? 'نكهات' : 'Flavors'}
+                </span>
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-bold text-[var(--ink-primary)]">
+                <span
+                  className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
+                  style={{ backgroundColor: activeChocOpt.swatch }}
+                />
+                {formatWeight(targetGrams, lang)} · {tLoc(activeChocOpt.shortName, lang)}
+              </span>
+              {validSelectedIds.length > 0 && (
+                <span className="text-[var(--ink-muted)]">
+                  {mobileSummaryOpen ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Right: Price + Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            {showPrices && (
+              <div className="text-end me-1">
+                <span className="block text-[9px] uppercase tracking-wider text-[var(--ink-muted)] leading-none">
+                  {isAr ? 'سعر العلبة' : 'Box Price'}
+                </span>
+                <span className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)]" dir="ltr">
+                  {formatUsd(totalBoxUsd)}
+                </span>
+              </div>
+            )}
+
+            {!catalogOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleApplyChefsMix}
+                  title={isAr ? 'اختيار تشكيلة الشيف تلقائياً' : "Auto-pick Chef's Favorite Mix"}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] cursor-pointer transition"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>{isAr ? 'تشكيلة الشيف' : "Chef's Mix"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canCheckout}
+                  onClick={() => setPackagingSheetMode('checkout')}
+                  className={`inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition ${
+                    canCheckout
+                      ? 'bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] shadow-md hover:brightness-105 cursor-pointer active:scale-[0.98]'
+                      : 'bg-[var(--bg-soft)] text-[var(--ink-muted)] opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>{isAr ? 'إضافة العلبة' : 'Add Box'}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="h-1.5 w-full rounded-full bg-[var(--bg-soft)] overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{
+              width: `${progressPct}%`,
+              background: isAtLimit
+                ? 'linear-gradient(90deg, #10b981, #059669)'
+                : 'linear-gradient(90deg, #B8863B, #E5C282)',
+            }}
+          />
+        </div>
+
+        {/* Expandable Selected Flavors Preview */}
+        {mobileSummaryOpen && selectedProducts.length > 0 && (
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2 animate-card-in">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-[var(--ink-muted)]">
+                {isAr
+                  ? `النكهات المختارة (${selectedProducts.length} / ${maxFlavors})`
+                  : `Selected Flavors (${selectedProducts.length} / ${maxFlavors})`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedFlavorIds([])}
+                className="inline-flex items-center gap-1 text-rose-600 font-bold hover:underline cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{isAr ? 'مسح الكل' : 'Clear All'}</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+              {selectedProducts.map((p, i) => (
+                <span
+                  key={p.id}
+                  className="inline-flex items-center gap-1.5 ps-2.5 pe-1.5 py-1 rounded-full bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--ink-primary)]"
+                >
+                  <span className="text-[10px] font-black text-[var(--accent)]">#{i + 1}</span>
+                  <span className="truncate max-w-[160px]">{tLoc(p.name, lang)}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFlavor(p.id)}
+                    aria-label="Remove flavor"
+                    className="p-0.5 rounded-full hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ================================================================= */}
+      {/* STEP 3: PICK YOUR FLAVORS (Tap to Select / Deselect)               */}
+      {/* ================================================================= */}
+      <section className="space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
+              3
+            </span>
+            <div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)]">
+                {isAr
+                  ? `اختر نكهاتك المفضلة (حتى ${maxFlavors})`
+                  : `Pick Your Flavors (Up to ${maxFlavors})`}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
+                {isAr
+                  ? 'اضغط على أي قطعة لإضافتها أو إزالتها — بدون حساب غرامات أو قطع'
+                  : 'Tap any chocolate to include it in your box — no counting grams or pieces'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            {!catalogOnly && (
+              <button
+                type="button"
+                onClick={handleApplyChefsMix}
+                className="sm:hidden inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-bold shrink-0 cursor-pointer"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{isAr ? 'تشكيلة الشيف' : "Chef's Mix"}</span>
+              </button>
+            )}
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'ابحث عن نكهة (كنافة، فستق، لوتس...)' : 'Search flavors (kunafa, lotus, pistachio...)'}
+                className="w-full ps-9 pe-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Horizontal Collection Filter Pills */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => handleSelectSub('all')}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+              selectedSub === 'all'
+                ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)]'
+                : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+            }`}
+          >
+            {isAr ? `الكل (${allBoxProducts.length})` : `All Flavors (${allBoxProducts.length})`}
+          </button>
+          {boxSubcategories.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => handleSelectSub(sub.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition cursor-pointer ${
+                selectedSub === sub.id
+                  ? 'bg-[var(--ink-primary)] text-[var(--bg-surface)] border-[var(--ink-primary)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+              }`}
+            >
+              {tLoc(sub.name, lang)}
+            </button>
+          ))}
+        </div>
+
+        {/* Limit Reached Hint */}
+        {isAtLimit && !catalogOnly && (
+          <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isAr
+                ? `اكتملت اختياراتك (${maxFlavors} / ${maxFlavors}) لعلبة ${formatWeight(targetGrams, lang)}! يمكنك إضافة العلبة للسلة أو اختيار حجم أكبر.`
+                : `You've picked all ${maxFlavors} flavors for your ${formatWeight(targetGrams, lang)} box! Ready to add to cart or upgrade box size.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPackagingSheetMode('checkout')}
+              className="px-3.5 py-1.5 rounded-full bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {isAr ? 'متابعة للتغليف ←' : 'Continue to Packaging →'}
+            </button>
+          </div>
+        )}
+
+        {/* Flavor Cards Grid */}
+        {filteredProducts.length === 0 ? (
+          <div className="atelier-card rounded-2xl p-10 text-center text-sm text-[var(--ink-muted)]">
+            {isAr ? 'لا توجد نكهات مطابقة لبحثك.' : 'No flavors matched your search.'}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+              {displayedProducts.map((prod, idx) => {
+                const isOutOfStock = !prod.inStock || prod.status === 'out_of_stock';
+                const isSelected = selectedSet.has(prod.id);
+                const pickOrder = isSelected ? validSelectedIds.indexOf(prod.id) + 1 : 0;
+                const disabledByLimit = !isSelected && isAtLimit;
+
+                return (
+                  <div
+                    key={`${selectedSub}-${prod.id}`}
+                    style={{ animationDelay: `${(idx % FLAVOR_BATCH_SIZE) * 28}ms` }}
+                    onClick={() => {
+                      if (!catalogOnly && !isOutOfStock && !disabledByLimit) {
+                        handleToggleFlavor(prod.id);
+                      }
+                    }}
+                    className={`atelier-card animate-card-in rounded-2xl overflow-hidden flex flex-col transition ${
+                      isOutOfStock
+                        ? 'opacity-65'
+                        : isSelected
+                          ? 'ring-2 ring-[var(--accent)] border-[var(--accent)] shadow-md cursor-pointer'
+                          : disabledByLimit
+                            ? 'opacity-65 cursor-not-allowed'
+                            : catalogOnly
+                              ? ''
+                              : 'hover:border-[var(--accent)] cursor-pointer active:scale-[0.985]'
+                    }`}
+                  >
+                    <div className="relative aspect-[4/3] bg-white overflow-hidden">
+                      <SmartImage
+                        src={prod.imageUrl}
+                        alt={tLoc(prod.name, lang)}
+                        className={`w-full h-full object-cover ${isOutOfStock ? 'grayscale-[45%]' : ''}`}
+                      />
+                      {isOutOfStock ? (
+                        <span className="absolute top-2 end-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white shadow">
+                          {isAr ? 'نفد' : 'Out of Stock'}
+                        </span>
+                      ) : isSelected ? (
+                        <span className="absolute top-2 end-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[var(--accent)] text-[#170D08] shadow">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                          <span>#{pickOrder}</span>
+                        </span>
+                      ) : null}
+                      {prod.skuCode && (
+                        <span className="absolute bottom-2 start-2 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/60 text-white/95 backdrop-blur-xs">
+                          {prod.skuCode}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <h3 className="font-semibold text-xs sm:text-sm text-[var(--ink-primary)] leading-snug line-clamp-2">
+                          {tLoc(prod.name, lang)}
+                        </h3>
+                        <p className="text-[11px] text-[var(--ink-muted)] line-clamp-2 leading-relaxed hidden sm:block">
+                          {tLoc(prod.description, lang)}
+                        </p>
+                      </div>
+
+                      {!catalogOnly && !isOutOfStock && (
+                        <button
+                          type="button"
+                          disabled={disabledByLimit}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!disabledByLimit) handleToggleFlavor(prod.id);
+                          }}
+                          className={`w-full py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+                            isSelected
+                              ? 'bg-[#180E09] text-[#E5C282] border border-[#D9AA5C]/60 cursor-pointer'
+                              : disabledByLimit
+                                ? 'bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-not-allowed'
+                                : 'bg-[var(--bg-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-[#170D08] cursor-pointer'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              <span>{isAr ? 'تم الاختيار' : 'Selected'}</span>
+                            </>
+                          ) : disabledByLimit ? (
+                            <span>{isAr ? `الحد الأقصى (${maxFlavors})` : `Limit (${maxFlavors})`}</span>
+                          ) : (
+                            <>
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'اختر النكهة' : 'Select Flavor'}</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {loadingBatch &&
+                Array.from({ length: 4 }).map((_, i) => <CardSkeleton key={`sk-${i}`} />)}
+            </div>
+
+            {hasMore && (
+              <div ref={sentinelRef} className="pt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleCount((prev) => Math.min(prev + FLAVOR_BATCH_SIZE, filteredProducts.length))
+                  }
+                  className="px-6 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] hover:border-[var(--accent)] cursor-pointer"
+                >
+                  {isAr
+                    ? `عرض المزيد (${filteredProducts.length - visibleCount} متبقي)`
+                    : `Load More (${filteredProducts.length - visibleCount} remaining)`}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Bottom Helpful Link */}
+      <div className="pt-2 flex justify-center">
+        <Link
+          to="/catalog"
+          className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline"
+        >
+          {isAr
+            ? 'تبحث عن صواني مناسبات أو ألواح شوكولا جاهزة؟ تصفح الكتالوج ←'
+            : 'Looking for Event Plates or Chocolate Bars? Browse Full Catalog →'}
+        </Link>
+      </div>
+
+      {/* ================================================================= */}
+      {/* STEP 4: PACKAGING & GIFT SHEET MODAL                               */}
+      {/* ================================================================= */}
+      {packagingSheetMode && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setPackagingSheetMode(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-xl max-h-[90vh] rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl flex flex-col overflow-hidden animate-card-in"
+          >
+            {/* Header */}
+            <div className="px-5 py-4 bg-[#180E09] text-[#FAF4EC] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
+                  {isAr ? 'الخطوة الأخيرة · التغليف والإهداء' : 'Final Step · Box & Gift Note'}
+                </p>
+                <h3 className="font-display text-lg sm:text-xl font-semibold">
+                  {formatWeight(targetGrams, lang)} · {tLoc(activeChocOpt.name, lang)}
+                </h3>
+                <p className="text-xs text-[#EEDEC8]/80">
+                  {isAr
+                    ? `${validSelectedIds.length} نكهة مختارة بتشكيلة متوازنة`
+                    : `${validSelectedIds.length} flavors selected · balanced assortment`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPackagingSheetMode(null)}
+                aria-label="Close"
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Packaging Options */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>{isAr ? 'اختر علبة التقديم' : 'Presentation Packaging'}</span>
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {data.packagingOptions.map((pkg) => {
+                    const selected = pkg.id === packagingId;
+                    return (
+                      <button
+                        key={pkg.id}
+                        type="button"
+                        onClick={() => setPackagingId(pkg.id)}
+                        className={`flex items-center gap-3 p-2.5 rounded-2xl border-2 text-start transition cursor-pointer ${
+                          selected
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]/50'
+                        }`}
+                      >
+                        <div className="w-12 h-12 rounded-xl overflow-hidden bg-white shrink-0 border border-black/10">
+                          <SmartImage
+                            src={pkg.imageUrl}
+                            alt={tLoc(pkg.name, lang)}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[var(--ink-primary)] truncate">
+                            {tLoc(pkg.name, lang)}
+                          </p>
+                          <p className="text-[11px] font-extrabold text-[var(--accent)]" dir="ltr">
+                            {pkg.surchargeUsd > 0
+                              ? showPrices
+                                ? `+${formatUsd(pkg.surchargeUsd)}`
+                                : isAr
+                                  ? 'إضافي'
+                                  : 'Upgrade'
+                              : isAr
+                                ? 'مجاني'
+                                : 'Complimentary'}
+                          </p>
+                        </div>
+                        {selected && <Check className="w-4 h-4 text-[var(--accent)] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Gift Option */}
+              <div className="rounded-2xl p-3.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--ink-primary)]">
+                    <Gift className="w-4 h-4 text-[var(--accent)]" />
+                    <span>
+                      {isAr
+                        ? 'هذه العلبة هدية (بطاقة مجانية بدون فاتورة أسعار)'
+                        : 'This is a gift (complimentary card, no price receipt)'}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isGift}
+                    onChange={(e) => setIsGift(e.target.checked)}
+                    className="w-4 h-4 accent-[#C89B4F]"
+                  />
+                </label>
+
+                {isGift && (
+                  <textarea
+                    rows={2}
+                    value={giftMessage}
+                    onChange={(e) => setGiftMessage(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'اكتب رسالتك على بطاقة الهدية...'
+                        : 'Write your gift card message...'
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)]"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="p-4 bg-[var(--bg-elevated)] border-t border-[var(--border-subtle)] space-y-2.5">
+              {showPrices && (
+                <div className="flex items-center justify-between text-sm font-extrabold">
+                  <span className="text-[var(--ink-muted)]">
+                    {isAr ? 'إجمالي العلبة' : 'Box Total'}
+                  </span>
+                  <span className="text-lg text-[var(--ink-primary)]" dir="ltr">
+                    {formatUsd(totalBoxUsd)}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleConfirmBox('another')}
+                  className="py-3 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-xs sm:text-sm font-bold text-[var(--ink-primary)] cursor-pointer transition"
+                >
+                  {isAr ? '+ أضف واملأ علبة أخرى' : '+ Add & Build Another Box'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConfirmBox('checkout')}
+                  className="py-3 px-4 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs sm:text-sm font-extrabold shadow-md hover:brightness-105 cursor-pointer transition"
+                >
+                  {isAr ? 'أضف إلى السلة ←' : 'Add to Cart →'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

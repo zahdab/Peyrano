@@ -27,7 +27,11 @@ import {
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
-import { resolveFlavorChocolateMeta } from '../utils/chocolateTypes';
+import {
+  getChocolateTypeOption,
+  isSimplifiedBoxItem,
+  resolveFlavorChocolateMeta,
+} from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
 
 interface OrderStatusMeta {
@@ -316,7 +320,15 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                   key={idx}
                   className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3"
                 >
-                  {item.type === 'custom_box' ? (
+                  {item.type === 'custom_box' ? (() => {
+                    const simplified = isSimplifiedBoxItem(item);
+                    const boxChocOpt = getChocolateTypeOption(item.boxChocolateType);
+                    const boxChocLabel = item.boxChocolateTypeLabel
+                      ? tLoc(item.boxChocolateTypeLabel, lang)
+                      : boxChocOpt
+                        ? tLoc(boxChocOpt.name, lang)
+                        : '';
+                    return (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
                         <span className="inline-flex flex-wrap items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
@@ -324,20 +336,54 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                           <span>
                             {isAr ? `علبة #${thisBoxIdx + 1}` : `Box #${thisBoxIdx + 1}`} (
                             {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
-                            {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
+                            {!simplified &&
+                            item.actualWeightGrams &&
+                            item.actualWeightGrams !== item.targetWeightGrams
                               ? ` / ${formatWeight(item.targetWeightGrams, lang)}`
                               : ''}
                             ) — {tLoc(item.packagingNameSnapshot, lang)}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
-                            {computeBoxTotalPieces(item.flavors, products)}{' '}
-                            {isAr ? 'قطعة إجمالاً' : 'pcs total'}
-                          </span>
+                          {simplified ? (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
+                              {isAr
+                                ? `تشكيلة متوازنة · ${item.flavors.length} نكهات`
+                                : `Assorted · ${item.flavors.length} flavors`}
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
+                              {computeBoxTotalPieces(item.flavors, products)}{' '}
+                              {isAr ? 'قطعة إجمالاً' : 'pcs total'}
+                            </span>
+                          )}
                         </span>
                         <span className="font-extrabold text-sm text-[var(--ink-primary)]" dir="ltr">
                           {formatUsd(item.computedSubtotalUsd)}
                         </span>
                       </div>
+
+                      {/* Simplified Assortment Mode: Unmistakable Box Chocolate Coating Banner */}
+                      {simplified && boxChocLabel && (
+                        <div className="p-3 rounded-xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-2 font-extrabold">
+                            {boxChocOpt && (
+                              <span
+                                className="w-4 h-4 rounded-full ring-2 ring-[#E5C282] shrink-0"
+                                style={{ backgroundColor: boxChocOpt.swatch }}
+                              />
+                            )}
+                            <span>
+                              {isAr
+                                ? `نوع الشوكولا المطلوب للعلبة بالكامل: ${boxChocLabel}`
+                                : `Box Chocolate Type (All Pieces): ${boxChocLabel}`}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-bold text-[#E5C282]">
+                            {isAr
+                              ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
+                              : `Pack balanced assortment to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
+                          </span>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {item.flavors.map((f, fIdx) => {
@@ -352,7 +398,9 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
                           const thumbUrl = f.imageUrl || matched?.imageUrl || '';
-                          const chocMeta = resolveFlavorChocolateMeta(f, products);
+                          const chocMeta = simplified
+                            ? { hasChocolateType: false, isCustomized: false, selectedLabelAr: '', selectedLabelEn: '', selectedOption: undefined, defaultOption: undefined }
+                            : resolveFlavorChocolateMeta(f, products);
                           const chocDisplay = isAr
                             ? chocMeta.selectedLabelAr || chocMeta.selectedLabelEn
                             : chocMeta.selectedLabelEn || chocMeta.selectedLabelAr;
@@ -436,15 +484,22 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                   )}
 
                                   <span className="text-[10px] text-[var(--ink-muted)] block truncate" dir="ltr">
-                                    {matched?.skuCode ? `[${matched.skuCode}] · ` : ''}
-                                    {formatWeight(f.grams, lang)} ({pieceWeightGrams}g/pc)
+                                    {matched?.skuCode ? `[${matched.skuCode}]` : ''}
+                                    {!simplified &&
+                                      `${matched?.skuCode ? ' · ' : ''}${formatWeight(f.grams, lang)} (${pieceWeightGrams}g/pc)`}
                                   </span>
                                 </span>
                               </span>
 
-                              <span className="px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-[var(--ink-primary)] font-black text-xs shrink-0 whitespace-nowrap">
-                                {pieces} {isAr ? 'قطعة' : 'pcs'}
-                              </span>
+                              {simplified ? (
+                                <span className="px-2 py-1 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-[var(--ink-primary)] font-extrabold text-[11px] shrink-0 whitespace-nowrap">
+                                  #{fIdx + 1}
+                                </span>
+                              ) : (
+                                <span className="px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/35 text-[var(--ink-primary)] font-black text-xs shrink-0 whitespace-nowrap">
+                                  {pieces} {isAr ? 'قطعة' : 'pcs'}
+                                </span>
+                              )}
                             </button>
                           );
                         })}
@@ -460,7 +515,8 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         </div>
                       )}
                     </>
-                  ) : (() => {
+                    );
+                  })() : (() => {
                     const matchedUnit = products.find((p) => p.id === item.productId);
                     const unitThumb = item.imageUrl || matchedUnit?.imageUrl || '';
                     const unitKey = getPackingUnitKey(item.productId, item.variant, thisUnitIdx);

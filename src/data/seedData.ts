@@ -84,8 +84,8 @@ export const INITIAL_SUBCATEGORIES: Subcategory[] = [
   {
     id: 'sub-special',
     categoryId: 'cat-chocolates',
-    name: { en: 'Special Selection', ar: 'التشكيلة الخاصة (سبسيال)' },
-    description: { en: '28 luxury pralines, feuilletine cones, Meghli spoons & hazelnut rochers', ar: '28 صنفاً فاخراً من الفيوتين وملاعق المغلي وروشيه البندق' },
+    name: { en: 'Yummy Selection', ar: 'تشكيلة يامي (Yummy)' },
+    description: { en: '28 beloved pralines, feuilletine cones, Meghli spoons & hazelnut rochers', ar: '28 صنفاً مميزاً من الفيوتين وملاعق المغلي وروشيه البندق' },
     defaultSellingMode: 'box_filling',
     imageUrl: '/media/R6II2609_71c4c9.webp',
     sortOrder: 3,
@@ -434,6 +434,7 @@ export const INITIAL_DELIVERY_ZONES: DeliveryZone[] = [
 export const INITIAL_SETTINGS: StoreSettings = {
   showPrices: true,
   catalogOnlyMode: false,
+  boxBuilderMode: 'simplified_flavors',
   chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
   deliveryWeightThresholdKg: 15,
   bulkDepositThresholdKg: 10,

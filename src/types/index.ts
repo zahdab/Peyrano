@@ -2,13 +2,17 @@ export type Language = 'en' | 'ar';
 export type LocalizedText = { en: string; ar: string };
 export type SellingMode = 'box_filling' | 'unit_bar';
 export type ProductStatus = 'active' | 'out_of_stock' | 'inactive';
+export type BoxBuilderMode = 'simplified_flavors' | 'piece_weight';
 export type ChocolateTypeId =
+  | 'belgian_milk'
+  | 'belgian_dark'
   | 'belgian'
   | 'peyrano_milk'
   | 'peyrano_dark'
   | 'peyrano_white'
   | 'special_milk'
-  | 'special_dark';
+  | 'special_dark'
+  | 'special_white';
 
 export type ChocolateTypePricing = Record<ChocolateTypeId, number>;
 
@@ -82,6 +86,7 @@ export interface DeliveryZone {
 export interface StoreSettings {
   showPrices: boolean;
   catalogOnlyMode?: boolean;
+  boxBuilderMode?: BoxBuilderMode;
   chocolateTypePrices?: ChocolateTypePricing;
   deliveryWeightThresholdKg: number;
   bulkDepositThresholdKg: number;
@@ -159,6 +164,10 @@ export interface CustomBoxFlavorSelection {
 export interface CustomBoxOrderItem {
   type: 'custom_box';
   boxId: string;
+  builderMode?: BoxBuilderMode;
+  boxChocolateType?: ChocolateTypeId;
+  boxChocolateTypeLabel?: LocalizedText;
+  maxFlavorCount?: number;
   targetWeightGrams: number;
   actualWeightGrams?: number;
   flavors: CustomBoxFlavorSelection[];

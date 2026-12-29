@@ -50,9 +50,12 @@ import type {
   UnitBarOrderItem,
 } from '../src/types';
 import {
+  computeSimplifiedBoxPriceUsd,
   getChocolateTypeOption,
   getDefaultChocolateType,
   getEffectivePricePerKg,
+  getMaxFlavorsForBoxGrams,
+  isSimplifiedBoxItem,
   isValidChocolateTypeId,
   supportsChocolateTypeSelection,
 } from '../src/utils/chocolateTypes';
@@ -251,6 +254,16 @@ async function dispatchOrderEmails(
   const itemsHtml = order.items
     .map((item) => {
       if (item.type === 'custom_box') {
+        if (isSimplifiedBoxItem(item)) {
+          const boxChoc =
+            item.boxChocolateTypeLabel?.en ||
+            getChocolateTypeOption(item.boxChocolateType)?.name.en ||
+            'Selected Chocolate';
+          const flv = item.flavors.map((f) => `<li>${f.nameSnapshot.en}</li>`).join('');
+          return `<div style="margin-bottom:10px"><strong>Assorted Box (${item.targetWeightGrams / 1000} kg · ${boxChoc} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
+            item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
+          }</div>`;
+        }
         const flv = item.flavors
           .map((f) => {
             const chocTag = f.chocolateTypeLabel?.en ? ` [${f.chocolateTypeLabel.en}]` : '';
@@ -1227,6 +1240,89 @@ export default {
             if (!ALLOWED_BOX_WEIGHTS_GRAMS.has(targetGrams)) {
               return json({ error: 'Allowed box sizes are 0.5 kg, 1 kg, 1.5 kg, and 2 kg' }, 400);
             }
+
+            // SIMPLIFIED ASSORTMENT MODE: Box Size + Chocolate Type + Up to 7/12/15/18 Selected Flavors
+            if (raw.builderMode === 'simplified_flavors') {
+              const chocId = raw.boxChocolateType;
+              if (!chocId || !isValidChocolateTypeId(chocId)) {
+                return json({ error: 'Please select a valid chocolate type for your box' }, 400);
+              }
+              const chocOpt = getChocolateTypeOption(chocId)!;
+              const maxFlavors = getMaxFlavorsForBoxGrams(targetGrams);
+              const rawFlavors = Array.isArray(raw.flavors) ? raw.flavors : [];
+              const seenIds = new Set<string>();
+              const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
+
+              for (const f of rawFlavors) {
+                if (seenIds.has(f.productId)) continue;
+                const dbProd = prodMap.get(f.productId);
+                if (
+                  !dbProd ||
+                  dbProd.sellingMode !== 'box_filling' ||
+                  !dbProd.inStock ||
+                  dbProd.status === 'inactive' ||
+                  dbProd.status === 'out_of_stock'
+                ) {
+                  return json({ error: `Unavailable flavor: ${f.productId}` }, 400);
+                }
+                seenIds.add(dbProd.id);
+                verifiedFlavors.push({
+                  productId: dbProd.id,
+                  nameSnapshot: dbProd.name,
+                  chocolateType: chocOpt.id,
+                  chocolateTypeLabel: chocOpt.name,
+                  defaultChocolateType: chocOpt.id,
+                  isChocolateCustomized: false,
+                  pieces: 0,
+                  pieceWeightGrams: Math.max(1, Number(dbProd.pieceWeightGrams || 18)),
+                  grams: 0,
+                  unitPricePer100g: 0,
+                  imageUrl: dbProd.imageUrl,
+                });
+              }
+
+              if (verifiedFlavors.length === 0) {
+                return json({ error: 'Please select at least 1 flavor for your box' }, 400);
+              }
+              if (verifiedFlavors.length > maxFlavors) {
+                return json(
+                  {
+                    error: `A ${targetGrams / 1000} kg box allows up to ${maxFlavors} flavors`,
+                  },
+                  400,
+                );
+              }
+
+              const boxContentsCost = computeSimplifiedBoxPriceUsd(
+                targetGrams,
+                chocOpt.id,
+                store.settings,
+              );
+              const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
+              const pkgSurcharge = pkg?.surchargeUsd ?? 0;
+              const computedSubtotalUsd = Math.round((boxContentsCost + pkgSurcharge) * 100) / 100;
+              totalWeightGrams += targetGrams;
+              itemsSubtotalUsd += computedSubtotalUsd;
+              verifiedItems.push({
+                type: 'custom_box',
+                boxId: raw.boxId || `box-${crypto.randomUUID().slice(0, 8)}`,
+                builderMode: 'simplified_flavors',
+                boxChocolateType: chocOpt.id,
+                boxChocolateTypeLabel: chocOpt.name,
+                maxFlavorCount: maxFlavors,
+                targetWeightGrams: targetGrams,
+                actualWeightGrams: targetGrams,
+                flavors: verifiedFlavors,
+                packagingId: pkg?.id || 'pkg-standard',
+                packagingNameSnapshot: pkg?.name,
+                packagingSurchargeUsd: pkgSurcharge,
+                isGift: Boolean(raw.isGift),
+                giftMessage: raw.isGift ? raw.giftMessage?.trim() : undefined,
+                computedSubtotalUsd,
+              });
+              continue;
+            }
+
             const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
             let filled = 0;
             let boxContentsCost = 0;

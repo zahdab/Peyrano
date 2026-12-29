@@ -39,7 +39,7 @@ import {
   normalizeLebanesePhone,
   tLoc,
 } from '../utils/calculations';
-import { getChocolateTypeOption } from '../utils/chocolateTypes';
+import { getChocolateTypeOption, isSimplifiedBoxItem } from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
 
 const CHECKOUT_DRAFT_KEY = 'peyrano_checkout_draft_v1';
@@ -255,6 +255,20 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     ];
     cart.forEach((item, idx) => {
       if (item.type === 'custom_box') {
+        if (isSimplifiedBoxItem(item)) {
+          const boxChoc = isAr
+            ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
+            : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
+          lines.push(
+            isAr
+              ? `${idx + 1}. علبة ${formatWeight(item.targetWeightGrams, 'ar')} (${boxChoc}) — ${tLoc(item.packagingNameSnapshot, 'ar')} · ${item.flavors.length} نكهات${item.isGift ? ' [هدية بدون سعر]' : ''}`
+              : `${idx + 1}. ${formatWeight(item.targetWeightGrams, 'en')} Box (${boxChoc}) — ${tLoc(item.packagingNameSnapshot, 'en')} · ${item.flavors.length} flavors${item.isGift ? ' [GIFT]' : ''}`,
+          );
+          item.flavors.forEach((f) => {
+            lines.push(`   • ${tLoc(f.nameSnapshot, lang)}`);
+          });
+          return;
+        }
         const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
           isAr
@@ -328,6 +342,23 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     ];
     order.items.forEach((item, idx) => {
       if (item.type === 'custom_box') {
+        if (isSimplifiedBoxItem(item)) {
+          const boxChoc = isAr
+            ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
+            : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
+          lines.push(
+            isAr
+              ? `${idx + 1}. علبة ${formatWeight(item.targetWeightGrams, 'ar')} (${boxChoc}) — ${tLoc(item.packagingNameSnapshot, 'ar')} · ${item.flavors.length} نكهات${item.isGift ? ' [هدية — بدون فاتورة أسعار]' : ''}`
+              : `${idx + 1}. ${formatWeight(item.targetWeightGrams, 'en')} Box (${boxChoc}) — ${tLoc(item.packagingNameSnapshot, 'en')} · ${item.flavors.length} flavors${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
+          );
+          item.flavors.forEach((f) => {
+            lines.push(`   • ${tLoc(f.nameSnapshot, lang)}`);
+          });
+          if (item.isGift && item.giftMessage) {
+            lines.push(isAr ? `   بطاقة الإهداء: "${item.giftMessage}"` : `   Gift Note: "${item.giftMessage}"`);
+          }
+          return;
+        }
         const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
           isAr
@@ -584,6 +615,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 <div className="space-y-4">
                   {cart.map((item, idx) => {
                     if (item.type === 'custom_box') {
+                      const simplified = isSimplifiedBoxItem(item);
+                      const boxChocOpt = getChocolateTypeOption(item.boxChocolateType);
+                      const boxChocName = item.boxChocolateTypeLabel
+                        ? tLoc(item.boxChocolateTypeLabel, lang)
+                        : boxChocOpt
+                          ? tLoc(boxChocOpt.name, lang)
+                          : '';
                       return (
                         <div
                           key={item.boxId}
@@ -593,12 +631,29 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                             <div>
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
                                 <Gift className="w-3.5 h-3.5" />
-                                {lang === 'ar' ? 'علبة مصممة حسب الطلب' : 'Custom Assorted Box'}
+                                {simplified
+                                  ? lang === 'ar'
+                                    ? 'علبة تشكيلة نكهات'
+                                    : 'Assorted Flavor Box'
+                                  : lang === 'ar'
+                                    ? 'علبة مصممة حسب الطلب'
+                                    : 'Custom Assorted Box'}
                               </span>
                               <h3 className="font-semibold text-base text-[var(--ink-primary)]">
                                 {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)} —{' '}
                                 {tLoc(item.packagingNameSnapshot, lang)}
                               </h3>
+                              {simplified && boxChocName && (
+                                <span className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#180E09] text-[#E5C282]">
+                                  {boxChocOpt && (
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full ring-1 ring-[#E5C282]"
+                                      style={{ backgroundColor: boxChocOpt.swatch }}
+                                    />
+                                  )}
+                                  <span>{boxChocName}</span>
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -610,46 +665,59 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                             </button>
                           </div>
 
-                          <div className="space-y-1.5 ps-2 border-s-2 border-[var(--accent)]/35">
-                            {item.flavors.map((f, fIdx) => {
-                              const chocOpt = getChocolateTypeOption(f.chocolateType);
-                              const chocLabel = f.chocolateTypeLabel
-                                ? tLoc(f.chocolateTypeLabel, lang)
-                                : chocOpt
-                                  ? tLoc(chocOpt.name, lang)
-                                  : '';
-                              return (
-                                <div
-                                  key={`${f.productId}-${f.chocolateType || fIdx}`}
-                                  className="flex items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]"
+                          {simplified ? (
+                            <div className="flex flex-wrap gap-1.5 ps-2 border-s-2 border-[var(--accent)]/35">
+                              {item.flavors.map((f, fIdx) => (
+                                <span
+                                  key={`${f.productId}-${fIdx}`}
+                                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--bg-soft)] text-[var(--ink-primary)] border border-[var(--border-subtle)]"
                                 >
-                                  <span className="min-w-0">
-                                    <strong className="text-[var(--ink-primary)]">
-                                      {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
-                                      {formatWeight(f.grams, lang)}
-                                    </strong>{' '}
-                                    {tLoc(f.nameSnapshot, lang)}
-                                    {chocLabel && (
-                                      <span className="inline-flex items-center gap-1 ms-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-primary)]">
-                                        {chocOpt && (
-                                          <span
-                                            className="w-2 h-2 rounded-full border border-black/25 shrink-0"
-                                            style={{ backgroundColor: chocOpt.swatch }}
-                                          />
-                                        )}
-                                        <span>{chocLabel}</span>
+                                  {tLoc(f.nameSnapshot, lang)}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5 ps-2 border-s-2 border-[var(--accent)]/35">
+                              {item.flavors.map((f, fIdx) => {
+                                const chocOpt = getChocolateTypeOption(f.chocolateType);
+                                const chocLabel = f.chocolateTypeLabel
+                                  ? tLoc(f.chocolateTypeLabel, lang)
+                                  : chocOpt
+                                    ? tLoc(chocOpt.name, lang)
+                                    : '';
+                                return (
+                                  <div
+                                    key={`${f.productId}-${f.chocolateType || fIdx}`}
+                                    className="flex items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]"
+                                  >
+                                    <span className="min-w-0">
+                                      <strong className="text-[var(--ink-primary)]">
+                                        {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
+                                        {formatWeight(f.grams, lang)}
+                                      </strong>{' '}
+                                      {tLoc(f.nameSnapshot, lang)}
+                                      {chocLabel && (
+                                        <span className="inline-flex items-center gap-1 ms-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-primary)]">
+                                          {chocOpt && (
+                                            <span
+                                              className="w-2 h-2 rounded-full border border-black/25 shrink-0"
+                                              style={{ backgroundColor: chocOpt.swatch }}
+                                            />
+                                          )}
+                                          <span>{chocLabel}</span>
+                                        </span>
+                                      )}
+                                    </span>
+                                    {showPrices && (
+                                      <span className="text-[var(--ink-muted)] shrink-0">
+                                        {formatUsd((f.grams / 100) * f.unitPricePer100g)}
                                       </span>
                                     )}
-                                  </span>
-                                  {showPrices && (
-                                    <span className="text-[var(--ink-muted)] shrink-0">
-                                      {formatUsd((f.grams / 100) * f.unitPricePer100g)}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {item.isGift && (
                             <div className="p-2.5 rounded-xl bg-[var(--accent-soft)]/70 text-xs text-[var(--ink-secondary)]">
@@ -1432,23 +1500,44 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
                   {confirmedOrder.items.map((item, i) => (
                     <div key={i}>
-                      {item.type === 'custom_box' ? (
-                        <div>
-                          <p className="font-semibold text-[var(--ink-primary)]">
-                            {lang === 'ar' ? 'علبة مصممة' : 'Custom Box'} (
-                            {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}) —{' '}
-                            {tLoc(item.packagingNameSnapshot, lang)}
-                          </p>
-                          <ul className="ps-4 list-disc text-xs text-[var(--ink-muted)]">
-                            {item.flavors.map((f, fIdx) => (
-                              <li key={`${f.productId}-${f.chocolateType || fIdx}`}>
-                                {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
-                                {formatWeight(f.grams, lang)} {tLoc(f.nameSnapshot, lang)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : (
+                      {item.type === 'custom_box' ? (() => {
+                        const simplified = isSimplifiedBoxItem(item);
+                        const boxChocName = item.boxChocolateTypeLabel
+                          ? tLoc(item.boxChocolateTypeLabel, lang)
+                          : getChocolateTypeOption(item.boxChocolateType)
+                            ? tLoc(getChocolateTypeOption(item.boxChocolateType)!.name, lang)
+                            : '';
+                        return (
+                          <div>
+                            <p className="font-semibold text-[var(--ink-primary)]">
+                              {simplified
+                                ? lang === 'ar'
+                                  ? 'علبة تشكيلة نكهات'
+                                  : 'Assorted Box'
+                                : lang === 'ar'
+                                  ? 'علبة مصممة'
+                                  : 'Custom Box'}{' '}
+                              ({formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
+                              {simplified && boxChocName ? ` · ${boxChocName}` : ''}) —{' '}
+                              {tLoc(item.packagingNameSnapshot, lang)}
+                            </p>
+                            <ul className="ps-4 list-disc text-xs text-[var(--ink-muted)]">
+                              {item.flavors.map((f, fIdx) => (
+                                <li key={`${f.productId}-${f.chocolateType || fIdx}`}>
+                                  {simplified ? (
+                                    tLoc(f.nameSnapshot, lang)
+                                  ) : (
+                                    <>
+                                      {f.pieces ? `${f.pieces} ${lang === 'ar' ? 'قطعة' : 'pcs'} · ` : ''}
+                                      {formatWeight(f.grams, lang)} {tLoc(f.nameSnapshot, lang)}
+                                    </>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })() : (
                         <p className="font-semibold text-[var(--ink-primary)]">
                           {item.quantity} × {tLoc(item.nameSnapshot, lang)}
                           {item.variant ? ` (${item.variant})` : ''}

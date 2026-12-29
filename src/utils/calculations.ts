@@ -26,6 +26,10 @@ export function resolveFlavorPieces(
       : matched
         ? getPieceWeightGrams(matched)
         : 18;
+  // Flavor-only simplified assortment entries intentionally have 0 pieces & 0 grams
+  if ((flavor.pieces === 0 || flavor.pieces == null) && (!flavor.grams || flavor.grams <= 0)) {
+    return { pieces: 0, pieceWeightGrams: unitWeight };
+  }
   const pieces =
     flavor.pieces && flavor.pieces > 0
       ? Math.round(flavor.pieces)

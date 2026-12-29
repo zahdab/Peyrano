@@ -19,9 +19,9 @@ import {
   tLoc,
 } from '../utils/calculations';
 import {
+  ACTIVE_CHOCOLATE_TYPES,
   getChocolateTypePrices,
   getEffectivePricePerKg,
-  PEYRANO_CHOCOLATE_TYPES,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
@@ -298,7 +298,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     : 'Customizable Chocolate Types in Box Builder:'}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                  {ACTIVE_CHOCOLATE_TYPES.map((ct) => {
                     const rate = getChocolateTypePrices(data.settings)[ct.id];
                     return (
                       <span

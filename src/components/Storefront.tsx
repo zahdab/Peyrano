@@ -281,8 +281,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
       badgeAr: 'الأكثر طلباً',
       titleEn: catalogOnly ? 'Explore Box Flavors' : 'Order a Chocolate Box',
       titleAr: catalogOnly ? 'تشكيلات علب الشوكولا' : 'اطلب علبة شوكولا',
-      subEn: 'Mix 0.5–2 kg by piece or ~100g',
-      subAr: 'صمّم 0.5–2 كغ بالقطعة أو ~100غ',
+      subEn:
+        (data.settings.boxBuilderMode ?? 'simplified_flavors') === 'simplified_flavors'
+          ? 'Pick size, chocolate type & up to 18 flavors'
+          : 'Mix 0.5–2 kg by piece or ~100g',
+      subAr:
+        (data.settings.boxBuilderMode ?? 'simplified_flavors') === 'simplified_flavors'
+          ? 'اختر الحجم ونوع الشوكولا وحتى 18 نكهة'
+          : 'صمّم 0.5–2 كغ بالقطعة أو ~100غ',
       imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
       onClick: () => (catalogOnly ? onOpenFullCatalog('sub-belgian') : onStartBoxBuilder()),
     },

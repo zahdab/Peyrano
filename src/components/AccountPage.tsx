@@ -21,7 +21,7 @@ import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
 import type { Order, OrderStatus } from '../types';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
-import { getChocolateTypeOption } from '../utils/chocolateTypes';
+import { getChocolateTypeOption, isSimplifiedBoxItem } from '../utils/chocolateTypes';
 
 const TRACK_STEPS: Array<{ id: OrderStatus; en: string; ar: string }> = [
   { id: 'new', en: 'Received', ar: 'تم الاستلام' },
@@ -287,59 +287,89 @@ export const AccountPage: React.FC = () => {
         {/* Order Items Breakdown */}
         <div className="space-y-2.5 pt-1">
           {order.items.map((item, idx) =>
-            item.type === 'custom_box' ? (
-              <div
-                key={item.boxId || idx}
-                className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-[var(--ink-primary)] inline-flex items-center gap-1.5">
-                    <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>
-                      {isAr ? 'علبة خاصة' : 'Custom Box'} (
-                      {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}) —{' '}
-                      {tLoc(item.packagingNameSnapshot, lang)}
-                    </span>
-                  </span>
-                  {!order.placedWithPricesHidden && (
-                    <span className="font-bold text-[var(--ink-secondary)]" dir="ltr">
-                      {formatUsd(item.computedSubtotalUsd)}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {item.flavors.map((f, fIdx) => {
-                    const chocOpt = getChocolateTypeOption(f.chocolateType);
-                    const chocLabel = f.chocolateTypeLabel
-                      ? tLoc(f.chocolateTypeLabel, lang)
-                      : chocOpt
-                        ? tLoc(chocOpt.name, lang)
-                        : '';
-                    return (
-                      <span
-                        key={`${f.productId}-${f.chocolateType || fIdx}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]"
-                      >
-                        {chocOpt && (
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
-                            style={{ backgroundColor: chocOpt.swatch }}
-                          />
-                        )}
-                        <span>
-                          <strong className="text-[var(--ink-primary)]">
-                            {f.pieces ? `${f.pieces} ${isAr ? 'قطعة' : 'pcs'} · ` : ''}
-                            {f.grams}g
-                          </strong>{' '}
-                          {tLoc(f.nameSnapshot, lang)}
-                          {chocLabel ? ` · ${chocLabel}` : ''}
-                        </span>
+            item.type === 'custom_box' ? (() => {
+              const simplified = isSimplifiedBoxItem(item);
+              const boxChocOpt = getChocolateTypeOption(item.boxChocolateType);
+              const boxChocName = item.boxChocolateTypeLabel
+                ? tLoc(item.boxChocolateTypeLabel, lang)
+                : boxChocOpt
+                  ? tLoc(boxChocOpt.name, lang)
+                  : '';
+              return (
+                <div
+                  key={item.boxId || idx}
+                  className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[var(--ink-primary)] inline-flex flex-wrap items-center gap-1.5">
+                      <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>
+                        {simplified
+                          ? isAr
+                            ? 'علبة تشكيلة نكهات'
+                            : 'Assorted Box'
+                          : isAr
+                            ? 'علبة خاصة'
+                            : 'Custom Box'}{' '}
+                        ({formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}) —{' '}
+                        {tLoc(item.packagingNameSnapshot, lang)}
                       </span>
-                    );
-                  })}
+                      {simplified && boxChocName && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#180E09] text-[#E5C282] text-[10px] font-extrabold">
+                          {boxChocName}
+                        </span>
+                      )}
+                    </span>
+                    {!order.placedWithPricesHidden && (
+                      <span className="font-bold text-[var(--ink-secondary)]" dir="ltr">
+                        {formatUsd(item.computedSubtotalUsd)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.flavors.map((f, fIdx) => {
+                      if (simplified) {
+                        return (
+                          <span
+                            key={`${f.productId}-${fIdx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-semibold"
+                          >
+                            {tLoc(f.nameSnapshot, lang)}
+                          </span>
+                        );
+                      }
+                      const chocOpt = getChocolateTypeOption(f.chocolateType);
+                      const chocLabel = f.chocolateTypeLabel
+                        ? tLoc(f.chocolateTypeLabel, lang)
+                        : chocOpt
+                          ? tLoc(chocOpt.name, lang)
+                          : '';
+                      return (
+                        <span
+                          key={`${f.productId}-${f.chocolateType || fIdx}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]"
+                        >
+                          {chocOpt && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-black/25 shrink-0"
+                              style={{ backgroundColor: chocOpt.swatch }}
+                            />
+                          )}
+                          <span>
+                            <strong className="text-[var(--ink-primary)]">
+                              {f.pieces ? `${f.pieces} ${isAr ? 'قطعة' : 'pcs'} · ` : ''}
+                              {f.grams}g
+                            </strong>{' '}
+                            {tLoc(f.nameSnapshot, lang)}
+                            {chocLabel ? ` · ${chocLabel}` : ''}
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ) : (
+              );
+            })() : (
               <div
                 key={`${item.productId}-${idx}`}
                 className="p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between text-xs"

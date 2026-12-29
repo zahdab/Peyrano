@@ -18,9 +18,9 @@ import type { Product } from '../types';
 import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import {
+  ACTIVE_CHOCOLATE_TYPES,
   getChocolateTypePrices,
   getEffectivePricePerKg,
-  PEYRANO_CHOCOLATE_TYPES,
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
 import { SmartImage } from './SmartImage';
@@ -448,7 +448,7 @@ export const CatalogBrowser: React.FC<CatalogBrowserProps> = ({
                         : 'Customizable Chocolate Types:'}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                      {ACTIVE_CHOCOLATE_TYPES.map((ct) => {
                         const rate = getChocolateTypePrices(data.settings)[ct.id];
                         return (
                           <span
