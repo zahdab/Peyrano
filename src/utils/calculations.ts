@@ -179,3 +179,22 @@ export function buildWhatsappUrl(phoneNumber: string, text: string): string {
   const digits = phoneNumber.replace(/[^\d]/g, '');
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
+
+/** Shared canonical keys so online packing form checkboxes sync 1:1 with Admin Order Details. */
+export function getPackingFlavorKey(
+  boxId: string | undefined,
+  boxIndex: number,
+  productId: string,
+  chocolateType: string | undefined,
+  flavorIndex: number,
+): string {
+  return `box-${boxId || boxIndex}-f-${productId}-${chocolateType || flavorIndex}`;
+}
+
+export function getPackingUnitKey(
+  productId: string,
+  variant: string | undefined,
+  unitIndex: number,
+): string {
+  return `unit-${productId}-${variant || unitIndex}`;
+}

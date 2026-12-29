@@ -409,26 +409,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           packing: Order['packing'];
           ts: number;
         };
-        if (!parsed?.orderId || !parsed.packing?.packedAt) return;
+        if (!parsed?.orderId || !parsed.packing) return;
         setTrainingOrders((prev) => {
           const target = prev.find((o) => o.id === parsed.orderId);
-          if (!target || target.packing?.packedAt === parsed.packing?.packedAt) return prev;
-          playTrainingChime();
-          setPackingAlerts((alerts) => {
-            const alertId = `${parsed.orderId}:${parsed.packing!.packedAt}`;
-            if (alerts.some((a) => a.id === alertId)) return alerts;
-            return [
-              {
-                id: alertId,
-                orderId: parsed.orderId,
-                customerName: target.customer.name,
-                packedBy: parsed.packing?.packedBy,
-                packedAt: parsed.packing!.packedAt!,
-              },
-              ...alerts,
-            ].slice(0, 6);
-          });
-          setTrainingProgress((p) => ({ ...p, advancedStatus: true }));
+          if (!target) return prev;
+          const prevSig = JSON.stringify(target.packing || null);
+          const nextSig = JSON.stringify(parsed.packing || null);
+          if (prevSig === nextSig && target.status === parsed.status) return prev;
+
+          if (parsed.packing?.packedAt && target.packing?.packedAt !== parsed.packing.packedAt) {
+            playTrainingChime();
+            setPackingAlerts((alerts) => {
+              const alertId = `${parsed.orderId}:${parsed.packing!.packedAt}`;
+              if (alerts.some((a) => a.id === alertId)) return alerts;
+              return [
+                {
+                  id: alertId,
+                  orderId: parsed.orderId,
+                  customerName: target.customer.name,
+                  packedBy: parsed.packing?.packedBy,
+                  packedAt: parsed.packing!.packedAt!,
+                },
+                ...alerts,
+              ].slice(0, 6);
+            });
+            setTrainingProgress((p) => ({ ...p, advancedStatus: true }));
+          }
+
           return prev.map((o) =>
             o.id === parsed.orderId
               ? { ...o, status: parsed.status, packing: parsed.packing }

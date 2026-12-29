@@ -20,6 +20,8 @@ import type { Language, Order, OrderPackingProgress, Product } from '../types';
 import {
   computeBoxTotalPieces,
   formatWeight,
+  getPackingFlavorKey,
+  getPackingUnitKey,
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
@@ -213,19 +215,23 @@ export const PublicPackingFormPage: React.FC = () => {
     let modifiedCount = 0;
     let giftCount = 0;
 
-    payload.order.items.forEach((item, idx) => {
+    let boxCounter = 0;
+    let unitCounter = 0;
+    payload.order.items.forEach((item) => {
       if (item.type === 'custom_box') {
+        const bIdx = boxCounter++;
         if (item.isGift) giftCount += 1;
         totalPieces += computeBoxTotalPieces(item.flavors, lookupProducts);
         item.flavors.forEach((f, fIdx) => {
-          allKeys.push(`box-${item.boxId || idx}-f-${f.productId}-${f.chocolateType || fIdx}`);
+          allKeys.push(getPackingFlavorKey(item.boxId, bIdx, f.productId, f.chocolateType, fIdx));
           if (resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
             modifiedCount += 1;
           }
         });
       } else {
+        const uIdx = unitCounter++;
         totalBars += item.quantity;
-        allKeys.push(`unit-${item.productId}-${item.variant || idx}`);
+        allKeys.push(getPackingUnitKey(item.productId, item.variant, uIdx));
       }
     });
 
@@ -257,8 +263,22 @@ export const PublicPackingFormPage: React.FC = () => {
         const raw = localStorage.getItem(`${PRACTICE_PACK_PREFIX}${orderId}`);
         if (raw) {
           const parsed = JSON.parse(raw) as PracticePackStoragePayload;
-          parsed.order.packing = { ...(parsed.order.packing || { checkedKeys: [] }), ...patch };
+          const nextPacking = { ...(parsed.order.packing || { checkedKeys: [] }), ...patch };
+          parsed.order.packing = nextPacking;
           localStorage.setItem(`${PRACTICE_PACK_PREFIX}${orderId}`, JSON.stringify(parsed));
+          localStorage.setItem(
+            PRACTICE_PACK_RESULT_KEY,
+            JSON.stringify({
+              orderId,
+              status:
+                nextPacking.checkedKeys.length > 0 &&
+                (parsed.order.status === 'new' || parsed.order.status === 'confirmed')
+                  ? 'preparing'
+                  : parsed.order.status,
+              packing: nextPacking,
+              ts: Date.now(),
+            }),
+          );
         }
       } catch {
         // ignore
@@ -624,7 +644,7 @@ export const PublicPackingFormPage: React.FC = () => {
           const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
           const boxPieces = computeBoxTotalPieces(item.flavors, lookupProducts);
           const boxChecked = item.flavors.filter((f, fIdx) =>
-            checkedSet.has(`box-${item.boxId || boxIdx}-f-${f.productId}-${f.chocolateType || fIdx}`),
+            checkedSet.has(getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx)),
           ).length;
 
           return (
@@ -681,7 +701,7 @@ export const PublicPackingFormPage: React.FC = () => {
               {/* Chocolate Piece Rows */}
               <div className="divide-y divide-stone-100">
                 {item.flavors.map((f, fIdx) => {
-                  const key = `box-${item.boxId || boxIdx}-f-${f.productId}-${f.chocolateType || fIdx}`;
+                  const key = getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx);
                   const isChecked = checkedSet.has(key);
                   const { pieces } = resolveFlavorPieces(f, lookupProducts);
                   const chocMeta = resolveFlavorChocolateMeta(f, lookupProducts);
@@ -821,7 +841,7 @@ export const PublicPackingFormPage: React.FC = () => {
             <div className="divide-y divide-stone-100">
               {unitBars.map((item, idx) => {
                 if (item.type !== 'unit_bar') return null;
-                const key = `unit-${item.productId}-${item.variant || idx}`;
+                const key = getPackingUnitKey(item.productId, item.variant, idx);
                 const isChecked = checkedSet.has(key);
                 const prodMatch = lookupProducts.find((p) => p.id === item.productId);
                 const thumbUrl = item.imageUrl || prodMatch?.imageUrl || '';

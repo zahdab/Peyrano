@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Banknote,
   Calendar,
@@ -22,6 +22,8 @@ import {
   computeBoxTotalPieces,
   formatUsd,
   formatWeight,
+  getPackingFlavorKey,
+  getPackingUnitKey,
   resolveFlavorPieces,
   tLoc,
 } from '../utils/calculations';
@@ -68,9 +70,19 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
   onPrintPackingSlip,
 }) => {
   const isAr = lang === 'ar';
-  const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
+  const [localOverrides, setLocalOverrides] = useState<Record<string, boolean>>({});
+
+  // Reset local overrides when switching orders or when fresh remote packing progress arrives
+  const remoteKeySignature = (order?.packing?.checkedKeys || []).join('|');
+  useEffect(() => {
+    setLocalOverrides({});
+  }, [order?.id, remoteKeySignature]);
 
   if (!order) return null;
+
+  const remoteCheckedSet = new Set(order.packing?.checkedKeys || []);
+  const isItemChecked = (key: string) =>
+    key in localOverrides ? localOverrides[key] : remoteCheckedSet.has(key);
 
   const stMeta = orderStatuses.find((s) => s.id === order.status) || orderStatuses[0];
   const zone = deliveryZones.find((z) => z.id === order.deliveryZoneId);
@@ -78,8 +90,14 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
   const canMarkCodPaid = order.paymentMethod === 'cod' && order.paymentStatus !== 'cod_paid';
 
   const toggleCheck = (key: string) => {
-    setCheckedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+    setLocalOverrides((prev) => ({
+      ...prev,
+      [key]: !(key in prev ? prev[key] : remoteCheckedSet.has(key)),
+    }));
   };
+
+  let boxIdxCounter = 0;
+  let unitIdxCounter = 0;
 
   return (
     <div
@@ -290,7 +308,10 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
             </div>
 
             <div className="space-y-3">
-              {order.items.map((item, idx) => (
+              {order.items.map((item, idx) => {
+                const thisBoxIdx = item.type === 'custom_box' ? boxIdxCounter++ : -1;
+                const thisUnitIdx = item.type === 'unit_bar' ? unitIdxCounter++ : -1;
+                return (
                 <div
                   key={idx}
                   className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-3"
@@ -301,7 +322,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         <span className="inline-flex flex-wrap items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
                           <Package className="w-4 h-4 text-[var(--accent)]" />
                           <span>
-                            {isAr ? `علبة #${idx + 1}` : `Box #${idx + 1}`} (
+                            {isAr ? `علبة #${thisBoxIdx + 1}` : `Box #${thisBoxIdx + 1}`} (
                             {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
                             {item.actualWeightGrams && item.actualWeightGrams !== item.targetWeightGrams
                               ? ` / ${formatWeight(item.targetWeightGrams, lang)}`
@@ -320,8 +341,14 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {item.flavors.map((f, fIdx) => {
-                          const key = `${order.id}-${idx}-${f.productId}-${f.chocolateType || fIdx}`;
-                          const done = Boolean(checkedKeys[key]);
+                          const key = getPackingFlavorKey(
+                            item.boxId,
+                            thisBoxIdx,
+                            f.productId,
+                            f.chocolateType,
+                            fIdx,
+                          );
+                          const done = isItemChecked(key);
                           const { pieces, pieceWeightGrams } = resolveFlavorPieces(f, products);
                           const matched = products.find((p) => p.id === f.productId);
                           const thumbUrl = f.imageUrl || matched?.imageUrl || '';
@@ -436,9 +463,28 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                   ) : (() => {
                     const matchedUnit = products.find((p) => p.id === item.productId);
                     const unitThumb = item.imageUrl || matchedUnit?.imageUrl || '';
+                    const unitKey = getPackingUnitKey(item.productId, item.variant, thisUnitIdx);
+                    const unitDone = isItemChecked(unitKey);
                     return (
-                      <div className="flex items-center justify-between gap-3 font-bold text-sm text-[var(--ink-primary)]">
+                      <button
+                        type="button"
+                        onClick={() => toggleCheck(unitKey)}
+                        className={`w-full flex items-center justify-between gap-3 p-2.5 rounded-xl border font-bold text-sm text-start transition cursor-pointer ${
+                          unitDone
+                            ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-900 dark:text-emerald-200 line-through opacity-80'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent)]'
+                        }`}
+                      >
                         <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                              unitDone
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-[var(--ink-muted)]/50'
+                            }`}
+                          >
+                            {unitDone && <Check className="w-3 h-3" />}
+                          </span>
                           {unitThumb && (
                             <span className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-[var(--border-subtle)] shrink-0">
                               <SmartImage
@@ -456,11 +502,12 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         <span className="shrink-0" dir="ltr">
                           {formatUsd(item.computedSubtotalUsd)}
                         </span>
-                      </div>
+                      </button>
                     );
                   })()}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
