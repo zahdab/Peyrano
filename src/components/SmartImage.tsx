@@ -55,11 +55,12 @@ export const SmartImage: React.FC<SmartImageProps> = ({
         src={src}
         alt={alt}
         loading={loading}
+        fetchPriority={loading === 'eager' ? 'high' : undefined}
         decoding="async"
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className={`${className} transition-all duration-700 ease-out ${
-          loaded ? 'opacity-100 scale-100 blur-0' : 'opacity-0 scale-[1.04] blur-[3px]'
+        className={`${className} transition-opacity duration-300 ease-out ${
+          loaded || loading === 'eager' ? 'opacity-100' : 'opacity-0'
         }`}
       />
     </div>

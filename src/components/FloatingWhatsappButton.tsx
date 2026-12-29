@@ -9,7 +9,6 @@ export const FloatingWhatsappButton: React.FC = () => {
   const location = useLocation();
   const isAr = lang === 'ar';
 
-  // Hide on Admin, Packing Form, and Build-Box (which has its own compact bottom dock on mobile)
   if (
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/pack/')
@@ -28,9 +27,9 @@ export const FloatingWhatsappButton: React.FC = () => {
       target="_blank"
       rel="noreferrer"
       aria-label={isAr ? 'تواصل معنا عبر واتساب' : 'Chat with Peyrano on WhatsApp'}
-      className={`fixed z-40 start-4 sm:start-6 ${
+      className={`fixed z-40 end-3.5 sm:end-6 ${
         isBuildBox ? 'hidden md:inline-flex md:bottom-6' : 'bottom-[74px] md:bottom-6 inline-flex'
-      } items-center gap-2 px-3.5 sm:px-4 h-11 sm:h-12 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0B2915] font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-950/25 ring-2 ring-white/75 transition active:scale-95`}
+      } items-center justify-center gap-2 w-11 h-11 sm:w-auto sm:h-12 sm:px-4 rounded-full bg-[#25D366] hover:bg-[#1FB858] text-[#0B2915] font-extrabold text-xs sm:text-sm shadow-lg shadow-emerald-950/25 ring-2 ring-white/80 transition active:scale-95`}
     >
       <MessageCircle className="w-5 h-5 shrink-0" />
       <span className="hidden sm:inline">{isAr ? 'واتساب بيرانو' : 'WhatsApp Us'}</span>
