@@ -214,6 +214,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     setSubcategoryProductsStatus,
     upsertProduct,
     deleteProduct,
+    setProductsBulkStatus,
     upsertPackaging,
     deletePackaging,
     updateDeliveryZones,
@@ -249,6 +250,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     sub: Subcategory;
     nextStatus: 'active' | 'inactive';
     totalCount: number;
+  } | null>(null);
+  const [pendingBulkFilterAction, setPendingBulkFilterAction] = useState<{
+    ids: string[];
+    nextStatus: 'active' | 'inactive';
+    filterSummary: string;
   } | null>(null);
   const [pendingStoreToggle, setPendingStoreToggle] = useState<
     null | 'catalogOnlyMode' | 'showPrices'
@@ -2174,64 +2180,116 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               ))}
             </div>
 
-            {/* Quick Bulk Subcategory Toggle whenever a specific collection is filtered */}
-            {catalogSubFilter !== 'all' && (() => {
-              const activeSub = data.subcategories.find((s) => s.id === catalogSubFilter);
-              if (!activeSub) return null;
-              const subProds = data.products.filter((p) => p.subcategoryId === activeSub.id);
-              const activeCount = subProds.filter((p) => getProductStatus(p) !== 'inactive').length;
-              const isAnyActive = activeCount > 0;
-              return (
-                <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-[var(--ink-primary)]">
-                      {tLoc(activeSub.name, adminLang)}:
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                        activeCount === 0
-                          ? 'bg-stone-200 text-stone-800'
-                          : activeCount === subProds.length
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-900'
-                      }`}
-                    >
-                      {isAr
-                        ? `${activeCount} / ${subProds.length} فعّال`
-                        : `${activeCount} / ${subProds.length} active`}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextStatus: 'active' | 'inactive' = isAnyActive ? 'inactive' : 'active';
-                      if (nextStatus === 'inactive') {
-                        setPendingSubcategoryToggle({
-                          sub: activeSub,
-                          nextStatus,
-                          totalCount: subProds.length,
-                        });
-                      } else {
-                        setSubcategoryProductsStatus(activeSub.id, 'active');
-                      }
-                    }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                      isAnyActive
-                        ? 'bg-stone-800 hover:bg-stone-900 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    {isAnyActive
+            {/* Bulk Deactivate / Activate Bar whenever ANY catalog filter is active */}
+            {(catalogQuery.trim() !== '' ||
+              catalogSubFilter !== 'all' ||
+              catalogStatusFilter !== 'all') &&
+              filteredCatalog.length > 0 && (() => {
+                const activeFilteredIds = filteredCatalog
+                  .filter((p) => getProductStatus(p) !== 'inactive')
+                  .map((p) => p.id);
+                const inactiveFilteredIds = filteredCatalog
+                  .filter((p) => getProductStatus(p) === 'inactive')
+                  .map((p) => p.id);
+                const activeSub =
+                  catalogSubFilter !== 'all'
+                    ? data.subcategories.find((s) => s.id === catalogSubFilter)
+                    : undefined;
+                const summaryParts: string[] = [];
+                if (activeSub) summaryParts.push(tLoc(activeSub.name, adminLang));
+                if (catalogQuery.trim()) summaryParts.push(`"${catalogQuery.trim()}"`);
+                if (catalogStatusFilter !== 'all') {
+                  summaryParts.push(
+                    catalogStatusFilter === 'active'
                       ? isAr
-                        ? `إيقاف جميع أصناف هذه التشكيلة (${subProds.length})`
-                        : `Deactivate All ${subProds.length} Items in Collection`
-                      : isAr
-                        ? `تفعيل جميع أصناف هذه التشكيلة (${subProds.length})`
-                        : `Activate All ${subProds.length} Items in Collection`}
-                  </button>
-                </div>
-              );
-            })()}
+                        ? 'فعّال'
+                        : 'Active'
+                      : catalogStatusFilter === 'out_of_stock'
+                        ? isAr
+                          ? 'نفد المخزون'
+                          : 'Out of Stock'
+                        : isAr
+                          ? 'غير فعّال'
+                          : 'Inactive',
+                  );
+                }
+                const filterSummary = summaryParts.join(' · ');
+
+                return (
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-extrabold text-[var(--ink-primary)]">
+                        {isAr
+                          ? `نتائج التصفية (${filteredCatalog.length}):`
+                          : `Filtered Results (${filteredCatalog.length}):`}
+                      </span>
+                      {filterSummary && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-semibold text-[var(--ink-secondary)]">
+                          {filterSummary}
+                        </span>
+                      )}
+                      {activeFilteredIds.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                          {isAr
+                            ? `${activeFilteredIds.length} فعّال`
+                            : `${activeFilteredIds.length} active`}
+                        </span>
+                      )}
+                      {inactiveFilteredIds.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-stone-200 text-stone-800">
+                          {isAr
+                            ? `${inactiveFilteredIds.length} غير فعّال`
+                            : `${inactiveFilteredIds.length} inactive`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {inactiveFilteredIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingBulkFilterAction({
+                              ids: inactiveFilteredIds,
+                              nextStatus: 'active',
+                              filterSummary,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>
+                            {isAr
+                              ? `تفعيل الكل (${inactiveFilteredIds.length})`
+                              : `Activate All (${inactiveFilteredIds.length})`}
+                          </span>
+                        </button>
+                      )}
+
+                      {activeFilteredIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingBulkFilterAction({
+                              ids: activeFilteredIds,
+                              nextStatus: 'inactive',
+                              filterSummary,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                        >
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>
+                            {isAr
+                              ? `إيقاف الكل (${activeFilteredIds.length})`
+                              : `Deactivate All (${activeFilteredIds.length})`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
           </div>
 
           <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] px-1">
@@ -4567,6 +4625,105 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
         </div>
       )}
+
+      {/* CONFIRMATION DIALOG FOR BULK FILTERED PRODUCTS ACTIVATE / DEACTIVATE */}
+      {pendingBulkFilterAction && (() => {
+        const isDeactivate = pendingBulkFilterAction.nextStatus === 'inactive';
+        const count = pendingBulkFilterAction.ids.length;
+        return (
+          <div
+            className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPendingBulkFilterAction(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              dir={isAr ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+            >
+              <div
+                className={`px-5 py-4 text-white flex items-center justify-between gap-2 ${
+                  isDeactivate ? 'bg-stone-800' : 'bg-emerald-700'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-extrabold text-sm">
+                  {isDeactivate ? (
+                    <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-100 shrink-0" />
+                  )}
+                  <span>
+                    {isDeactivate
+                      ? isAr
+                        ? `تأكيد إيقاف ${count} صنفاً`
+                        : `Confirm Deactivate ${count} Filtered Item${count > 1 ? 's' : ''}`
+                      : isAr
+                        ? `تأكيد تفعيل ${count} صنفاً`
+                        : `Confirm Activate ${count} Filtered Item${count > 1 ? 's' : ''}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingBulkFilterAction(null)}
+                  className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-4 text-xs sm:text-sm text-[var(--ink-secondary)]">
+                {pendingBulkFilterAction.filterSummary && (
+                  <p className="px-3 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold text-[var(--ink-primary)]">
+                    {isAr ? 'التصفية الحالية: ' : 'Active Filter: '}
+                    {pendingBulkFilterAction.filterSummary}
+                  </p>
+                )}
+                <p className="leading-relaxed">
+                  {isDeactivate
+                    ? isAr
+                      ? `سيتم إيقاف وإخفاء جميع الأصناف المطابقة للتصفية (${count} صنفاً) عن الموقع ومصمم العلب فوراً. يمكنك إعادة تفعيلها في أي وقت.`
+                      : `All ${count} matching active items from your current filter will be deactivated and hidden from the storefront and Box Builder immediately.`
+                    : isAr
+                      ? `سيتم إعادة تفعيل جميع الأصناف الموقوفة المطابقة للتصفية (${count} صنفاً) لتظهر فوراً للعملاء على الموقع ومصمم العلب.`
+                      : `All ${count} deactivated items matching your current filter will be reactivated and become visible on the storefront and Box Builder immediately.`}
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingBulkFilterAction(null)}
+                    className="px-4 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'إلغاء' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProductsBulkStatus(
+                        pendingBulkFilterAction.ids,
+                        pendingBulkFilterAction.nextStatus,
+                      );
+                      setPendingBulkFilterAction(null);
+                    }}
+                    className={`px-5 py-2 rounded-xl text-white text-xs font-extrabold cursor-pointer ${
+                      isDeactivate
+                        ? 'bg-stone-800 hover:bg-stone-900'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    {isDeactivate
+                      ? isAr
+                        ? `نعم، إيقاف الكل (${count})`
+                        : `Yes, Deactivate All (${count})`
+                      : isAr
+                        ? `نعم، تفعيل الكل (${count})`
+                        : `Yes, Activate All (${count})`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CONFIRMATION DIALOG FOR BULK SUBCATEGORY DEACTIVATION */}
       {pendingSubcategoryToggle && (

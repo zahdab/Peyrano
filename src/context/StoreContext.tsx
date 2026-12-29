@@ -79,6 +79,7 @@ interface StoreContextValue {
   setSubcategoryProductsStatus: (subcategoryId: string, status: 'active' | 'inactive') => Promise<void>;
   upsertProduct: (prod: Product) => void;
   deleteProduct: (id: string) => void;
+  setProductsBulkStatus: (productIds: string[], status: 'active' | 'inactive') => Promise<void>;
   upsertPackaging: (pkg: PackagingOption) => void;
   deletePackaging: (id: string) => void;
   updateDeliveryZones: (zones: DeliveryZone[]) => void;
@@ -460,6 +461,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     api.deleteProduct(id).catch((err) => console.error('Failed to delete product', err));
   };
 
+  const setProductsBulkStatus = async (
+    productIds: string[],
+    status: 'active' | 'inactive',
+  ) => {
+    if (productIds.length === 0) return;
+    const idSet = new Set(productIds);
+    setData((prev) => ({
+      ...prev,
+      products: prev.products.map((p) =>
+        idSet.has(p.id) ? { ...p, status, inStock: status === 'active' } : p,
+      ),
+    }));
+    setSaveState('saving');
+    try {
+      await api.setProductsBulkStatus(productIds, status);
+      markSaved(true);
+    } catch (err) {
+      console.error('Failed to bulk update products status', err);
+      markSaved(false);
+    }
+  };
+
   const upsertPackaging = (pkg: PackagingOption) => {
     setData((prev) => {
       const exists = prev.packagingOptions.some((p) => p.id === pkg.id);
@@ -565,6 +588,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSubcategoryProductsStatus,
       upsertProduct,
       deleteProduct,
+      setProductsBulkStatus,
       upsertPackaging,
       deletePackaging,
       updateDeliveryZones,

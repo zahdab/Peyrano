@@ -276,6 +276,14 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/admin/products/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  setProductsBulkStatus: (ids: string[], status: 'active' | 'inactive') =>
+    apiJson<{ ok: boolean; status: 'active' | 'inactive'; updatedCount: number }>(
+      '/api/admin/products/bulk-status',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ids, status }),
+      },
+    ),
   upsertPackaging: (pkg: PackagingOption) =>
     apiJson<{ ok: boolean }>('/api/admin/packaging', {
       method: 'PUT',

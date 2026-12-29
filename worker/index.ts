@@ -2055,6 +2055,43 @@ export default {
           return json({ ok: true });
         }
 
+        if (pathname === '/api/admin/products/bulk-status' && method === 'POST') {
+          const body = (await request.json().catch(() => ({}))) as {
+            ids?: unknown;
+            status?: string;
+          };
+          if (body.status !== 'active' && body.status !== 'inactive') {
+            return json({ error: 'status must be active or inactive' }, 400);
+          }
+          const ids = Array.isArray(body.ids)
+            ? Array.from(
+                new Set(
+                  body.ids
+                    .map((v) => String(v || '').trim())
+                    .filter(Boolean),
+                ),
+              ).slice(0, 500)
+            : [];
+          if (ids.length === 0) {
+            return json({ ok: true, updatedCount: 0 });
+          }
+          const inStockVal = body.status === 'active' ? 1 : 0;
+          const statements: D1PreparedStatement[] = [];
+          const CHUNK = 50;
+          for (let i = 0; i < ids.length; i += CHUNK) {
+            const slice = ids.slice(i, i + CHUNK);
+            const placeholders = slice.map(() => '?').join(', ');
+            statements.push(
+              env.DB.prepare(
+                `UPDATE products SET product_status = ?, in_stock = ? WHERE id IN (${placeholders})`,
+              ).bind(body.status, inStockVal, ...slice),
+            );
+          }
+          const results = await env.DB.batch(statements);
+          const updatedCount = results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
+          return json({ ok: true, status: body.status, updatedCount });
+        }
+
         if (pathname.startsWith('/api/admin/products/') && method === 'DELETE') {
           const id = decodeURIComponent(pathname.slice('/api/admin/products/'.length));
           await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
