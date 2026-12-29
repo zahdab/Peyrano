@@ -3,6 +3,7 @@
   "name": "peyrano",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-17",
+  "keep_vars": true,
   "upload_source_maps": true,
   "workers_dev": true,
   "preview_urls": true,
