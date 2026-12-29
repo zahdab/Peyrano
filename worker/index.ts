@@ -678,32 +678,53 @@ async function sendEndOfDayEmailSummary(env: WorkerEnv) {
   `;
 
   let delivered = false;
+  let lastError = '';
   for (const to of recipients) {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        subject: `[Peyrano EOD Summary] ${dateLabel} — ${snap.todayCount} Orders ($${snap.todayRevenue.toFixed(2)})`,
-        html,
-      }),
-    });
-    if (res.ok) delivered = true;
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject: `[Peyrano EOD Summary] ${dateLabel} — ${snap.todayCount} Orders ($${snap.todayRevenue.toFixed(2)})`,
+          html,
+        }),
+      });
+      if (res.ok) {
+        delivered = true;
+      } else {
+        const bodyText = await res.text().catch(() => '');
+        try {
+          const parsed = JSON.parse(bodyText) as { message?: string; error?: string };
+          lastError = parsed.message || parsed.error || `Resend HTTP ${res.status}`;
+        } catch {
+          lastError = bodyText.slice(0, 200) || `Resend HTTP ${res.status}`;
+        }
+      }
+    } catch (err) {
+      lastError = String(err);
+    }
   }
 
   await saveNotificationLog(env.DB, {
     channel: 'email',
     kind: 'eod_summary',
     recipient: recipients.join(', '),
-    summary: summaryLine,
+    summary: delivered ? summaryLine : `${summaryLine} — Error: ${lastError || 'Resend rejected request'}`,
     status: delivered ? 'sent' : 'failed',
   });
 
-  return { ok: delivered, mode: 'resend', summary: summaryLine, recipients };
+  return {
+    ok: delivered,
+    mode: 'resend',
+    summary: summaryLine,
+    recipients,
+    ...(delivered ? {} : { error: lastError || 'Resend rejected the email request' }),
+  };
 }
 
 function escapeHtmlAttr(val: string): string {

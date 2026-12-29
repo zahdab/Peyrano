@@ -746,7 +746,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       const res = await api.triggerEodEmailSummary();
       if (res.notificationLogs) setNotificationLogs(res.notificationLogs);
       const targetList = (res.recipients || ['peyrano.orders@gmail.com']).join(', ');
-      const sentLive = res.mode === 'resend';
+      if (res.mode === 'resend' && !res.ok) {
+        return {
+          ok: false,
+          message: isAr
+            ? `فشل إرسال البريد إلى ${targetList}: ${res.error || 'تحقق من مفتاح Resend والعنوان المسموح'}`
+            : `Email failed to ${targetList}: ${res.error || 'Check RESEND_API_KEY and verified recipient/domain'}`,
+        };
+      }
+      const sentLive = res.mode === 'resend' && res.ok;
       return {
         ok: true,
         message: sentLive

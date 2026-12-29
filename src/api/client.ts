@@ -333,6 +333,7 @@ export const api = {
       mode?: string;
       summary: string;
       recipients: string[];
+      error?: string;
       notificationLogs: NotificationLogRecord[];
     }>('/api/admin/notifications/eod-email', { method: 'POST' }),
   resetCatalog: () => apiJson<{ ok: boolean }>('/api/admin/reset', { method: 'POST' }),
