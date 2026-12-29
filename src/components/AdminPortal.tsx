@@ -10,6 +10,8 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Database,
   Edit3,
@@ -39,6 +41,7 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Trash2,
@@ -46,8 +49,10 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useStore } from '../context/StoreContext';
+import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { DEFAULT_BRAND_MEDIA } from '../data/seedData';
 import { FESTIVE_THEMES } from '../styles/themes';
 import type {
@@ -94,16 +99,24 @@ import { ImageUploaderField } from './ImageUploaderField';
 import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
 
-type AdminTab =
-  | 'orders'
-  | 'analytics'
-  | 'inquiries'
-  | 'categories'
-  | 'catalog'
-  | 'packaging'
-  | 'themes'
-  | 'settings';
+type AdminTab = 'orders' | 'catalog' | 'inquiries' | 'analytics' | 'settings';
+type CatalogSubTab = 'products' | 'categories' | 'packaging';
+type SettingsSubTab = 'general' | 'themes' | 'delivery' | 'alerts';
+type OrderQueueTab = 'needs_action' | 'in_progress' | 'ready' | 'completed' | 'all';
 type PaymentFilter = 'all' | 'whish_paid' | 'whish_pending' | 'cod' | 'hidden_quote';
+
+const CATALOG_PAGE_SIZE = 24;
+
+function formatRelativeOrderAge(iso: string, isAr: boolean): string {
+  const diffMin = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  if (diffMin < 1) return isAr ? 'الآن' : 'Just now';
+  if (diffMin < 60) return isAr ? `منذ ${diffMin} د` : `${diffMin}m ago`;
+  const hrs = Math.floor(diffMin / 60);
+  if (hrs < 24) return isAr ? `منذ ${hrs} س` : `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return isAr ? `منذ ${days} ي` : `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
 
 function getProductStatus(p: Product): ProductStatus {
   if (p.status === 'inactive' || p.status === 'out_of_stock' || p.status === 'active') {
@@ -187,6 +200,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     whishApiConfigured,
     whishEnv,
     dbConnected,
+    saveState,
     lang,
     toggleLang,
     loadAdminBootstrap,
@@ -214,9 +228,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const isAr = adminLang === 'ar';
 
   const [tab, setTab] = useState<AdminTab>('orders');
-  const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'all'>('all');
+  const [catalogSubTab, setCatalogSubTab] = useState<CatalogSubTab>('products');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('general');
+  const [orderQueue, setOrderQueue] = useState<OrderQueueTab>('all');
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
   const [orderSearch, setOrderSearch] = useState('');
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date>(() => new Date());
+  const [storeControlsOpen, setStoreControlsOpen] = useState(false);
+  const [pricingPanelOpen, setPricingPanelOpen] = useState(false);
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState<number>(CATALOG_PAGE_SIZE);
+  const [pendingEntityDelete, setPendingEntityDelete] = useState<{
+    kind: 'category' | 'subcategory' | 'packaging';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [pendingStoreToggle, setPendingStoreToggle] = useState<
+    null | 'catalogOnlyMode' | 'showPrices'
+  >(null);
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null);
   const [whatsappOrder, setWhatsappOrder] = useState<Order | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
@@ -256,7 +285,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     if (!trainingMode) {
       setTrainingMode(true);
       setTab('orders');
-      setOrderStatusFilter('all');
+      setOrderQueue('all');
       setPaymentFilter('all');
       setOrderSearch('');
       setTrainingOrders((prev) => (prev.length > 0 ? prev : createInitialTrainingDeck()));
@@ -270,6 +299,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       setAutoPopEnabled(false);
       setTrainingMode(false);
       setTrainingToast(null);
+    }
+  };
+
+  const handleManualRefresh = async () => {
+    if (trainingMode || refreshingOrders) return;
+    setRefreshingOrders(true);
+    try {
+      await loadAdminBootstrap();
+      setLastSyncedAt(new Date());
+    } finally {
+      setRefreshingOrders(false);
     }
   };
 
@@ -539,10 +579,40 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     };
   }, [activeOrders]);
 
+  const orderQueueCounts = useMemo(() => {
+    const needsAction = activeOrders.filter(
+      (o) =>
+        o.status === 'new' ||
+        (o.status !== 'cancelled' &&
+          o.paymentMethod === 'whish' &&
+          o.paymentStatus !== 'whish_paid'),
+    ).length;
+    const inProgress = activeOrders.filter(
+      (o) => o.status === 'confirmed' || o.status === 'preparing',
+    ).length;
+    const ready = activeOrders.filter((o) => o.status === 'ready_or_delivering').length;
+    const completed = activeOrders.filter((o) => o.status === 'completed').length;
+    return { needsAction, inProgress, ready, completed, all: activeOrders.length };
+  }, [activeOrders]);
+
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return activeOrders.filter((o) => {
-      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (orderQueue === 'needs_action') {
+        const isNeedsAction =
+          o.status === 'new' ||
+          (o.status !== 'cancelled' &&
+            o.paymentMethod === 'whish' &&
+            o.paymentStatus !== 'whish_paid');
+        if (!isNeedsAction) return false;
+      } else if (orderQueue === 'in_progress') {
+        if (o.status !== 'confirmed' && o.status !== 'preparing') return false;
+      } else if (orderQueue === 'ready') {
+        if (o.status !== 'ready_or_delivering') return false;
+      } else if (orderQueue === 'completed') {
+        if (o.status !== 'completed') return false;
+      }
+
       if (paymentFilter === 'whish_paid' && o.paymentStatus !== 'whish_paid') return false;
       if (
         paymentFilter === 'whish_pending' &&
@@ -564,7 +634,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         (o.customer.area || '').toLowerCase().includes(q)
       );
     });
-  }, [activeOrders, orderStatusFilter, paymentFilter, orderSearch]);
+  }, [activeOrders, orderQueue, paymentFilter, orderSearch]);
 
   const catalogStatusCounts = useMemo(() => {
     let active = 0;
@@ -580,19 +650,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   }, [data.products]);
 
   const filteredCatalog = useMemo(() => {
-    const q = catalogQuery.trim().toLowerCase();
     return data.products.filter((p) => {
       if (catalogSubFilter !== 'all' && p.subcategoryId !== catalogSubFilter) return false;
       const st = getProductStatus(p);
       if (catalogStatusFilter !== 'all' && st !== catalogStatusFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.en.toLowerCase().includes(q) ||
-        p.name.ar.toLowerCase().includes(q) ||
-        (p.skuCode || '').toLowerCase().includes(q)
-      );
+      return matchesBilingualSearch(catalogQuery, [
+        p.name.en,
+        p.name.ar,
+        p.description.en,
+        p.description.ar,
+        p.skuCode,
+      ]);
     });
   }, [data.products, catalogQuery, catalogSubFilter, catalogStatusFilter]);
+
+  useEffect(() => {
+    setCatalogVisibleCount(CATALOG_PAGE_SIZE);
+  }, [catalogQuery, catalogSubFilter, catalogStatusFilter, catalogSubTab]);
+
+  const displayedCatalog = useMemo(
+    () => filteredCatalog.slice(0, catalogVisibleCount),
+    [filteredCatalog, catalogVisibleCount],
+  );
 
   const requestProductStatusChange = (prod: Product, nextStatus: ProductStatus) => {
     const current = getProductStatus(prod);
@@ -678,14 +757,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   );
 
   const tabs: Array<{ id: AdminTab; ar: string; en: string; icon: React.ElementType; badge?: number }> = [
-    { id: 'orders', ar: 'الطلبات والمدفوعات', en: 'Orders & Payments', icon: ShoppingBag, badge: activeOrders.length },
-    { id: 'analytics', ar: 'التقارير والمبيعات', en: 'Sales & Analytics', icon: BarChart3 },
-    { id: 'inquiries', ar: 'رسائل العملاء', en: 'Inquiries', icon: Mail, badge: newInquiriesCount || inquiries.length },
-    { id: 'catalog', ar: 'الكتالوج والأسعار', en: 'Catalog & Items', icon: Layers, badge: data.products.length },
-    { id: 'categories', ar: 'التصنيفات', en: 'Categories', icon: FolderTree },
-    { id: 'packaging', ar: 'العلب والتغليف', en: 'Packaging', icon: Package },
-    { id: 'themes', ar: 'المواسم والصور', en: 'Themes & Media', icon: Palette },
-    { id: 'settings', ar: 'الإعدادات وويش', en: 'Settings & Whish', icon: SettingsIcon },
+    { id: 'orders', ar: 'الطلبات', en: 'Orders', icon: ShoppingBag, badge: orderQueueCounts.needsAction || activeOrders.length },
+    { id: 'catalog', ar: 'الكتالوج', en: 'Catalog', icon: Layers, badge: data.products.length },
+    { id: 'inquiries', ar: 'الرسائل', en: 'Inquiries', icon: Mail, badge: newInquiriesCount || undefined },
+    { id: 'analytics', ar: 'التقارير', en: 'Analytics', icon: BarChart3 },
+    { id: 'settings', ar: 'الإعدادات', en: 'Settings', icon: SettingsIcon },
   ];
 
   const createNewProduct = () => {
@@ -766,214 +842,285 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     <div
       dir={isAr ? 'rtl' : 'ltr'}
       style={{ fontFamily: isAr ? "'Cairo', sans-serif" : "'Plus Jakarta Sans', sans-serif" }}
-      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-16 space-y-6"
+      className="min-h-screen bg-[var(--bg-surface)]"
     >
-      {/* PERSISTENT FLOATING FLASHING RED TRAINING MODE INDICATOR (AR + EN) */}
+      {/* TOP-PINNED FLASHING RED TRAINING MODE RIBBON (NEVER OVERLAPS ORDER CARDS!) */}
       {trainingMode && (
         <div
           role="status"
           aria-live="assertive"
-          className="fixed bottom-20 md:bottom-5 inset-x-0 z-50 pointer-events-none flex justify-center px-4"
+          className="sticky top-0 z-50 animate-training-flash text-white border-b-2 border-red-200/40 px-4 py-2"
         >
-          <div className="pointer-events-auto animate-training-flash inline-flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 px-4 sm:px-5 py-2.5 rounded-full border-2 text-white">
-            <span className="relative flex h-3 w-3 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-white" />
-            </span>
-            <span className="text-xs sm:text-sm font-extrabold tracking-wide flex flex-wrap items-center gap-2">
-              <span>وضع التدريب مفعّل</span>
-              <span className="opacity-70">·</span>
-              <span className="uppercase tracking-wider" dir="ltr">
-                TRAINING MODE
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white" />
               </span>
-            </span>
+              <span>وضع التدريب مفعّل</span>
+              <span className="opacity-65">·</span>
+              <span className="uppercase tracking-wider" dir="ltr">
+                TRAINING MODE (ISOLATED FROM LIVE ORDERS)
+              </span>
+            </div>
             <button
               type="button"
               onClick={toggleTrainingMode}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-red-700 hover:bg-red-50 text-[11px] font-extrabold shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white text-red-700 hover:bg-red-50 text-xs font-extrabold shadow-xs transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
-              <span>خروج / Exit</span>
+              <span>{isAr ? 'إنهاء التدريب / Exit' : 'Exit Training'}</span>
             </button>
           </div>
         </div>
       )}
-      {/* EXECUTIVE TOP HEADER BAR — CLEAN, DARK LUXURY ACCENT */}
-      <div className="rounded-2xl bg-[#241610] text-[#FAF6F0] p-4 sm:p-5 shadow-lg border border-[#967D59]/30 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold tracking-wider text-[#DFC291]">
-              <span className="inline-flex items-center gap-1">
-                <Sparkles className="w-3 h-3" />
-                <span>{isAr ? 'بوابة إدارة مصنع بيرانو للشوكولا' : 'Peyrano Atelier Operations'}</span>
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  dbConnected
-                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
-                    : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
-                }`}
-              >
-                <Database className="w-3 h-3" />
-                <span>{dbConnected ? (isAr ? 'Cloudflare D1 متصل' : 'Cloudflare D1 Live') : 'Offline'}</span>
-              </span>
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-              {isAr ? 'لوحة الإدارة والطلبات' : 'Admin Dashboard & Order Control'}
-            </h1>
-            <p className="text-[11px] text-[#DFD5C7]/75" dir="ltr">
-              {adminEmail}
-            </p>
-          </div>
 
-          {/* Quick Controls Bar */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Staff Training Mode Toggle */}
-            <button
-              type="button"
-              onClick={toggleTrainingMode}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
-                trainingMode
-                  ? 'bg-violet-500 text-white border-violet-300 shadow-md shadow-violet-900/40'
-                  : 'bg-violet-500/20 border-violet-300/40 text-violet-100 hover:bg-violet-500/35'
-              }`}
-            >
-              <GraduationCap className="w-4 h-4 shrink-0" />
-              <span>
-                {trainingMode
-                  ? isAr
-                    ? 'وضع التدريب: مفعّل'
-                    : 'Training Mode: ON'
-                  : isAr
-                    ? 'وضع التدريب للموظفين'
-                    : 'Staff Training Mode'}
-              </span>
-            </button>
-
-            {/* Storefront E-Commerce vs Catalogue-Only Mode Quick Toggle */}
-            <button
-              type="button"
-              onClick={() =>
-                updateSettings({ catalogOnlyMode: !data.settings.catalogOnlyMode })
-              }
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
-                data.settings.catalogOnlyMode
-                  ? 'bg-amber-400 text-[#180E09] border-amber-200 shadow-md shadow-amber-900/30'
-                  : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
-              }`}
-            >
-              {data.settings.catalogOnlyMode ? (
-                <BookOpen className="w-4 h-4 shrink-0" />
-              ) : (
-                <ShoppingBag className="w-4 h-4 shrink-0" />
-              )}
-              <span>
-                {data.settings.catalogOnlyMode
-                  ? isAr
-                    ? 'وضع الكتالوج فقط (بدون طلب)'
-                    : 'Catalogue Mode ONLY'
-                  : isAr
-                    ? 'التسوق الإلكتروني: مفعّل'
-                    : 'E-Commerce: ON'}
-              </span>
-            </button>
-
-            {/* Storefront Prices Quick Toggle */}
-            <button
-              type="button"
-              onClick={() => updateSettings({ showPrices: !data.settings.showPrices })}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold transition cursor-pointer border ${
-                data.settings.showPrices
-                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
-                  : 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
-              }`}
-            >
-              {data.settings.showPrices ? (
-                <Eye className="w-4 h-4 shrink-0" />
-              ) : (
-                <EyeOff className="w-4 h-4 shrink-0" />
-              )}
-              <span>
-                {isAr
-                  ? data.settings.showPrices
-                    ? 'الأسعار: ظاهرة'
-                    : 'الأسعار: مخفية (واتساب)'
-                  : data.settings.showPrices
-                    ? 'Prices: ON'
-                    : 'Prices: HIDDEN'}
-              </span>
-            </button>
-
-            {/* Festive Mode Quick Selector */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/10 border border-white/15">
-              <Palette className="w-4 h-4 text-[#DFC291] shrink-0" />
-              <select
-                value={data.settings.activeTheme}
-                onChange={(e) => updateSettings({ activeTheme: e.target.value as FestiveThemeId })}
-                aria-label="Festive Mode"
-                className="bg-transparent text-xs font-semibold text-[#FAF6F0] focus:outline-none cursor-pointer"
-              >
-                {Object.values(FESTIVE_THEMES).map((theme) => (
-                  <option key={theme.id} value={theme.id} className="text-[#241610]">
-                    {tLoc(theme.name, adminLang)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Admin Language Toggle (Synced with Top Navbar) */}
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="px-3.5 py-2 rounded-full text-xs font-bold bg-[#C4A472] text-[#241610] hover:bg-[#D4B684] transition cursor-pointer"
-            >
-              {isAr ? 'English' : 'العربية'}
-            </button>
-
-            {/* Sign Out */}
-            <button
-              type="button"
-              onClick={() => onLogout()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-white/10 hover:bg-rose-500/30 border border-white/15 text-[#FAF6F0] transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{isAr ? 'خروج' : 'Sign Out'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Tab Navigation Strip */}
-        <div className="flex flex-wrap gap-2 pt-3 border-t border-white/10">
-          {tabs.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold cursor-pointer ${
-                  active
-                    ? 'bg-[#FAF6F0] !text-[#1C110C] shadow-md ring-1 ring-[#C4A472]/50'
-                    : 'bg-white/10 !text-[#FAF6F0] hover:bg-white/20'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{isAr ? item.ar : item.en}</span>
-                {item.badge !== undefined && (
+      {/* DEDICATED ADMIN WORKSPACE HEADER (NO DOUBLE STOREFRONT NAVBAR!) */}
+      <header className="bg-[#1B100B] text-[#FAF6F0] border-b border-[#C4A472]/30 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Brand + Status Badges */}
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandEmblem size={38} activeTheme={data.settings.activeTheme} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">
+                    {isAr ? 'إدارة مصنع بيرانو' : 'Peyrano Operations'}
+                  </h1>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
-                      active ? 'bg-[#241610] text-[#FAF6F0]' : 'bg-white/15 text-[#FAF6F0]'
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      dbConnected
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
+                        : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'
                     }`}
                   >
-                    {item.badge}
+                    <Database className="w-3 h-3" />
+                    <span>{dbConnected ? 'D1 Live' : 'Offline'}</span>
                   </span>
-                )}
+                  {saveState !== 'idle' && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        saveState === 'saved'
+                          ? 'bg-emerald-500 text-white'
+                          : saveState === 'error'
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-white/15 text-[#E5C282]'
+                      }`}
+                    >
+                      {saveState === 'saving'
+                        ? isAr
+                          ? 'جاري الحفظ...'
+                          : 'Saving...'
+                        : saveState === 'saved'
+                          ? isAr
+                            ? 'تم الحفظ ✓'
+                            : 'Saved ✓'
+                          : isAr
+                            ? 'تعذر الحفظ!'
+                            : 'Save failed'}
+                    </span>
+                  )}
+                  {data.settings.catalogOnlyMode && (
+                    <button
+                      type="button"
+                      onClick={() => setStoreControlsOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#180E09] text-[10px] font-black cursor-pointer"
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      <span>{isAr ? 'وضع الكتالوج فقط' : 'Catalogue Only'}</span>
+                    </button>
+                  )}
+                  {!data.settings.showPrices && (
+                    <button
+                      type="button"
+                      onClick={() => setStoreControlsOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/50 text-amber-200 text-[10px] font-bold cursor-pointer"
+                    >
+                      <EyeOff className="w-3 h-3" />
+                      <span>{isAr ? 'الأسعار مخفية' : 'Prices Hidden'}</span>
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#DFD5C7]/70 truncate" dir="ltr">
+                  {adminEmail}
+                </p>
+              </div>
+            </div>
+
+            {/* Compact, Mistake-Proof Utility Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleTrainingMode}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                  trainingMode
+                    ? 'bg-violet-500 text-white border-violet-300'
+                    : 'bg-violet-500/15 border-violet-300/35 text-violet-100 hover:bg-violet-500/30'
+                }`}
+              >
+                <GraduationCap className="w-4 h-4 shrink-0" />
+                <span>{trainingMode ? (isAr ? 'التدريب: مفعّل' : 'Training: ON') : isAr ? 'تدريب الموظفين' : 'Training'}</span>
               </button>
-            );
-          })}
+
+              <button
+                type="button"
+                onClick={() => setStoreControlsOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                  storeControlsOpen
+                    ? 'bg-[#FAF6F0] text-[#180E09] border-[#FAF6F0]'
+                    : 'bg-white/10 hover:bg-white/20 border-white/15 text-[#FAF6F0]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>{isAr ? 'التحكم بالمتجر' : 'Store Controls'}</span>
+              </button>
+
+              <Link
+                to="/"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-[#FAF6F0] transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[#E5C282]" />
+                <span className="hidden sm:inline">{isAr ? 'عرض المتجر' : 'View Store'}</span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="px-3 py-2 rounded-xl text-xs font-extrabold bg-[#C4A472] text-[#1B100B] hover:bg-[#D4B684] transition cursor-pointer"
+              >
+                {isAr ? 'EN' : 'عربي'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onLogout()}
+                title={isAr ? 'تسجيل الخروج' : 'Sign Out'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-rose-500/35 border border-white/15 text-[#FAF6F0] transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{isAr ? 'خروج' : 'Sign Out'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Expandable Safe Storefront Controls Bar (Requires Confirmation for Risky Store Mode Switches!) */}
+          {storeControlsOpen && (
+            <div className="p-3.5 rounded-2xl bg-white/8 border border-[#C4A472]/35 flex flex-wrap items-center justify-between gap-3 animate-card-in">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingStoreToggle('catalogOnlyMode')}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                    data.settings.catalogOnlyMode
+                      ? 'bg-amber-400 text-[#180E09] border-amber-200'
+                      : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                  }`}
+                >
+                  {data.settings.catalogOnlyMode ? (
+                    <BookOpen className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ShoppingBag className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {data.settings.catalogOnlyMode
+                      ? isAr
+                        ? 'وضع الكتالوج فقط: مفعّل (اضغط لإعادة التسوق)'
+                        : 'Catalogue Mode ONLY (Click to Re-Enable)'
+                      : isAr
+                        ? 'التسوق الإلكتروني: مفعّل (اضغط للإيقاف المؤقت)'
+                        : 'E-Commerce: ON (Pause Orders)'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPendingStoreToggle('showPrices')}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                    data.settings.showPrices
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'bg-amber-500/25 border-amber-400/50 text-amber-200 hover:bg-amber-500/35'
+                  }`}
+                >
+                  {data.settings.showPrices ? (
+                    <Eye className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <EyeOff className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isAr
+                      ? data.settings.showPrices
+                        ? 'الأسعار: ظاهرة'
+                        : 'الأسعار: مخفية (واتساب)'
+                      : data.settings.showPrices
+                        ? 'Prices: VISIBLE'
+                        : 'Prices: HIDDEN'}
+                  </span>
+                </button>
+
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
+                  <Palette className="w-4 h-4 text-[#DFC291] shrink-0" />
+                  <select
+                    value={data.settings.activeTheme}
+                    onChange={(e) => updateSettings({ activeTheme: e.target.value as FestiveThemeId })}
+                    aria-label="Festive Mode"
+                    className="bg-transparent text-xs font-semibold text-[#FAF6F0] focus:outline-none cursor-pointer"
+                  >
+                    {Object.values(FESTIVE_THEMES).map((theme) => (
+                      <option key={theme.id} value={theme.id} className="text-[#241610]">
+                        {tLoc(theme.name, adminLang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStoreControlsOpen(false)}
+                className="text-xs font-bold text-[#DFC291] hover:text-white cursor-pointer"
+              >
+                {isAr ? 'إغلاق' : 'Done'}
+              </button>
+            </div>
+          )}
+
+          {/* SINGLE-ROW 5-TAB WORKSPACE NAVIGATION */}
+          <nav className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+            {tabs.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    active
+                      ? 'bg-[#FAF6F0] !text-[#1C110C] shadow-md ring-1 ring-[#C4A472]/50'
+                      : 'bg-white/10 !text-[#FAF6F0] hover:bg-white/20'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? item.ar : item.en}</span>
+                  {item.badge !== undefined && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                        active ? 'bg-[#241610] text-[#FAF6F0]' : 'bg-white/15 text-[#FAF6F0]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-      </div>
+      </header>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 pb-20 space-y-6">
 
       {/* ===================================================================== */}
       {/* TAB 1: ORDERS & PAYMENTS (SIMPLE, VISUAL, WHISH + COD FIRST)          */}
@@ -1171,10 +1318,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               type="button"
               onClick={() => {
                 setPaymentFilter('all');
-                setOrderStatusFilter(orderStatusFilter === 'new' ? 'all' : 'new');
+                setOrderQueue(orderQueue === 'needs_action' ? 'all' : 'needs_action');
               }}
               className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
-                orderStatusFilter === 'new'
+                orderQueue === 'needs_action' && paymentFilter === 'all'
                   ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-300'
                   : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-sky-300'
               }`}
@@ -1198,7 +1345,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             <button
               type="button"
               onClick={() => {
-                setOrderStatusFilter('all');
+                setOrderQueue('all');
                 setPaymentFilter(paymentFilter === 'whish_pending' ? 'all' : 'whish_pending');
               }}
               className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
@@ -1229,7 +1376,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             <button
               type="button"
               onClick={() => {
-                setOrderStatusFilter('all');
+                setOrderQueue('all');
                 setPaymentFilter(paymentFilter === 'whish_paid' ? 'all' : 'whish_paid');
               }}
               className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
@@ -1260,7 +1407,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             <button
               type="button"
               onClick={() => {
-                setOrderStatusFilter('all');
+                setOrderQueue('all');
                 setPaymentFilter(paymentFilter === 'cod' ? 'all' : 'cod');
               }}
               className={`p-4 sm:p-5 rounded-2xl text-start border transition cursor-pointer ${
@@ -1289,78 +1436,92 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             </button>
           </div>
 
-          {/* Search & Simple Payment/Status Filter Bar */}
-          <div className="atelier-card rounded-2xl p-4 space-y-3.5">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
-                <input
-                  type="text"
-                  value={orderSearch}
-                  onChange={(e) => setOrderSearch(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'ابحث برقم الطلب، اسم العميل، الهاتف، أو رقم ويش...'
-                      : 'Search order ID, customer, phone, or Whish ref...'
-                  }
-                  className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)]"
-                />
-              </div>
-
-              {/* Payment Method Filter Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
+          {/* STREAMLINED WORKFLOW QUEUE BAR (5 Queues + Search + Payment Dropdown + Refresh) */}
+          <div className="atelier-card rounded-2xl p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* 5 Clear Shop Workflow Queues */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
                 {(
                   [
-                    { id: 'all', ar: 'جميع طرق الدفع', en: 'All Payments' },
-                    { id: 'whish_pending', ar: 'تحقق من ويش', en: 'Verify Whish' },
-                    { id: 'whish_paid', ar: 'ويش مدفوع ✓', en: 'Whish Paid ✓' },
-                    { id: 'cod', ar: 'الدفع عند الاستلام', en: 'Pay on Delivery' },
-                    { id: 'hidden_quote', ar: 'تسعير واتساب', en: 'WhatsApp Quote' },
-                  ] as Array<{ id: PaymentFilter; ar: string; en: string }>
-                ).map((pf) => (
-                  <button
-                    key={pf.id}
-                    type="button"
-                    onClick={() => setPaymentFilter(pf.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                      paymentFilter === pf.id
-                        ? 'bg-[#241610] text-[#FAF6F0]'
-                        : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
-                    }`}
-                  >
-                    {isAr ? pf.ar : pf.en}
-                  </button>
-                ))}
+                    { id: 'all', ar: 'الكل', en: 'All', count: orderQueueCounts.all },
+                    { id: 'needs_action', ar: 'بانتظار الإجراء', en: 'Needs Action', count: orderQueueCounts.needsAction },
+                    { id: 'in_progress', ar: 'قيد التحضير', en: 'Preparing', count: orderQueueCounts.inProgress },
+                    { id: 'ready', ar: 'جاهز / للتوصيل', en: 'Ready / Delivery', count: orderQueueCounts.ready },
+                    { id: 'completed', ar: 'مكتمل', en: 'Completed', count: orderQueueCounts.completed },
+                  ] as Array<{ id: OrderQueueTab; ar: string; en: string; count: number }>
+                ).map((q) => {
+                  const active = orderQueue === q.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => setOrderQueue(q.id)}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                        active
+                          ? 'bg-[#1B100B] text-[#FAF6F0] shadow-xs'
+                          : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
+                      }`}
+                    >
+                      <span>{isAr ? q.ar : q.en}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          active ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {q.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
 
-            {/* Order Status Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
-              <button
-                type="button"
-                onClick={() => setOrderStatusFilter('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                  orderStatusFilter === 'all'
-                    ? 'bg-[var(--accent)] text-white'
-                    : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)]'
-                }`}
-              >
-                {isAr ? `كل الحالات (${activeOrders.length})` : `All Statuses (${activeOrders.length})`}
-              </button>
-              {ORDER_STATUSES.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setOrderStatusFilter(st.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                    orderStatusFilter === st.id
-                      ? 'bg-[var(--accent)] text-white'
-                      : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--ink-muted)]'
-                  }`}
+              {/* Search + Compact Payment Filter + Manual Refresh */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <div className="relative flex-1 min-w-[190px]">
+                  <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'بحث برقم الطلب، العميل، الهاتف...'
+                        : 'Search order ID, customer, phone...'
+                    }
+                    className="w-full ps-9 pe-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+
+                <select
+                  value={paymentFilter}
+                  onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
+                  aria-label={isAr ? 'تصفية حسب الدفع' : 'Filter by payment method'}
+                  className="px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] cursor-pointer"
                 >
-                  {isAr ? st.ar : st.en}
-                </button>
-              ))}
+                  <option value="all">{isAr ? 'كل طرق الدفع' : 'All Payments'}</option>
+                  <option value="whish_pending">{isAr ? 'ويش بانتظار التحقق' : 'Verify Whish'}</option>
+                  <option value="whish_paid">{isAr ? 'ويش مدفوع ✓' : 'Whish Paid ✓'}</option>
+                  <option value="cod">{isAr ? 'الدفع عند الاستلام' : 'Cash / COD'}</option>
+                  <option value="hidden_quote">{isAr ? 'تسعير واتساب' : 'WhatsApp Quote'}</option>
+                </select>
+
+                {!trainingMode && (
+                  <button
+                    type="button"
+                    disabled={refreshingOrders}
+                    onClick={handleManualRefresh}
+                    title={
+                      isAr
+                        ? `آخر تحديث: ${lastSyncedAt.toLocaleTimeString()}`
+                        : `Last synced: ${lastSyncedAt.toLocaleTimeString()}`
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshingOrders ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{isAr ? 'تحديث' : 'Refresh'}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1532,6 +1693,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink-secondary)]">
+                          <Clock className="w-3 h-3 text-[var(--accent)]" />
+                          <span>{formatRelativeOrderAge(order.createdAt, isAr)}</span>
+                        </span>
+                        <span>·</span>
                         <span className="font-semibold text-[var(--ink-secondary)]">
                           {itemSummaryParts.join(' + ')}
                         </span>
@@ -1554,6 +1720,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                               : order.customer.area || tLoc(zone?.name, adminLang)}
                           </span>
                         </span>
+                        {(order.customer.preferredDate || order.customer.deliveryTimeSlot) && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-300">
+                              <Calendar className="w-3 h-3" />
+                              <span dir="ltr">
+                                {[order.customer.preferredDate, order.customer.deliveryTimeSlot]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            </span>
+                          </>
+                        )}
                         {order.whishReference && (
                           <>
                             <span>·</span>
@@ -1630,29 +1809,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         <button
                           type="button"
                           onClick={() => setReceiptModalUrl(order.whishReceiptUrl!)}
-                          title={isAr ? 'عرض إيصال ويش' : 'View Whish Receipt'}
-                          className="p-2 rounded-xl bg-[#FFF0F3] text-[#B8183F] hover:bg-[#D61F4B] hover:text-white border border-[#D61F4B]/25 transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#FFF0F3] text-[#B8183F] hover:bg-[#D61F4B] hover:text-white border border-[#D61F4B]/25 text-xs font-bold transition cursor-pointer"
                         >
-                          <Receipt className="w-4 h-4" />
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'إيصال' : 'Receipt'}</span>
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={() => setPackingSlipOrder(order)}
-                        title={isAr ? 'طباعة ورقة التعبئة (عدد القطع)' : 'Print Box Packing Slip (Piece Counts)'}
-                        className="p-2 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-white border border-[var(--accent)]/30 transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-white border border-[var(--accent)]/35 text-xs font-bold transition cursor-pointer"
                       >
-                        <Printer className="w-4 h-4" />
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'تعبئة / طباعة' : 'Pack / Print'}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setWhatsappOrder(order)}
-                        title={isAr ? 'سجل محادثة واتساب (للقراءة فقط)' : 'WhatsApp History (Read-Only)'}
-                        className="p-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-[#25D366] transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#123524] hover:bg-[#1A4D34] text-[#25D366] text-xs font-bold transition cursor-pointer"
                       >
-                        <MessageCircle className="w-4 h-4" />
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">{isAr ? 'واتساب' : 'WhatsApp'}</span>
                       </button>
 
                       <button
@@ -1691,7 +1870,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 2: CATALOG & ITEMS (3-STATE + CHOCOLATE-TYPE PRICING)             */}
+      {/* TAB 2: UNIFIED CATALOG WORKSPACE (PRODUCTS / CATEGORIES / PACKAGING)  */}
       {/* ===================================================================== */}
       {tab === 'catalog' && (() => {
         const chocPrices = getChocolateTypePrices(data.settings);
@@ -1706,78 +1885,141 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         };
         return (
         <div className="space-y-4">
-          {/* MASTER CHOCOLATE-TYPE PRICING PANEL ($/KG) */}
-          <div className="atelier-card rounded-2xl p-4 sm:p-5 space-y-3.5 border-2 border-[var(--accent)]/30">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)]">
-                  {isAr
-                    ? 'تسعير قطع الشوكولا حسب نوع الشوكولا ($ / كغ)'
-                    : 'Chocolate Piece Pricing by Chocolate Type ($ / kg)'}
-                </h2>
-                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  {isAr
-                    ? 'يُحسب سعر كل قطعة شوكولا تلقائياً حسب نوع الشوكولا المختار (لا يُعدّل السعر لكل قطعة بشكل منفصل). يمكنك تعديل الأسعار هنا أو تغيير النوع الافتراضي لأي قطعة.'
-                    : 'Every chocolate piece is auto-priced by its chocolate type rather than individually. Adjust the $/kg rates below or assign each piece’s default chocolate type.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  updateSettings({
-                    chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>{isAr ? 'الافتراضي ($30 / $25 / $15)' : 'Defaults ($30 / $25 / $15)'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
-                const rate = chocPrices[ct.id];
+          {/* Sub-Navigation Pills for Catalog */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)]">
+              {(
+                [
+                  { id: 'products', ar: `المنتجات (${data.products.length})`, en: `Products (${data.products.length})`, icon: Layers },
+                  { id: 'categories', ar: `التصنيفات (${data.subcategories.length})`, en: `Collections (${data.subcategories.length})`, icon: FolderTree },
+                  { id: 'packaging', ar: `العلب والتغليف (${data.packagingOptions.length})`, en: `Packaging (${data.packagingOptions.length})`, icon: Package },
+                ] as Array<{ id: CatalogSubTab; ar: string; en: string; icon: React.ElementType }>
+              ).map((st) => {
+                const SubIcon = st.icon;
+                const active = catalogSubTab === st.id;
                 return (
-                  <div
-                    key={ct.id}
-                    className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setCatalogSubTab(st.id)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      active
+                        ? 'bg-[#1B100B] text-[#FAF6F0] shadow-xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
-                          ct.isSpecial
-                            ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60'
-                            : 'border-black/25'
-                        }`}
-                        style={{ backgroundColor: ct.swatch }}
-                      />
-                      <span className="text-[11px] font-bold text-[var(--ink-primary)] leading-tight truncate">
-                        {tLoc(ct.shortName, adminLang)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1" dir="ltr">
-                      <span className="text-xs font-extrabold text-[var(--accent)]">$</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.5}
-                        aria-label={`${ct.name.en} price per kg`}
-                        value={rate}
-                        onChange={(e) => updateChocPrice(ct.id, e.target.value)}
-                        className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
-                      />
-                      <span className="text-[10px] font-bold text-[var(--ink-muted)] shrink-0">/kg</span>
-                    </div>
-
-                    <span className="block text-[10px] text-[var(--ink-muted)]" dir="ltr">
-                      {formatUsd(rate / 10)} / 100g
-                    </span>
-                  </div>
+                    <SubIcon className="w-3.5 h-3.5" />
+                    <span>{isAr ? st.ar : st.en}</span>
+                  </button>
                 );
               })}
             </div>
+          </div>
+
+          {catalogSubTab === 'products' && (
+          <>
+          {/* COLLAPSIBLE MASTER CHOCOLATE-TYPE PRICING BAR ($/KG) */}
+          <div className="atelier-card rounded-2xl p-3.5 sm:p-4 border border-[var(--accent)]/35 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-extrabold text-[var(--ink-primary)]">
+                  {isAr ? 'أسعار الشوكولا ($/كغ):' : 'Chocolate Rates ($/kg):'}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[var(--bg-soft)] font-bold" dir="ltr">
+                  Belgian ${chocPrices.belgian} · Peyrano ${chocPrices.peyrano_milk} · Special ${chocPrices.special_milk}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPricingPanelOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] text-[var(--ink-primary)] hover:text-[#170D08] text-xs font-bold transition cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>
+                  {pricingPanelOpen
+                    ? isAr
+                      ? 'إخفاء الأسعار'
+                      : 'Hide Rates'
+                    : isAr
+                      ? 'تعديل أسعار الكيلو'
+                      : 'Edit $/kg Rates'}
+                </span>
+                {pricingPanelOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {pricingPanelOpen && (
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3 animate-card-in">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--ink-muted)]">
+                  {isAr
+                    ? 'يُحسب سعر كل قطعة شوكولا تلقائياً حسب نوع الشوكولا المختار.'
+                    : 'Every chocolate piece is auto-priced by its chocolate type rather than individually.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({
+                      chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{isAr ? 'الافتراضي ($30 / $25 / $15)' : 'Defaults ($30 / $25 / $15)'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {PEYRANO_CHOCOLATE_TYPES.map((ct) => {
+                  const rate = chocPrices[ct.id];
+                  return (
+                    <div
+                      key={ct.id}
+                      className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
+                            ct.isSpecial
+                              ? 'border-[#D9AA5C] ring-1 ring-[#D9AA5C]/60'
+                              : 'border-black/25'
+                          }`}
+                          style={{ backgroundColor: ct.swatch }}
+                        />
+                        <span className="text-[11px] font-bold text-[var(--ink-primary)] leading-tight truncate">
+                          {tLoc(ct.shortName, adminLang)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1" dir="ltr">
+                        <span className="text-xs font-extrabold text-[var(--accent)]">$</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          aria-label={`${ct.name.en} price per kg`}
+                          value={rate}
+                          onChange={(e) => updateChocPrice(ct.id, e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        />
+                        <span className="text-[10px] font-bold text-[var(--ink-muted)] shrink-0">/kg</span>
+                      </div>
+
+                      <span className="block text-[10px] text-[var(--ink-muted)]" dir="ltr">
+                        {formatUsd(rate / 10)} / 100g
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            )}
           </div>
 
           <div className="atelier-card rounded-2xl p-4 space-y-3">
@@ -1852,8 +2094,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             </div>
           </div>
 
+          <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] px-1">
+            <span>
+              {isAr
+                ? `عرض ${displayedCatalog.length} من أصل ${filteredCatalog.length} صنفاً`
+                : `Showing ${displayedCatalog.length} of ${filteredCatalog.length} products`}
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {filteredCatalog.map((prod) => {
+            {displayedCatalog.map((prod) => {
               const status = getProductStatus(prod);
               const isChocTyped = supportsChocolateTypeSelection(prod);
               const defaultChocId = isChocTyped ? getDefaultChocolateType(prod) : undefined;
@@ -2005,14 +2255,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               );
             })}
           </div>
-        </div>
-        );
-      })()}
 
-      {/* ===================================================================== */}
-      {/* TAB 3: CATEGORIES & COLLECTIONS                                       */}
-      {/* ===================================================================== */}
-      {tab === 'categories' && (
+          {catalogVisibleCount < filteredCatalog.length && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setCatalogVisibleCount((c) => c + CATALOG_PAGE_SIZE)}
+                className="px-6 py-2.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] shadow-2xs transition cursor-pointer"
+              >
+                {isAr
+                  ? `عرض المزيد (${filteredCatalog.length - displayedCatalog.length} متبقي)`
+                  : `Load More (${filteredCatalog.length - displayedCatalog.length} remaining)`}
+              </button>
+            </div>
+          )}
+          </>
+          )}
+
+          {/* SUB-TAB: CATEGORIES & COLLECTIONS */}
+          {catalogSubTab === 'categories' && (
         <div className="space-y-8">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -2057,7 +2318,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteCategory(cat.id)}
+                        onClick={() =>
+                          setPendingEntityDelete({
+                            kind: 'category',
+                            id: cat.id,
+                            name: tLoc(cat.name, adminLang),
+                          })
+                        }
+                        aria-label="Delete category"
                         className="p-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -2127,7 +2395,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteSubcategory(sub.id)}
+                      onClick={() =>
+                        setPendingEntityDelete({
+                          kind: 'subcategory',
+                          id: sub.id,
+                          name: tLoc(sub.name, adminLang),
+                        })
+                      }
+                      aria-label="Delete collection"
                       className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -2140,10 +2415,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 4: PACKAGING                                                      */}
-      {/* ===================================================================== */}
-      {tab === 'packaging' && (
+          {/* SUB-TAB: PACKAGING */}
+          {catalogSubTab === 'packaging' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold">
@@ -2195,7 +2468,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     </button>
                     <button
                       type="button"
-                      onClick={() => deletePackaging(pkg.id)}
+                      onClick={() =>
+                        setPendingEntityDelete({
+                          kind: 'packaging',
+                          id: pkg.id,
+                          name: tLoc(pkg.name, adminLang),
+                        })
+                      }
+                      aria-label="Delete packaging"
                       className="p-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -2206,12 +2486,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             ))}
           </div>
         </div>
-      )}
+          )}
+        </div>
+        );
+      })()}
 
       {/* ===================================================================== */}
-      {/* TAB 5: THEMES & MEDIA                                                 */}
+      {/* TAB 5: UNIFIED SETTINGS WORKSPACE (STORE & WHISH / THEMES / DELIVERY / ALERTS) */}
       {/* ===================================================================== */}
-      {tab === 'themes' && (
+      {tab === 'settings' && (
+        <div className="space-y-6">
+          {/* Clean Settings Sub-Tabs */}
+          <div className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)]">
+            {(
+              [
+                { id: 'general', ar: 'وضع المتجر وويش', en: 'Store Mode & Whish', icon: Wallet },
+                { id: 'themes', ar: 'المواسم والصور', en: 'Themes & Media', icon: Palette },
+                { id: 'delivery', ar: 'التوصيل والليرة', en: 'Delivery & LBP', icon: Truck },
+                { id: 'alerts', ar: 'إشعارات الموظفين', en: 'Staff Alerts', icon: BellRing },
+              ] as Array<{ id: SettingsSubTab; ar: string; en: string; icon: React.ElementType }>
+            ).map((st) => {
+              const SubIcon = st.icon;
+              const active = settingsSubTab === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSettingsSubTab(st.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? 'bg-[#1B100B] text-[#FAF6F0] shadow-xs'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <SubIcon className="w-3.5 h-3.5" />
+                  <span>{isAr ? st.ar : st.en}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {settingsSubTab === 'themes' && (
         <div className="space-y-6">
           <div className="atelier-card rounded-3xl p-6 space-y-5">
             <div>
@@ -2339,11 +2654,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* TAB 6: SETTINGS & WHISH MONEY CONFIG                                  */}
-      {/* ===================================================================== */}
-      {tab === 'settings' && (
-        <div className="space-y-6">
+          {settingsSubTab === 'general' && (
+          <div className="space-y-6">
           {/* Storefront Mode: Full E-Commerce vs Catalogue-Only Showcase */}
           <div
             className={`rounded-3xl p-6 border space-y-4 ${
@@ -2387,9 +2699,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
               <button
                 type="button"
-                onClick={() =>
-                  updateSettings({ catalogOnlyMode: !data.settings.catalogOnlyMode })
-                }
+                onClick={() => setPendingStoreToggle('catalogOnlyMode')}
                 className={`px-5 py-2.5 rounded-full text-xs font-extrabold transition cursor-pointer shrink-0 ${
                   data.settings.catalogOnlyMode
                     ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm'
@@ -2555,8 +2865,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </p>
             </div>
           </div>
+          </div>
+          )}
 
           {/* Automated Staff WhatsApp Summaries & info@pyrano.com Email Settings */}
+          {settingsSubTab === 'alerts' && (
           <div className="atelier-card rounded-3xl p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -2672,8 +2985,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </label>
             </div>
           </div>
+          )}
 
           {/* General Store Rules & Lebanese Delivery Zones */}
+          {settingsSubTab === 'delivery' && (
           <div className="atelier-card rounded-3xl p-6 space-y-5">
             <h2 className="text-xl font-bold">
               {isAr ? 'قواعد التوصيل والكميات والتواصل' : 'Delivery Rules & Store Contacts'}
@@ -2867,6 +3182,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </button>
             </div>
           </div>
+          )}
         </div>
       )}
 
@@ -3227,86 +3543,116 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           >
             <h3 className="text-xl font-bold">{isAr ? 'تحرير المنتج' : 'Edit Product'}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                dir="rtl"
-                value={editingProduct.name.ar}
-                onChange={(e) =>
-                  setEditingProduct({
-                    ...editingProduct,
-                    name: { ...editingProduct.name, ar: e.target.value },
-                  })
-                }
-                placeholder="الاسم بالعربية"
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                value={editingProduct.name.en}
-                onChange={(e) =>
-                  setEditingProduct({
-                    ...editingProduct,
-                    name: { ...editingProduct.name, en: e.target.value },
-                  })
-                }
-                placeholder="Name (English)"
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              />
-              <input
-                type="text"
-                dir="rtl"
-                value={editingProduct.description.ar}
-                onChange={(e) =>
-                  setEditingProduct({
-                    ...editingProduct,
-                    description: { ...editingProduct.description, ar: e.target.value },
-                  })
-                }
-                placeholder="الوصف بالعربية"
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              />
-              <input
-                type="text"
-                dir="ltr"
-                value={editingProduct.description.en}
-                onChange={(e) =>
-                  setEditingProduct({
-                    ...editingProduct,
-                    description: { ...editingProduct.description, en: e.target.value },
-                  })
-                }
-                placeholder="Description (English)"
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              />
-              <select
-                value={editingProduct.subcategoryId}
-                onChange={(e) => {
-                  const sub = data.subcategories.find((s) => s.id === e.target.value);
-                  setEditingProduct({
-                    ...editingProduct,
-                    subcategoryId: e.target.value,
-                    categoryId: sub?.categoryId || editingProduct.categoryId,
-                  });
-                }}
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              >
-                {data.subcategories.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {tLoc(sub.name, adminLang)}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={editingProduct.sellingMode}
-                onChange={(e) =>
-                  setEditingProduct({ ...editingProduct, sellingMode: e.target.value as SellingMode })
-                }
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              >
-                <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
-                <option value="unit_bar">{isAr ? 'بالقطعة (لوح / صينية)' : 'By Piece (Bar / Plate)'}</option>
-              </select>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الاسم بالعربية *' : 'Product Name (Arabic) *'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={editingProduct.name.ar}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      name: { ...editingProduct.name, ar: e.target.value },
+                    })
+                  }
+                  placeholder="مثال: روشيه بلجيكي بالحليب"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الاسم بالإنجليزية *' : 'Product Name (English) *'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editingProduct.name.en}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      name: { ...editingProduct.name, en: e.target.value },
+                    })
+                  }
+                  placeholder="e.g. Belgian Milk Rocher"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الوصف بالعربية' : 'Description (Arabic)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={editingProduct.description.ar}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      description: { ...editingProduct.description, ar: e.target.value },
+                    })
+                  }
+                  placeholder="وصف مختصر للنكهة..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الوصف بالإنجليزية' : 'Description (English)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editingProduct.description.en}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      description: { ...editingProduct.description, en: e.target.value },
+                    })
+                  }
+                  placeholder="Short tasting notes..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'التشكيلة' : 'Collection'}
+                </label>
+                <select
+                  value={editingProduct.subcategoryId}
+                  onChange={(e) => {
+                    const sub = data.subcategories.find((s) => s.id === e.target.value);
+                    setEditingProduct({
+                      ...editingProduct,
+                      subcategoryId: e.target.value,
+                      categoryId: sub?.categoryId || editingProduct.categoryId,
+                    });
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                >
+                  {data.subcategories.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {tLoc(sub.name, adminLang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'طريقة البيع' : 'Selling Mode'}
+                </label>
+                <select
+                  value={editingProduct.sellingMode}
+                  onChange={(e) =>
+                    setEditingProduct({ ...editingProduct, sellingMode: e.target.value as SellingMode })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                >
+                  <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
+                  <option value="unit_bar">{isAr ? 'بالقطعة (لوح / صينية)' : 'By Piece (Bar / Plate)'}</option>
+                </select>
+              </div>
               {editingProduct.sellingMode === 'box_filling' ? (() => {
                 const isChocTyped = supportsChocolateTypeSelection(editingProduct);
                 const chocPrices = getChocolateTypePrices(data.settings);
@@ -3827,6 +4173,144 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
         </div>
       )}
+      {/* CONFIRMATION DIALOG FOR RISKY GLOBAL STORE TOGGLES (CATALOGUE MODE / HIDE PRICES) */}
+      {pendingStoreToggle && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingStoreToggle(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+          >
+            <div className="px-5 py-4 bg-amber-500 text-[#180E09] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-sm">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <span>
+                  {pendingStoreToggle === 'catalogOnlyMode'
+                    ? isAr
+                      ? 'تأكيد تغيير وضع المتجر الإلكتروني'
+                      : 'Confirm Storefront Mode Change'
+                    : isAr
+                      ? 'تأكيد إظهار / إخفاء الأسعار'
+                      : 'Confirm Price Visibility Change'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingStoreToggle(null)}
+                className="p-1 rounded-full hover:bg-black/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs sm:text-sm text-[var(--ink-secondary)]">
+              <p className="leading-relaxed">
+                {pendingStoreToggle === 'catalogOnlyMode'
+                  ? data.settings.catalogOnlyMode
+                    ? isAr
+                      ? 'سيتم إعادة تفعيل السلة والطلب الإلكتروني لجميع الزوار فوراً.'
+                      : 'This will immediately re-enable online ordering and checkout for all customers.'
+                    : isAr
+                      ? 'سيتم إيقاف الطلب الإلكتروني والسلة وتحويل الموقع إلى كتالوج للعرض فقط لجميع الزوار!'
+                      : 'This will pause online ordering & checkout and switch the live website to Catalogue-Only Mode for all visitors!'
+                  : data.settings.showPrices
+                    ? isAr
+                      ? 'سيتم إخفاء الأسعار عن جميع الزوار وتحويل الطلبات إلى وضع التسعير عبر واتساب.'
+                      : 'This will hide prices across the live storefront and switch checkout to WhatsApp Custom Quote mode.'
+                    : isAr
+                      ? 'سيتم إظهار جميع الأسعار والدفع المباشر لجميع الزوار فوراً.'
+                      : 'This will display all USD prices and totals across the live storefront immediately.'}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingStoreToggle(null)}
+                  className="px-4 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingStoreToggle === 'catalogOnlyMode') {
+                      updateSettings({ catalogOnlyMode: !data.settings.catalogOnlyMode });
+                    } else {
+                      updateSettings({ showPrices: !data.settings.showPrices });
+                    }
+                    setPendingStoreToggle(null);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-[#1B100B] hover:bg-[var(--accent)] text-white hover:text-[#180E09] text-xs font-extrabold cursor-pointer"
+                >
+                  {isAr ? 'نعم، تأكيد التغيير' : 'Yes, Apply Change'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION DIALOG FOR CATEGORY / COLLECTION / PACKAGING DELETE */}
+      {pendingEntityDelete && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingEntityDelete(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+          >
+            <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-sm">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <span>{isAr ? 'تأكيد الحذف النهائي' : 'Confirm Permanent Delete'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingEntityDelete(null)}
+                className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs sm:text-sm text-[var(--ink-secondary)]">
+              <p className="leading-relaxed">
+                {isAr
+                  ? `هل أنت متأكد من حذف «${pendingEntityDelete.name}» نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`
+                  : `Are you sure you want to permanently delete "${pendingEntityDelete.name}"? This action cannot be undone.`}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingEntityDelete(null)}
+                  className="px-4 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingEntityDelete.kind === 'category') deleteCategory(pendingEntityDelete.id);
+                    else if (pendingEntityDelete.kind === 'subcategory') deleteSubcategory(pendingEntityDelete.id);
+                    else deletePackaging(pendingEntityDelete.id);
+                    setPendingEntityDelete(null);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {isAr ? 'نعم، حذف نهائي' : 'Yes, Delete'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
     </div>
   );
 };

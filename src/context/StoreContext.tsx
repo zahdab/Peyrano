@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type ContactInquiry, type WhatsappQuotaStatus } from '../api/client';
 import { INITIAL_STORE_DATA } from '../data/seedData';
 import { DARK_MODE_BASE_VARS, FESTIVE_THEMES } from '../styles/themes';
@@ -26,6 +26,7 @@ const LANG_KEY = 'peyrano_prod_lang_v1';
 const COLOR_MODE_KEY = 'peyrano_prod_color_mode_v1';
 
 export type ColorMode = 'light' | 'dark';
+export type AdminSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 interface SubmitOrderInput {
   fulfillmentMethod: 'delivery' | 'pickup';
@@ -52,6 +53,7 @@ interface StoreContextValue {
   setWhatsappQuota: React.Dispatch<React.SetStateAction<WhatsappQuotaStatus | null>>;
   loadingStore: boolean;
   dbConnected: boolean;
+  saveState: AdminSaveState;
   lang: Language;
   setLang: (lang: Language) => void;
   toggleLang: () => void;
@@ -103,6 +105,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [whishEnv, setWhishEnv] = useState<'production' | 'sandbox'>('production');
   const [loadingStore, setLoadingStore] = useState(true);
   const [dbConnected, setDbConnected] = useState(false);
+  const [saveState, setSaveState] = useState<AdminSaveState>('idle');
+  const settingsDebounceRef = useRef<number | null>(null);
+  const zonesDebounceRef = useRef<number | null>(null);
+  const savedResetRef = useRef<number | null>(null);
+
+  const markSaved = useCallback((ok: boolean) => {
+    setSaveState(ok ? 'saved' : 'error');
+    if (savedResetRef.current) window.clearTimeout(savedResetRef.current);
+    savedResetRef.current = window.setTimeout(() => setSaveState('idle'), ok ? 2400 : 4500);
+  }, []);
+
+  const scheduleSettingsSave = useCallback(
+    (nextSettings: StoreSettings) => {
+      setSaveState('saving');
+      if (settingsDebounceRef.current) window.clearTimeout(settingsDebounceRef.current);
+      settingsDebounceRef.current = window.setTimeout(() => {
+        api
+          .saveSettings(nextSettings)
+          .then(() => markSaved(true))
+          .catch((err) => {
+            console.error('Failed to save settings', err);
+            markSaved(false);
+          });
+      }, 380);
+    },
+    [markSaved],
+  );
 
   const [lang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(LANG_KEY);
@@ -329,7 +358,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateSettings = (patch: Partial<StoreSettings>) => {
     setData((prev) => {
       const nextSettings = { ...prev.settings, ...patch };
-      api.saveSettings(nextSettings).catch((err) => console.error('Failed to save settings', err));
+      scheduleSettingsSave(nextSettings);
       return { ...prev, settings: nextSettings };
     });
   };
@@ -340,7 +369,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev.settings,
         siteMedia: { ...prev.settings.siteMedia, ...patch },
       };
-      api.saveSettings(nextSettings).catch((err) => console.error('Failed to save site media', err));
+      scheduleSettingsSave(nextSettings);
       return { ...prev, settings: nextSettings };
     });
   };
@@ -431,7 +460,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateDeliveryZones = (zones: DeliveryZone[]) => {
     setData((prev) => ({ ...prev, deliveryZones: zones }));
-    api.saveDeliveryZones(zones).catch((err) => console.error('Failed to save zones', err));
+    setSaveState('saving');
+    if (zonesDebounceRef.current) window.clearTimeout(zonesDebounceRef.current);
+    zonesDebounceRef.current = window.setTimeout(() => {
+      api
+        .saveDeliveryZones(zones)
+        .then(() => markSaved(true))
+        .catch((err) => {
+          console.error('Failed to save zones', err);
+          markSaved(false);
+        });
+    }, 380);
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
@@ -478,6 +517,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setWhatsappQuota,
       loadingStore,
       dbConnected,
+      saveState,
       lang,
       setLang,
       toggleLang,
@@ -520,6 +560,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       whishEnv,
       loadingStore,
       dbConnected,
+      saveState,
       lang,
       colorMode,
       cart,

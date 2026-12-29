@@ -148,6 +148,7 @@ const AppShell: React.FC = () => {
   }, [catalogOnly, cartOpen]);
 
   const isStandalonePackRoute = location.pathname.startsWith('/pack/');
+  const isAdminRoute = location.pathname.startsWith('/admin');
 
   // Scroll to top & update browser tab title per route
   useEffect(() => {
@@ -220,8 +221,8 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[var(--bg-surface)] text-[var(--ink-primary)] transition-colors duration-300">
-      <FestiveBanner />
-      <Navbar onOpenCart={() => setCartOpen(true)} />
+      {!isAdminRoute && <FestiveBanner />}
+      {!isAdminRoute && <Navbar onOpenCart={() => setCartOpen(true)} />}
 
       {whishBanner && (
         <div className="max-w-5xl mx-auto px-4 pt-3">
