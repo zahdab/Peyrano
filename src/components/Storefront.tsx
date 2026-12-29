@@ -359,7 +359,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
             />
           </div>
 
-          <div className="relative px-4 sm:px-8 py-5 sm:py-8 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="relative px-4 sm:px-8 py-4 sm:py-8 flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-6">
             <div className="space-y-1.5 sm:space-y-2 max-w-xl">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#120905]/55 backdrop-blur-xs border border-[#E5C282]/35 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[#EED097]">
                 <Sparkles className="w-3 h-3 text-[#E5C282]" />
@@ -369,7 +369,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     : 'Beirut · Est. 1996 · Factory-Direct'}
                 </span>
               </span>
-              <h1 className="font-display text-[1.6rem] sm:text-4xl font-semibold tracking-tight leading-[1.12] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
+              <h1 className="font-display text-[1.5rem] sm:text-4xl font-semibold tracking-tight leading-[1.12] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
                 {isAr
                   ? 'شوكولا بيرانو الفاخرة، على ذوقك'
                   : 'Fine Lebanese Chocolate, Ordered Your Way'}
@@ -381,7 +381,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
               </p>
             </div>
 
-            {catalogOnly && (
+            {catalogOnly ? (
               <a
                 href={buildWhatsappUrl(
                   data.settings.whatsappNumber,
@@ -396,6 +396,29 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 <MessageCircle className="w-4 h-4" />
                 <span>{isAr ? 'وضع الكتالوج · واتساب' : 'Catalogue Mode · WhatsApp'}</span>
               </a>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onStartBoxBuilder()}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3.5 rounded-full bg-gradient-to-r from-[#D4A455] to-[#EAC98B] text-[#170D08] text-xs sm:text-sm font-extrabold shadow-lg shadow-black/35 ring-1 ring-inset ring-white/35 hover:brightness-105 active:scale-[0.98] transition cursor-pointer"
+                >
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'صمّم علبتك الخاصة' : 'Customize Your Box'}</span>
+                  {isAr ? (
+                    <ArrowLeft className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenFullCatalog()}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-3.5 rounded-full bg-[#120905]/55 backdrop-blur-xs border border-[#E5C282]/40 text-[#FAF4EC] text-xs sm:text-sm font-semibold hover:bg-[#120905]/75 hover:border-[#E5C282]/70 transition cursor-pointer"
+                >
+                  <span>{isAr ? 'تصفح الكتالوج' : 'Browse Catalog'}</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
