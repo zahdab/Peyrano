@@ -216,14 +216,11 @@ const DEFAULT_NOTIFICATION_EMAIL = 'peyrano.orders@gmail.com';
 const DEFAULT_EMAIL_FROM = 'Peyrano Chocolate Factory <onboarding@resend.dev>';
 
 function resolveStaffEmailRecipients(settings: StoreSettings): string[] {
-  const candidates = [
-    settings.notificationEmail?.trim(),
-    settings.adminEmail?.trim(),
-  ].filter(
-    (e): e is string =>
-      Boolean(e && e.includes('@') && e.toLowerCase() !== 'info@pyrano.com'),
-  );
-  return Array.from(new Set(candidates.length > 0 ? candidates : [DEFAULT_NOTIFICATION_EMAIL]));
+  const notif = settings.notificationEmail?.trim();
+  if (notif && notif.includes('@') && notif.toLowerCase() !== 'info@pyrano.com') {
+    return [notif];
+  }
+  return [DEFAULT_NOTIFICATION_EMAIL];
 }
 
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {

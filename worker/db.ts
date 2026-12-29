@@ -531,7 +531,14 @@ export async function loadPublicStoreData(
     ? (JSON.parse(settingsRow.settings_json) as Partial<StoreSettings>)
     : null;
 
-  const normalizeLegacyEmail = (val?: string) =>
+  const normalizeLegacyAdminEmail = (val?: string) =>
+    val &&
+    val.trim().toLowerCase() !== 'info@pyrano.com' &&
+    val.trim().toLowerCase() !== 'peyrano.orders@gmail.com'
+      ? val.trim()
+      : INITIAL_SETTINGS.adminEmail;
+
+  const normalizeLegacyNotificationEmail = (val?: string) =>
     val && val.trim().toLowerCase() !== 'info@pyrano.com'
       ? val.trim()
       : INITIAL_SETTINGS.notificationEmail!;
@@ -540,8 +547,8 @@ export async function loadPublicStoreData(
     ? {
         ...INITIAL_SETTINGS,
         ...parsedSettings,
-        adminEmail: normalizeLegacyEmail(parsedSettings.adminEmail),
-        notificationEmail: normalizeLegacyEmail(parsedSettings.notificationEmail),
+        adminEmail: normalizeLegacyAdminEmail(parsedSettings.adminEmail),
+        notificationEmail: normalizeLegacyNotificationEmail(parsedSettings.notificationEmail),
         chocolateTypePrices: {
           ...INITIAL_SETTINGS.chocolateTypePrices!,
           ...(parsedSettings.chocolateTypePrices || {}),

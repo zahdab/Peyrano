@@ -442,7 +442,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   customFestiveBanner: { en: '', ar: '' },
   siteMedia: { ...DEFAULT_BRAND_MEDIA },
   whatsappNumber: '+96171455565',
-  adminEmail: 'peyrano.orders@gmail.com',
+  adminEmail: 'info@peyranochocolate.com',
   landlines: ['+961 1 550 163', '+961 1 552 674'],
   instagramHandle: '@peyranochocolatefactory',
   whishEnabled: true,
