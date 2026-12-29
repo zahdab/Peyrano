@@ -10,7 +10,8 @@ interface LegalPageProps {
 export const LegalPage: React.FC<LegalPageProps> = ({ mode }) => {
   const { data, lang } = useStore();
   const isAr = lang === 'ar';
-  const contactEmail = data.settings.notificationEmail || data.settings.adminEmail || 'info@pyrano.com';
+  const contactEmail =
+    data.settings.notificationEmail || data.settings.adminEmail || 'peyrano.orders@gmail.com';
   const isPrivacy = mode === 'privacy';
 
   return (

@@ -47,7 +47,7 @@ npm run build
 1. After deploying, visit **`https://peyrano.zaher-dabboussi.workers.dev/admin`**.
 2. Complete the **one-time Admin Setup** screen to set your admin email and strong password (PBKDF2-hashed and stored in D1).
 3. *(Optional)* In the Cloudflare Dashboard → Worker **Settings → Variables & Secrets**, you may add:
-   - `RESEND_API_KEY` (Secret) & `EMAIL_FROM` (Text) to enable live incoming order alerts and automated End-of-Day summaries to `info@pyrano.com` (and customers).
+   - `RESEND_API_KEY` (Secret) & `EMAIL_FROM` (Text) to enable live incoming order alerts and automated End-of-Day summaries to your configured notification email (`peyrano.orders@gmail.com` by default) and customers.
    - `GOOGLE_CLIENT_ID` (Secret) & `GOOGLE_CLIENT_SECRET` (Secret) to activate **Google SSO** login on `/account` (set Authorized Redirect URI to `https://peyrano.zaher-dabboussi.workers.dev/api/auth/google/callback`).
    - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (Secrets) to archive incoming customer WhatsApp chats (read-only) and send periodic staff order summaries within the hard-locked 1,000 free monthly API messages.
    - `SESSION_SECRET` (Secret) to pin a custom HMAC signing key.

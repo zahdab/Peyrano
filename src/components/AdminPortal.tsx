@@ -745,7 +745,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     try {
       const res = await api.triggerEodEmailSummary();
       if (res.notificationLogs) setNotificationLogs(res.notificationLogs);
-      const targetList = (res.recipients || ['info@pyrano.com']).join(', ');
+      const targetList = (res.recipients || ['peyrano.orders@gmail.com']).join(', ');
       const sentLive = res.mode === 'resend';
       return {
         ok: true,
@@ -3175,20 +3175,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </div>
           )}
 
-          {/* Automated Staff WhatsApp Summaries & info@pyrano.com Email Settings */}
+          {/* Automated Staff WhatsApp Summaries & Order Email Alerts */}
           {settingsSubTab === 'alerts' && (
           <div className="atelier-card rounded-3xl p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold">
                   {isAr
-                    ? 'ملخصات واتساب التلقائية للموظفين وبريد info@pyrano.com'
-                    : 'Automated Staff WhatsApp Digests & info@pyrano.com Alerts'}
+                    ? 'ملخصات واتساب التلقائية للموظفين وإشعارات البريد الإلكتروني'
+                    : 'Automated Staff WhatsApp Digests & Email Alerts'}
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)] mt-1">
                   {isAr
                     ? 'توزيع الـ 1,000 رسالة مجانية شهرياً كملخصات دورية للطلبات المعلّقة وتحقق ويش، مع إرسال إشعار لكل طلب + ملخص نهاية اليوم بالبريد.'
-                    : 'Split your 1,000 free monthly WhatsApp API messages into periodic staff order summaries, plus instant order alerts & End-of-Day emails to info@pyrano.com.'}
+                    : 'Split your 1,000 free monthly WhatsApp API messages into periodic staff order summaries, plus instant order alerts & End-of-Day emails.'}
                 </p>
               </div>
             </div>
@@ -3201,7 +3201,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 <input
                   type="email"
                   dir="ltr"
-                  value={data.settings.notificationEmail || 'info@pyrano.com'}
+                  value={data.settings.notificationEmail || 'peyrano.orders@gmail.com'}
                   onChange={(e) => updateSettings({ notificationEmail: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
                 />
@@ -3287,7 +3287,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   className="w-4 h-4 accent-[var(--accent)]"
                 />
                 <span>
-                  {isAr ? 'تفعيل تقرير نهاية اليوم إلى info@pyrano.com' : 'Enable End-of-Day Summary Email'}
+                  {isAr ? 'تفعيل تقرير نهاية اليوم بالبريد الإلكتروني' : 'Enable End-of-Day Summary Email'}
                 </span>
               </label>
             </div>

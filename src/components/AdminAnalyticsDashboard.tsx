@@ -586,7 +586,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
         </div>
       </div>
 
-      {/* AUTOMATED STAFF SUMMARIES & INFO@PYRANO.COM NOTIFICATION HUB */}
+      {/* AUTOMATED STAFF SUMMARIES & EMAIL NOTIFICATION HUB */}
       <div className="atelier-card rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -596,8 +596,8 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
             </div>
             <h3 className="text-lg font-bold text-[var(--ink-primary)]">
               {isAr
-                ? 'ملخصات واتساب الدورية (ضمن 1,000 رسالة مجانية) وتقرير نهاية اليوم إلى info@pyrano.com'
-                : 'Periodic Staff WhatsApp Digests & End-of-Day Email (info@pyrano.com)'}
+                ? `ملخصات واتساب الدورية (ضمن 1,000 رسالة مجانية) وتقرير نهاية اليوم إلى ${settings.notificationEmail || 'peyrano.orders@gmail.com'}`
+                : `Periodic Staff WhatsApp Digests & End-of-Day Email (${settings.notificationEmail || 'peyrano.orders@gmail.com'})`}
             </h3>
           </div>
 
@@ -634,7 +634,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                     : 'Sending...'
                   : isAr
                     ? 'إرسال تقرير نهاية اليوم بالبريد الآن'
-                    : 'Send EOD Email to info@pyrano.com'}
+                    : `Send EOD Email (${settings.notificationEmail || 'peyrano.orders@gmail.com'})`}
               </span>
             </button>
           </div>
@@ -703,7 +703,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
               {isAr
                 ? `يتم إرسال إشعار فوري لكل طلب جديد + ملخص نهاية اليوم الساعة ${settings.eodSummaryHourBeirut ?? 21}:00 بتوقيت بيروت إلى:`
                 : `Instant alert on every new order + daily End-of-Day digest at ${settings.eodSummaryHourBeirut ?? 21}:00 Beirut time to:`}{' '}
-              <strong dir="ltr">{settings.notificationEmail || 'info@pyrano.com'}</strong>
+              <strong dir="ltr">{settings.notificationEmail || 'peyrano.orders@gmail.com'}</strong>
             </p>
           </div>
         </div>

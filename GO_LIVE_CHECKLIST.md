@@ -193,6 +193,6 @@ Before opening to customers, do a quick 5-minute pass inside `/admin`:
 ## 7. Final Pre-Launch Smoke Test (5 Minutes)
 
 1. Place **1 real test order** (`0.5 kg` box mixing `+1 pc` and `+~100g`) from a mobile phone while signed into `/account`.
-2. Confirm the order appears in `/account` with live status tracking AND triggers the notification email to `info@pyrano.com`.
+2. Confirm the order appears in `/account` with live status tracking AND triggers the notification email to `peyrano.orders@gmail.com` (or your final domain email once verified).
 3. In `/admin`, open the test order, print its **Packing Slip**, advance its status (confirming the confirmation dialog works), and mark it **Cancelled** afterward so sales analytics stay clean.
 4. Confirm `/admin` **Staff Training Mode** is **OFF** before handing the tablet/PC to staff.
