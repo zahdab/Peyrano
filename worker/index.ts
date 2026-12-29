@@ -212,7 +212,19 @@ async function reconcileWhishOrderPayment(
 }
 
 const ALLOWED_BOX_WEIGHTS_GRAMS = new Set([500, 1000, 1500, 2000]);
-const DEFAULT_NOTIFICATION_EMAIL = 'info@pyrano.com';
+const DEFAULT_NOTIFICATION_EMAIL = 'peyrano.orders@gmail.com';
+const DEFAULT_EMAIL_FROM = 'Peyrano Chocolate Factory <onboarding@resend.dev>';
+
+function resolveStaffEmailRecipients(settings: StoreSettings): string[] {
+  const candidates = [
+    settings.notificationEmail?.trim(),
+    settings.adminEmail?.trim(),
+  ].filter(
+    (e): e is string =>
+      Boolean(e && e.includes('@') && e.toLowerCase() !== 'info@pyrano.com'),
+  );
+  return Array.from(new Set(candidates.length > 0 ? candidates : [DEFAULT_NOTIFICATION_EMAIL]));
+}
 
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
@@ -249,8 +261,20 @@ async function dispatchOrderEmails(
   order: Order,
   settings: StoreSettings,
 ): Promise<void> {
-  if (!env.RESEND_API_KEY) return;
-  const from = env.EMAIL_FROM || 'Peyrano Chocolate Factory <orders@challouf.com>';
+  const from = env.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
+  const staffRecipients = resolveStaffEmailRecipients(settings);
+
+  if (!env.RESEND_API_KEY) {
+    await saveNotificationLog(env.DB, {
+      channel: 'email',
+      kind: 'order_alert',
+      recipient: staffRecipients.join(', '),
+      summary: `Order ${order.id} (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)}) — Resend API key not set`,
+      status: 'logged',
+    });
+    return;
+  }
+
   const itemsHtml = order.items
     .map((item) => {
       if (item.type === 'custom_box') {
@@ -279,9 +303,9 @@ async function dispatchOrderEmails(
     })
     .join('');
 
-  const sendOne = async (to: string, subject: string, html: string) => {
+  const sendOne = async (to: string, subject: string, html: string): Promise<{ ok: boolean; error?: string }> => {
     try {
-      await fetch('https://api.resend.com/emails', {
+      const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${env.RESEND_API_KEY}`,
@@ -289,8 +313,15 @@ async function dispatchOrderEmails(
         },
         body: JSON.stringify({ from, to: [to], subject, html }),
       });
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        console.error(JSON.stringify({ event: 'email_dispatch_http_error', to, status: res.status, errBody }));
+        return { ok: false, error: errBody.slice(0, 160) || `HTTP ${res.status}` };
+      }
+      return { ok: true };
     } catch (err) {
       console.error(JSON.stringify({ event: 'email_dispatch_failed', to, error: String(err) }));
+      return { ok: false, error: String(err) };
     }
   };
 
@@ -304,39 +335,16 @@ async function dispatchOrderEmails(
     order.whishReference ? ` · Ref: ${order.whishReference}` : ''
   }</p>`;
 
-  const staffRecipients = Array.from(
-    new Set(
-      [
-        DEFAULT_NOTIFICATION_EMAIL,
-        settings.notificationEmail?.trim(),
-        settings.adminEmail?.trim(),
-      ].filter((e): e is string => Boolean(e && e.includes('@'))),
-    ),
-  );
-
-  if (!env.RESEND_API_KEY) {
-    await saveNotificationLog(env.DB, {
-      channel: 'email',
-      kind: 'order_alert',
-      recipient: staffRecipients.join(', '),
-      summary: `Order ${order.id} (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)}) — Resend API key not set`,
-      status: 'logged',
-    });
-    return;
-  }
-
-  const emailTasks: Array<Promise<void>> = [];
   if (order.customer.email && order.customer.email.includes('@')) {
-    emailTasks.push(
-      sendOne(
-        order.customer.email,
-        `Peyrano Order Confirmation — ${order.id}`,
-        `<h2>Thank you for your Peyrano order (${order.id})</h2>${itemsHtml}${customerPricing}<p>WhatsApp: ${settings.whatsappNumber}</p>`,
-      ),
+    await sendOne(
+      order.customer.email,
+      `Peyrano Order Confirmation — ${order.id}`,
+      `<h2>Thank you for your Peyrano order (${order.id})</h2>${itemsHtml}${customerPricing}<p>WhatsApp: ${settings.whatsappNumber}</p>`,
     );
   }
-  for (const recipient of staffRecipients) {
-    emailTasks.push(
+
+  const staffResults = await Promise.all(
+    staffRecipients.map((recipient) =>
       sendOne(
         recipient,
         `[New Order] ${order.id} — ${order.customer.name} (${(order.totalWeightGrams / 1000).toFixed(2)} kg)`,
@@ -346,16 +354,19 @@ async function dispatchOrderEmails(
             : ''
         }${order.customer.deliveryTimeSlot ? `<p><strong>Delivery Slot:</strong> ${order.customer.deliveryTimeSlot}</p>` : ''}${itemsHtml}${adminPricing}`,
       ),
-    );
-  }
-  await Promise.all(emailTasks);
+    ),
+  );
 
+  const anySent = staffResults.some((r) => r.ok);
+  const firstErr = staffResults.find((r) => !r.ok)?.error;
   await saveNotificationLog(env.DB, {
     channel: 'email',
     kind: 'order_alert',
     recipient: staffRecipients.join(', '),
-    summary: `Order ${order.id} alert emailed (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)})`,
-    status: 'sent',
+    summary: anySent
+      ? `Order ${order.id} alert emailed (${order.customer.name} · $${order.internalEstimateTotalUsd.toFixed(2)})`
+      : `Order ${order.id} email failed: ${firstErr || 'Resend rejected request'}`,
+    status: anySent ? 'sent' : 'failed',
   });
 }
 
@@ -498,15 +509,7 @@ async function dispatchPackingCompletedAlert(
   packedBy: string,
   packingNotes?: string,
 ) {
-  const recipients = Array.from(
-    new Set(
-      [
-        DEFAULT_NOTIFICATION_EMAIL,
-        settings.notificationEmail?.trim(),
-        settings.adminEmail?.trim(),
-      ].filter((e): e is string => Boolean(e && e.includes('@'))),
-    ),
-  );
+  const recipients = resolveStaffEmailRecipients(settings);
   const summaryText = `Order ${order.id} (${order.customer.name} · ${(order.totalWeightGrams / 1000).toFixed(2)} kg) packed by ${packedBy || 'Box Packer'}${packingNotes ? ` — Note: ${packingNotes}` : ''}. Status updated to Ready / Out for Delivery.`;
 
   if (!env.RESEND_API_KEY) {
@@ -520,7 +523,7 @@ async function dispatchPackingCompletedAlert(
     return;
   }
 
-  const from = env.EMAIL_FROM || 'Peyrano Chocolate Factory <orders@pyrano.com>';
+  const from = env.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
   const html = `
     <h2>Order Packed &amp; Ready — ${order.id}</h2>
     <p><strong>Customer:</strong> ${order.customer.name}</p>
@@ -649,15 +652,7 @@ function sanitizeOrderForPublicPacking(
 
 async function sendEndOfDayEmailSummary(env: WorkerEnv) {
   const snap = await computeOperationalSnapshot(env.DB);
-  const recipients = Array.from(
-    new Set(
-      [
-        DEFAULT_NOTIFICATION_EMAIL,
-        snap.settings.notificationEmail?.trim(),
-        snap.settings.adminEmail?.trim(),
-      ].filter((e): e is string => Boolean(e && e.includes('@'))),
-    ),
-  );
+  const recipients = resolveStaffEmailRecipients(snap.settings);
   const dateLabel = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const summaryLine = `End-of-Day (${dateLabel}): ${snap.todayCount} orders arrived ($${snap.todayRevenue.toFixed(2)}, ${snap.todayKg} kg) | Pending: ${snap.pendingCount} | Whish Verify: ${snap.whishPendingCount}`;
 
@@ -672,7 +667,7 @@ async function sendEndOfDayEmailSummary(env: WorkerEnv) {
     return { ok: true, mode: 'logged', summary: summaryLine, recipients };
   }
 
-  const from = env.EMAIL_FROM || 'Peyrano Chocolate Factory <orders@pyrano.com>';
+  const from = env.EMAIL_FROM?.trim() || DEFAULT_EMAIL_FROM;
   const html = `
     <h2>Peyrano Chocolate Factory — End-of-Day Order Summary (${dateLabel})</h2>
     <ul>

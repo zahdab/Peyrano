@@ -45,19 +45,49 @@ All secrets are configured in your **second Cloudflare account (Microsoft Edge)*
 
 ---
 
-## 2. Email Notifications (`info@pyrano.com` + Customer Order Confirmations)
+## 2. Email Notifications, Domain Forwarding & Gmail "Send Mail As"
 
-Uses **Resend** (free tier: 3,000 emails/month, 100/day).
+Uses **Cloudflare Email Routing** ($0 unlimited forwarding to Gmail) + **Resend** (free tier: 3,000 emails/month, 100/day for website order alerts + Gmail SMTP).
 
-- [ ] Create a Resend account at https://resend.com.
-- [ ] **Verify Your Sending Domain** in Resend → **Domains** (add the SPF, DKIM, and DMARC DNS records in Cloudflare DNS).
-- [ ] Create an API Key in Resend and save it in Cloudflare as `RESEND_API_KEY` *(Secret)*.
-- [ ] Set `EMAIL_FROM` *(Text)* in Cloudflare to match your verified domain, e.g.:
-  `Peyrano Chocolate Factory <orders@peyranochocolatefactory.com>`
-- [ ] **Double-check recipient email spelling in Admin → Settings:**
-  - Currently defaults to **`info@pyrano.com`** (please confirm whether the live mailbox is `info@pyrano.com` or `info@peyranochocolatefactory.com` / `info@peyrano.com`).
-  - Set the **EOD Hour (Beirut)** (default `21` = 9:00 PM Beirut time) and ensure **Enable End-of-Day Summary Email** is checked.
-- [ ] **Test Live Delivery:** Go to `/admin` → **Sales & Analytics** → click **Send EOD Email** and confirm it lands in the inbox (and check the Delivery Log shows `sent`).
+- [x] **Gmail Inbox Created:** `peyrano.orders@gmail.com`
+- [x] **Resend Account Created:** https://resend.com
+- [ ] **Finalize Production Domain:** Confirm with owner whether the live domain will be `peyranochocolate.com` or `peyranochocolatefactory.com` (and verify no existing mailbox hosting like cPanel/Workspace needs migration before changing root `MX` records).
+
+### 2A. Optional Pre-Launch Test (Before Domain Is Finalized)
+> Works immediately if your Resend account was created with `peyrano.orders@gmail.com` (Resend's `onboarding@resend.dev` can only deliver to your own Resend account email — customer receipts require a verified domain in 2C).
+- [ ] In Resend → **API Keys**, create a Sending API Key (`re_...`) and save it in Cloudflare Secrets as `RESEND_API_KEY`.
+- [ ] Temporarily set `EMAIL_FROM` *(Text)* in Cloudflare to: `Peyrano Chocolate Factory <onboarding@resend.dev>`.
+- [ ] In `/admin` → **Settings → Alerts**, set **Notification Email** to `peyrano.orders@gmail.com` and click **Send EOD Email** in **Sales & Analytics** to test delivery.
+
+### 2B. Incoming Forwarding to Gmail (Cloudflare Email Routing — Do First Once Domain Is Live)
+- [ ] In Cloudflare (second account), open the final domain → **Email → Email Routing → Get Started**.
+- [ ] Add destination address **`peyrano.orders@gmail.com`** and click the verification link in Gmail.
+- [ ] Create custom routes (e.g. `info@<domain>`, `orders@<domain>`, or **Catch-all** `*@<domain>`) → **Send to an email → `peyrano.orders@gmail.com`**.
+- [ ] Click **Add records and enable** (Cloudflare adds root `MX` and `SPF` automatically).
+- [ ] Test by emailing `info@<domain>` from another account and confirming it arrives in `peyrano.orders@gmail.com`.
+
+### 2C. Verify Domain in Resend & Switch Website to Live Sender
+- [ ] In Resend → **Domains → Add Domain** → enter the final domain (e.g. `peyranochocolate.com`).
+- [ ] Add Resend's DNS records in **Cloudflare DNS**:
+  - `TXT` DKIM (`resend._domainkey`)
+  - `MX` + `TXT` SPF on the **`send`** subdomain *(does not conflict with Cloudflare Email Routing's root `MX`)*
+  - `TXT` DMARC (`_dmarc` → `v=DMARC1; p=none;`)
+- [ ] Wait for Resend status **Verified**, then update Cloudflare `EMAIL_FROM` *(Text)* to:
+  `Peyrano Chocolate Factory <orders@<domain>>`
+- [ ] Create a dedicated **Sending access** Resend API key (`re_...`) for Gmail SMTP.
+
+### 2D. Allow `peyrano.orders@gmail.com` to "Send Mail As" the Peyrano Domain
+- [ ] Open `peyrano.orders@gmail.com` on desktop → **Settings → See all settings → Accounts and Import → Send mail as → Add another email address**.
+  - **Name:** `Peyrano Chocolate Factory`
+  - **Email address:** `info@<domain>` *(uncheck "Treat as an alias")*
+- [ ] Enter Resend SMTP settings:
+  - **SMTP Server:** `smtp.resend.com`
+  - **Port:** `465` (**SSL**) *(or `587` TLS)*
+  - **Username:** `resend` *(literal word `resend`)*
+  - **Password:** your Resend API Key (`re_...`)
+- [ ] Click **Add Account** → open the verification email that lands in `peyrano.orders@gmail.com` via Step 2B and confirm it.
+- [ ] Back in **Accounts and Import → Send mail as**, enable **"Reply from the same address the message was sent to"** (and optionally set `info@<domain>` as default).
+- [ ] In `/admin` → **Settings → Alerts**, update **Notification Email** to `info@<domain>` (or keep `peyrano.orders@gmail.com`) and test **Send EOD Email** in **Sales & Analytics**.
 
 ---
 
