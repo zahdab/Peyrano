@@ -2048,6 +2048,27 @@ export default {
           return json({ ok: true });
         }
 
+        const subStatusMatch = pathname.match(/^\/api\/admin\/subcategories\/([^/]+)\/status$/);
+        if (subStatusMatch && method === 'POST') {
+          const subcategoryId = decodeURIComponent(subStatusMatch[1]);
+          const body = (await request.json().catch(() => ({}))) as { status?: string };
+          if (body.status !== 'active' && body.status !== 'inactive') {
+            return json({ error: 'status must be active or inactive' }, 400);
+          }
+          const inStockVal = body.status === 'active' ? 1 : 0;
+          const res = await env.DB.prepare(
+            'UPDATE products SET product_status = ?, in_stock = ? WHERE subcategory_id = ?',
+          )
+            .bind(body.status, inStockVal, subcategoryId)
+            .run();
+          return json({
+            ok: true,
+            subcategoryId,
+            status: body.status,
+            updatedCount: res.meta?.changes ?? 0,
+          });
+        }
+
         if (pathname === '/api/admin/packaging' && method === 'PUT') {
           const p = (await request.json()) as PackagingOption;
           await env.DB.prepare(

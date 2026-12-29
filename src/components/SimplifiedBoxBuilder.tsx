@@ -245,18 +245,17 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     [cart],
   );
 
-  const boxSubcategories = useMemo(
-    () =>
-      data.subcategories
-        .filter((s) => s.defaultSellingMode === 'box_filling')
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [data.subcategories],
-  );
-
   const allBoxProducts = useMemo(
     () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
     [data.products],
   );
+
+  const boxSubcategories = useMemo(() => {
+    const activeSubIds = new Set(allBoxProducts.map((p) => p.subcategoryId));
+    return data.subcategories
+      .filter((s) => s.defaultSellingMode === 'box_filling' && activeSubIds.has(s.id))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [data.subcategories, allBoxProducts]);
 
   const prodById = useMemo(
     () => new Map(allBoxProducts.map((p) => [p.id, p])),
@@ -1384,12 +1383,16 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* Bottom Helpful Link */}
       <div className="pt-2 flex justify-center">
         <Link
-          to="/catalog"
+          to={catalogOnly ? '/catalog' : '/'}
           className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline"
         >
-          {isAr
-            ? 'تبحث عن صواني مناسبات أو ألواح شوكولا جاهزة؟ تصفح الكتالوج ←'
-            : 'Looking for Event Plates or Chocolate Bars? Browse Full Catalog →'}
+          {catalogOnly
+            ? isAr
+              ? 'تصفح الكتالوج الكامل ←'
+              : 'Browse Full Catalog →'
+            : isAr
+              ? 'تبحث عن صواني مناسبات أو ألواح شوكولا جاهزة؟ عرض الصواني والألواح ←'
+              : 'Looking for Event Plates or Chocolate Bars? View Plates & Bars →'}
         </Link>
       </div>
 

@@ -205,14 +205,6 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
     onSubcategoryChange?.(subId);
   };
 
-  const boxSubcategories = useMemo(
-    () =>
-      data.subcategories
-        .filter((s) => s.defaultSellingMode === 'box_filling')
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [data.subcategories],
-  );
-
   const eligibleProducts = useMemo(
     () =>
       data.products.filter(
@@ -220,6 +212,13 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       ),
     [data.products],
   );
+
+  const boxSubcategories = useMemo(() => {
+    const activeSubIds = new Set(eligibleProducts.map((p) => p.subcategoryId));
+    return data.subcategories
+      .filter((s) => s.defaultSellingMode === 'box_filling' && activeSubIds.has(s.id))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [data.subcategories, eligibleProducts]);
 
   const filteredProducts = useMemo(() => {
     return eligibleProducts.filter((p) => {

@@ -82,12 +82,20 @@ export const Storefront: React.FC<StorefrontProps> = ({
   const showPrices = data.settings.showPrices;
   const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
+  const productCountBySub = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of data.products) {
+      if (p.status !== 'inactive') map[p.subcategoryId] = (map[p.subcategoryId] || 0) + 1;
+    }
+    return map;
+  }, [data.products]);
+
   const allBoxSubcategories = useMemo(
     () =>
       data.subcategories
-        .filter((s) => s.defaultSellingMode === 'box_filling')
+        .filter((s) => s.defaultSellingMode === 'box_filling' && (productCountBySub[s.id] || 0) > 0)
         .sort((a, b) => a.sortOrder - b.sortOrder),
-    [data.subcategories],
+    [data.subcategories, productCountBySub],
   );
 
   const featuredCollections = useMemo(() => {
@@ -96,14 +104,6 @@ export const Storefront: React.FC<StorefrontProps> = ({
     ).filter((s): s is NonNullable<typeof s> => Boolean(s));
     return picked.length >= 6 ? picked : allBoxSubcategories.slice(0, 6);
   }, [allBoxSubcategories]);
-
-  const productCountBySub = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const p of data.products) {
-      if (p.status !== 'inactive') map[p.subcategoryId] = (map[p.subcategoryId] || 0) + 1;
-    }
-    return map;
-  }, [data.products]);
 
   const barProducts = useMemo(
     () =>
@@ -302,7 +302,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
       subEn: 'Ready hosting & event trays',
       subAr: 'صواني ضيافة جاهزة للمناسبات',
       imageUrl: plateProducts[0]?.imageUrl || '/media/plates_8fcacb.webp',
-      onClick: () => onOpenFullCatalog('sub-plates'),
+      onClick: () => {
+        if (catalogOnly) {
+          onOpenFullCatalog('sub-plates');
+        } else {
+          setUnitTab('plates');
+          scrollToSection('plates-and-bars');
+        }
+      },
     },
     {
       id: 'bar',
@@ -314,7 +321,14 @@ export const Storefront: React.FC<StorefrontProps> = ({
       subEn: 'Kunafa & signature studio bars',
       subAr: 'ألواح الكنافة والشوكولا الفاخرة',
       imageUrl: barProducts[0]?.imageUrl || '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
-      onClick: () => onOpenFullCatalog('sub-bars'),
+      onClick: () => {
+        if (catalogOnly) {
+          onOpenFullCatalog('sub-bars');
+        } else {
+          setUnitTab('bars');
+          scrollToSection('plates-and-bars');
+        }
+      },
     },
     {
       id: 'ready',
@@ -417,13 +431,6 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenFullCatalog()}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-3.5 rounded-full bg-[#120905]/55 backdrop-blur-xs border border-[#E5C282]/40 text-[#FAF4EC] text-xs sm:text-sm font-semibold hover:bg-[#120905]/75 hover:border-[#E5C282]/70 transition cursor-pointer"
-                >
-                  <span>{isAr ? 'تصفح الكتالوج' : 'Browse Catalog'}</span>
-                </button>
               </div>
             )}
           </div>
@@ -441,13 +448,15 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   ? 'ماذا تودّ أن تطلب اليوم؟'
                   : 'What Would You Like to Order?'}
             </h2>
-            <button
-              type="button"
-              onClick={() => onOpenFullCatalog()}
-              className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer shrink-0"
-            >
-              {isAr ? `كل الأصناف (${data.products.length})` : `All ${data.products.length} Items →`}
-            </button>
+            {catalogOnly && (
+              <button
+                type="button"
+                onClick={() => onOpenFullCatalog()}
+                className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer shrink-0"
+              >
+                {isAr ? `كل الأصناف (${data.products.length})` : `All ${data.products.length} Items →`}
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -498,27 +507,31 @@ export const Storefront: React.FC<StorefrontProps> = ({
             ))}
           </div>
 
-          {/* Slim Secondary Shortcuts for Heritage Sweets & Full Catalog */}
+          {/* Slim Secondary Shortcuts */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             <button
               type="button"
-              onClick={() => onOpenFullCatalog('sub-dates')}
+              onClick={() =>
+                catalogOnly ? onOpenFullCatalog('sub-dates') : onStartBoxBuilder('sub-dates')
+              }
               className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
             >
               <span>{isAr ? 'تمور محشوة وملبن وملبّس' : 'Stuffed Dates, Malban & Mlabbas'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenFullCatalog()}
-              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>
-                {isAr
-                  ? `تصفح الكتالوج الكامل (${data.products.length})`
-                  : `Browse Full Catalog (${data.products.length})`}
-              </span>
-            </button>
+            {catalogOnly && (
+              <button
+                type="button"
+                onClick={() => onOpenFullCatalog()}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>
+                  {isAr
+                    ? `تصفح الكتالوج الكامل (${data.products.length})`
+                    : `Browse Full Catalog (${data.products.length})`}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -619,7 +632,10 @@ export const Storefront: React.FC<StorefrontProps> = ({
       {/* =================================================================== */}
       {/* 3. DIRECT BUY: EVENT PLATES & CHOCOLATE BARS (FRONT & CENTER!)      */}
       {/* =================================================================== */}
-      <section className="border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-8 sm:py-12">
+      <section
+        id="plates-and-bars"
+        className="scroll-mt-16 border-y border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-8 sm:py-12"
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>

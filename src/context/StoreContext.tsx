@@ -76,6 +76,7 @@ interface StoreContextValue {
   deleteCategory: (id: string) => void;
   upsertSubcategory: (sub: Subcategory) => void;
   deleteSubcategory: (id: string) => void;
+  setSubcategoryProductsStatus: (subcategoryId: string, status: 'active' | 'inactive') => Promise<void>;
   upsertProduct: (prod: Product) => void;
   deleteProduct: (id: string) => void;
   upsertPackaging: (pkg: PackagingOption) => void;
@@ -416,6 +417,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     api.deleteSubcategory(id).catch((err) => console.error('Failed to delete subcategory', err));
   };
 
+  const setSubcategoryProductsStatus = async (
+    subcategoryId: string,
+    status: 'active' | 'inactive',
+  ) => {
+    setData((prev) => ({
+      ...prev,
+      products: prev.products.map((p) =>
+        p.subcategoryId === subcategoryId
+          ? { ...p, status, inStock: status === 'active' }
+          : p,
+      ),
+    }));
+    setSaveState('saving');
+    try {
+      await api.setSubcategoryProductsStatus(subcategoryId, status);
+      markSaved(true);
+    } catch (err) {
+      console.error('Failed to update subcategory products status', err);
+      markSaved(false);
+    }
+  };
+
   const upsertProduct = (prod: Product) => {
     setData((prev) => {
       const exists = prev.products.some((p) => p.id === prod.id);
@@ -539,6 +562,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deleteCategory,
       upsertSubcategory,
       deleteSubcategory,
+      setSubcategoryProductsStatus,
       upsertProduct,
       deleteProduct,
       upsertPackaging,

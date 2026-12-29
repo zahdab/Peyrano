@@ -32,9 +32,11 @@ export const SiteFooter: React.FC = () => {
                   {isAr ? 'صمّم علبتك الخاصة' : 'Build a Custom Box'}
                 </Link>
               )}
-              <Link to="/catalog" className="hover:text-[#E5C282] transition">
-                {isAr ? 'الكتالوج الكامل' : 'Full Catalog'}
-              </Link>
+              {catalogOnly && (
+                <Link to="/catalog" className="hover:text-[#E5C282] transition">
+                  {isAr ? 'الكتالوج الكامل' : 'Full Catalog'}
+                </Link>
+              )}
               <Link to="/about" className="hover:text-[#E5C282] transition">
                 {isAr ? 'من نحن' : 'About Us'}
               </Link>

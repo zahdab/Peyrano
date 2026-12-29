@@ -211,6 +211,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     deleteCategory,
     upsertSubcategory,
     deleteSubcategory,
+    setSubcategoryProductsStatus,
     upsertProduct,
     deleteProduct,
     upsertPackaging,
@@ -243,6 +244,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     kind: 'category' | 'subcategory' | 'packaging';
     id: string;
     name: string;
+  } | null>(null);
+  const [pendingSubcategoryToggle, setPendingSubcategoryToggle] = useState<{
+    sub: Subcategory;
+    nextStatus: 'active' | 'inactive';
+    totalCount: number;
   } | null>(null);
   const [pendingStoreToggle, setPendingStoreToggle] = useState<
     null | 'catalogOnlyMode' | 'showPrices'
@@ -2159,6 +2165,65 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 </button>
               ))}
             </div>
+
+            {/* Quick Bulk Subcategory Toggle whenever a specific collection is filtered */}
+            {catalogSubFilter !== 'all' && (() => {
+              const activeSub = data.subcategories.find((s) => s.id === catalogSubFilter);
+              if (!activeSub) return null;
+              const subProds = data.products.filter((p) => p.subcategoryId === activeSub.id);
+              const activeCount = subProds.filter((p) => getProductStatus(p) !== 'inactive').length;
+              const isAnyActive = activeCount > 0;
+              return (
+                <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-[var(--ink-primary)]">
+                      {tLoc(activeSub.name, adminLang)}:
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                        activeCount === 0
+                          ? 'bg-stone-200 text-stone-800'
+                          : activeCount === subProds.length
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {isAr
+                        ? `${activeCount} / ${subProds.length} فعّال`
+                        : `${activeCount} / ${subProds.length} active`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextStatus: 'active' | 'inactive' = isAnyActive ? 'inactive' : 'active';
+                      if (nextStatus === 'inactive') {
+                        setPendingSubcategoryToggle({
+                          sub: activeSub,
+                          nextStatus,
+                          totalCount: subProds.length,
+                        });
+                      } else {
+                        setSubcategoryProductsStatus(activeSub.id, 'active');
+                      }
+                    }}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                      isAnyActive
+                        ? 'bg-stone-800 hover:bg-stone-900 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    {isAnyActive
+                      ? isAr
+                        ? `إيقاف جميع أصناف هذه التشكيلة (${subProds.length})`
+                        : `Deactivate All ${subProds.length} Items in Collection`
+                      : isAr
+                        ? `تفعيل جميع أصناف هذه التشكيلة (${subProds.length})`
+                        : `Activate All ${subProds.length} Items in Collection`}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] px-1">
@@ -2432,51 +2497,150 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {data.subcategories.map((sub) => (
-                <div key={sub.id} className="atelier-card rounded-2xl p-3.5 flex items-center gap-3.5">
-                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
-                    <SmartImage src={sub.imageUrl} alt={tLoc(sub.name, adminLang)} className="w-full h-full object-cover" />
+              {data.subcategories.map((sub) => {
+                const subProducts = data.products.filter((p) => p.subcategoryId === sub.id);
+                const activeCount = subProducts.filter((p) => getProductStatus(p) !== 'inactive').length;
+                const totalCount = subProducts.length;
+                const isAnyActive = activeCount > 0;
+                const allInactive = totalCount > 0 && activeCount === 0;
+                const isPartial = activeCount > 0 && activeCount < totalCount;
+                return (
+                  <div
+                    key={sub.id}
+                    className={`atelier-card rounded-2xl p-3.5 flex flex-col gap-3 border-s-4 ${
+                      allInactive
+                        ? 'border-s-stone-400 opacity-80'
+                        : isPartial
+                          ? 'border-s-amber-500'
+                          : 'border-s-emerald-500'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                        <SmartImage
+                          src={sub.imageUrl}
+                          alt={tLoc(sub.name, adminLang)}
+                          className={`w-full h-full object-cover ${allInactive ? 'grayscale-[55%]' : ''}`}
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-sm font-bold truncate">{tLoc(sub.name, adminLang)}</h3>
+                        <p className="text-xs text-[var(--ink-muted)] truncate">
+                          {isAr ? sub.name.en : sub.name.ar}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--accent)]">
+                            {sub.defaultSellingMode === 'unit_bar'
+                              ? isAr
+                                ? 'بالقطعة'
+                                : 'By Piece'
+                              : isAr
+                                ? 'تشكيلة علب'
+                                : 'Box Flavors'}
+                          </span>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              allInactive
+                                ? 'bg-stone-200 text-stone-800'
+                                : isPartial
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {isAr
+                              ? `${activeCount} / ${totalCount} فعّال`
+                              : `${activeCount} / ${totalCount} active`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingSubcategory(sub)}
+                          aria-label="Edit collection"
+                          className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingEntityDelete({
+                              kind: 'subcategory',
+                              id: sub.id,
+                              name: tLoc(sub.name, adminLang),
+                            })
+                          }
+                          aria-label="Delete collection"
+                          className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Bulk Active / Inactive Toggle for All Chocolates in This Subcategory */}
+                    {totalCount > 0 && (
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                          {allInactive
+                            ? isAr
+                              ? 'جميع الأصناف مخفية عن الموقع'
+                              : 'All items deactivated & hidden'
+                            : isPartial
+                              ? isAr
+                                ? 'مفعّلة جزئياً'
+                                : 'Partially active'
+                              : isAr
+                                ? 'جميع الأصناف ظاهرة وفعّالة'
+                                : 'All items active on site'}
+                        </span>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isAnyActive}
+                          aria-label={`Toggle all items in ${sub.name.en}`}
+                          onClick={() => {
+                            const nextStatus: 'active' | 'inactive' = isAnyActive
+                              ? 'inactive'
+                              : 'active';
+                            if (nextStatus === 'inactive') {
+                              setPendingSubcategoryToggle({
+                                sub,
+                                nextStatus,
+                                totalCount,
+                              });
+                            } else {
+                              setSubcategoryProductsStatus(sub.id, 'active');
+                            }
+                          }}
+                          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                            isAnyActive
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                              : 'bg-stone-300 hover:bg-stone-400 text-stone-900'
+                          }`}
+                        >
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full ${
+                              isAnyActive ? 'bg-white' : 'bg-stone-600'
+                            }`}
+                          />
+                          <span>
+                            {isAnyActive
+                              ? isAr
+                                ? 'فعّال · إيقاف الكل'
+                                : 'Active · Turn Off'
+                              : isAr
+                                ? 'موقوف · تفعيل الكل'
+                                : 'Inactive · Turn On'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-sm font-bold truncate">{tLoc(sub.name, adminLang)}</h3>
-                    <p className="text-xs text-[var(--ink-muted)] truncate">
-                      {isAr ? sub.name.en : sub.name.ar}
-                    </p>
-                    <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--accent)]">
-                      {sub.defaultSellingMode === 'unit_bar'
-                        ? isAr
-                          ? 'بالقطعة'
-                          : 'By Piece'
-                        : isAr
-                          ? 'بالوزن (100غ)'
-                          : 'By Weight (100g)'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setEditingSubcategory(sub)}
-                      className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingEntityDelete({
-                          kind: 'subcategory',
-                          id: sub.id,
-                          name: tLoc(sub.name, adminLang),
-                        })
-                      }
-                      aria-label="Delete collection"
-                      className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -4389,6 +4553,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   className="px-5 py-2 rounded-xl bg-[#1B100B] hover:bg-[var(--accent)] text-white hover:text-[#180E09] text-xs font-extrabold cursor-pointer"
                 >
                   {isAr ? 'نعم، تأكيد التغيير' : 'Yes, Apply Change'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION DIALOG FOR BULK SUBCATEGORY DEACTIVATION */}
+      {pendingSubcategoryToggle && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingSubcategoryToggle(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden animate-card-in"
+          >
+            <div className="px-5 py-4 bg-stone-800 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-sm">
+                <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
+                <span>
+                  {isAr
+                    ? 'تأكيد إيقاف جميع أصناف التشكيلة'
+                    : 'Confirm Deactivate Entire Collection'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingSubcategoryToggle(null)}
+                className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs sm:text-sm text-[var(--ink-secondary)]">
+              <p className="leading-relaxed">
+                {isAr
+                  ? `سيتم إيقاف وإخفاء جميع الأصناف (${pendingSubcategoryToggle.totalCount} صنفاً) ضمن تشكيلة «${tLoc(pendingSubcategoryToggle.sub.name, adminLang)}» عن الموقع ومصمم العلب فوراً. يمكنك إعادة تفعيلها كلها بضغطة واحدة في أي وقت.`
+                  : `All ${pendingSubcategoryToggle.totalCount} chocolate items under "${tLoc(pendingSubcategoryToggle.sub.name, adminLang)}" will be deactivated and hidden from the storefront and Box Builder immediately. You can reactivate them all in one click anytime.`}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingSubcategoryToggle(null)}
+                  className="px-4 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubcategoryProductsStatus(
+                      pendingSubcategoryToggle.sub.id,
+                      pendingSubcategoryToggle.nextStatus,
+                    );
+                    setPendingSubcategoryToggle(null);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {isAr ? 'نعم، إيقاف جميع الأصناف' : 'Yes, Deactivate All'}
                 </button>
               </div>
             </div>

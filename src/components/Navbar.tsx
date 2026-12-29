@@ -48,7 +48,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
     !catalogOnly && totalItems > 0 && !isAdminRoute && !isBuildBoxRoute;
   const visibleNavLinks = catalogOnly
     ? NAV_LINKS.filter((item) => item.path !== '/build-box')
-    : NAV_LINKS;
+    : NAV_LINKS.filter((item) => item.path !== '/catalog');
 
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
@@ -98,16 +98,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             })}
           </nav>
 
-          {/* Actions (End) — Search, Account, Theme Mode, EN/AR + Cart badge */}
+          {/* Actions (End) — Search (Catalogue Mode), Account, Theme Mode, EN/AR + Cart badge */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate('/catalog')}
-              aria-label={lang === 'ar' ? 'بحث في الكتالوج' : 'Search catalog'}
-              className="hidden sm:inline-flex items-center justify-center p-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" />
-            </button>
+            {catalogOnly && (
+              <button
+                type="button"
+                onClick={() => navigate('/catalog')}
+                aria-label={lang === 'ar' ? 'بحث في الكتالوج' : 'Search catalog'}
+                className="hidden sm:inline-flex items-center justify-center p-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)] transition cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             <Link
               to="/account"
@@ -237,10 +239,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
         </div>
       )}
 
-      {/* Fixed 4-Tab Mobile Bottom Navigation (Slim compact profile on /build-box to preserve vertical space) */}
+      {/* Fixed Mobile Bottom Navigation (3 clean tabs in E-Shop Mode; 4 tabs in Catalogue Mode) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-elevated)]/96 backdrop-blur-md border-t border-[var(--border-subtle)] shadow-[0_-8px_24px_rgba(36,22,16,0.12)]">
         <div
-          className={`grid grid-cols-4 gap-1 px-2 ${
+          className={`grid ${catalogOnly ? 'grid-cols-4' : 'grid-cols-3'} gap-1 px-2 ${
             isBuildBoxRoute ? 'py-1' : 'py-2'
           }`}
         >
@@ -272,19 +274,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
             </Link>
           )}
 
-          <Link
-            to="/catalog"
-            className={`flex flex-col items-center justify-center rounded-xl font-semibold transition ${
-              isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
-            } ${
-              isActive('/catalog')
-                ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
-                : 'text-[var(--ink-muted)]'
-            }`}
-          >
-            <LayoutGrid className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
-            <span className="leading-tight text-center">{lang === 'ar' ? 'الكتالوج' : 'Catalog'}</span>
-          </Link>
+          {catalogOnly && (
+            <Link
+              to="/catalog"
+              className={`flex flex-col items-center justify-center rounded-xl font-semibold transition ${
+                isBuildBoxRoute ? 'gap-0.5 py-1 px-1 text-[10px]' : 'gap-1 py-1.5 px-1 text-[11px]'
+              } ${
+                isActive('/catalog')
+                  ? 'text-[var(--accent)] bg-[var(--accent-soft)]/70'
+                  : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              <LayoutGrid className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
+              <span className="leading-tight text-center">{lang === 'ar' ? 'الكتالوج' : 'Catalog'}</span>
+            </Link>
+          )}
 
           {catalogOnly ? (
             <>

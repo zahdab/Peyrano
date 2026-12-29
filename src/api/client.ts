@@ -259,6 +259,14 @@ export const api = {
     apiJson<{ ok: boolean }>(`/api/admin/subcategories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  setSubcategoryProductsStatus: (id: string, status: 'active' | 'inactive') =>
+    apiJson<{ ok: boolean; subcategoryId: string; status: 'active' | 'inactive'; updatedCount: number }>(
+      `/api/admin/subcategories/${encodeURIComponent(id)}/status`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      },
+    ),
   upsertProduct: (prod: Product) =>
     apiJson<{ ok: boolean }>('/api/admin/products', {
       method: 'PUT',
