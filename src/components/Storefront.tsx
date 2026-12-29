@@ -331,34 +331,50 @@ export const Storefront: React.FC<StorefrontProps> = ({
       {/* 1. COMPACT BOUTIQUE HERO + CLEAR "WHAT WOULD YOU LIKE TO ORDER?"    */}
       {/* =================================================================== */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-6 pb-6 sm:pb-10 space-y-4 sm:space-y-6">
-        {/* Compact High-Impact Brand Banner (Fits Effortlessly Above the Fold on Mobile) */}
-        <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/30 shadow-lg">
-          <div className="absolute inset-0">
+        {/* Compact High-Impact Brand Banner with Subtle Faded Chocolate Photography */}
+        <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/40 ring-1 ring-inset ring-[#E5C282]/20 shadow-xl shadow-[#180E09]/25">
+          {/* Atmospheric Faded Chocolate Background */}
+          <div className="absolute inset-0 pointer-events-none select-none">
             <SmartImage
-              src={data.settings.siteMedia.heroBannerUrl}
-              alt="Peyrano Chocolate Factory Beirut"
+              src="/media/ChatGPT_Image_Jan_22_2026_05_27_23_AM_570741.webp"
+              alt="Peyrano Handcrafted Chocolate Assortment"
               loading="eager"
-              className="w-full h-full object-cover opacity-45"
+              className="w-full h-full object-cover object-center opacity-70 scale-[1.03] saturate-[1.08]"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#140B07]/95 via-[#180E09]/80 to-[#180E09]/45" />
+            {/* Directional Velvet Espresso Fade (Keeps Text Ultra-Legible While Chocolates Shine Through) */}
+            <div
+              className={`absolute inset-0 ${
+                isAr
+                  ? 'bg-gradient-to-l from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
+                  : 'bg-gradient-to-r from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
+              }`}
+            />
+            {/* Soft Top/Bottom Vignette + Warm Champagne Gold Ambient Glow */}
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 65% 85% at 85% 20%, rgba(229, 194, 130, 0.22) 0%, transparent 65%), linear-gradient(to top, rgba(16, 9, 5, 0.72) 0%, transparent 45%)',
+              }}
+            />
           </div>
 
-          <div className="relative px-4 sm:px-8 py-4 sm:py-7 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="space-y-1 sm:space-y-1.5 max-w-xl">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5C282]">
-                <Sparkles className="w-3.5 h-3.5" />
+          <div className="relative px-4 sm:px-8 py-5 sm:py-8 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-1.5 sm:space-y-2 max-w-xl">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#120905]/55 backdrop-blur-xs border border-[#E5C282]/35 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[#EED097]">
+                <Sparkles className="w-3 h-3 text-[#E5C282]" />
                 <span>
                   {isAr
                     ? 'بيروت · منذ 1996 · مباشرة من المصنع'
                     : 'Beirut · Est. 1996 · Factory-Direct'}
                 </span>
               </span>
-              <h1 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight leading-tight text-white">
+              <h1 className="font-display text-[1.6rem] sm:text-4xl font-semibold tracking-tight leading-[1.12] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
                 {isAr
                   ? 'شوكولا بيرانو الفاخرة، على ذوقك'
                   : 'Fine Lebanese Chocolate, Ordered Your Way'}
               </h1>
-              <p className="text-xs sm:text-sm text-[#E7D9CB]/90">
+              <p className="text-xs sm:text-sm text-[#F3E7DA]/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
                 {isAr
                   ? 'دفع عبر ويش موني أو عند الاستلام · توصيل في لبنان واستلام مجاني من الطيونة'
                   : 'Whish Money or Cash on Delivery · Lebanon delivery & free Tayyouneh pickup'}
