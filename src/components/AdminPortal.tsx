@@ -2257,11 +2257,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           }
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs"
                         >
-                          <Check className="w-3.5 h-3.5" />
+                          <Eye className="w-3.5 h-3.5" />
                           <span>
                             {isAr
-                              ? `تفعيل الكل (${inactiveFilteredIds.length})`
-                              : `Activate All (${inactiveFilteredIds.length})`}
+                              ? `جعل الكل فعّال (${inactiveFilteredIds.length})`
+                              : `Set All Active (${inactiveFilteredIds.length})`}
                           </span>
                         </button>
                       )}
@@ -2276,13 +2276,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                               filterSummary,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-700 hover:bg-stone-800 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs"
                         >
                           <EyeOff className="w-3.5 h-3.5" />
                           <span>
                             {isAr
-                              ? `إيقاف الكل (${activeFilteredIds.length})`
-                              : `Deactivate All (${activeFilteredIds.length})`}
+                              ? `جعل الكل غير فعّال (${activeFilteredIds.length})`
+                              : `Set All Inactive (${activeFilteredIds.length})`}
                           </span>
                         </button>
                       )}
@@ -2439,13 +2439,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         key={opt.id}
                         type="button"
                         onClick={() => requestProductStatusChange(prod, opt.id)}
-                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                           status === opt.id
                             ? opt.activeCls
                             : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] hover:bg-[var(--accent-soft)]'
                         }`}
                       >
-                        {isAr ? opt.ar : opt.en}
+                        {opt.id === 'active' && <Eye className="w-3 h-3 shrink-0" />}
+                        {opt.id === 'inactive' && <EyeOff className="w-3 h-3 shrink-0" />}
+                        <span>{isAr ? opt.ar : opt.en}</span>
                       </button>
                     ))}
                   </div>
@@ -2681,25 +2683,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                               setSubcategoryProductsStatus(sub.id, 'active');
                             }
                           }}
-                          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
                             isAnyActive
                               ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-                              : 'bg-stone-300 hover:bg-stone-400 text-stone-900'
+                              : 'bg-stone-700 hover:bg-stone-800 text-white'
                           }`}
                         >
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                              isAnyActive ? 'bg-white' : 'bg-stone-600'
-                            }`}
-                          />
+                          {isAnyActive ? (
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                          )}
                           <span>
                             {isAnyActive
                               ? isAr
-                                ? 'فعّال · إيقاف الكل'
-                                : 'Active · Turn Off'
+                                ? 'فعّال · جعل الكل غير فعّال'
+                                : 'Active · Set All Inactive'
                               : isAr
-                                ? 'موقوف · تفعيل الكل'
-                                : 'Inactive · Turn On'}
+                                ? 'غير فعّال · جعل الكل فعّال'
+                                : 'Inactive · Set All Active'}
                           </span>
                         </button>
                       </div>
@@ -4656,11 +4658,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   <span>
                     {isDeactivate
                       ? isAr
-                        ? `تأكيد إيقاف ${count} صنفاً`
-                        : `Confirm Deactivate ${count} Filtered Item${count > 1 ? 's' : ''}`
+                        ? `تأكيد جعل ${count} صنفاً غير فعّال`
+                        : `Confirm Set ${count} Filtered Item${count > 1 ? 's' : ''} Inactive`
                       : isAr
-                        ? `تأكيد تفعيل ${count} صنفاً`
-                        : `Confirm Activate ${count} Filtered Item${count > 1 ? 's' : ''}`}
+                        ? `تأكيد جعل ${count} صنفاً فعّال`
+                        : `Confirm Set ${count} Filtered Item${count > 1 ? 's' : ''} Active`}
                   </span>
                 </div>
                 <button
@@ -4712,11 +4714,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   >
                     {isDeactivate
                       ? isAr
-                        ? `نعم، إيقاف الكل (${count})`
-                        : `Yes, Deactivate All (${count})`
+                        ? `نعم، جعل الكل غير فعّال (${count})`
+                        : `Yes, Set All Inactive (${count})`
                       : isAr
-                        ? `نعم، تفعيل الكل (${count})`
-                        : `Yes, Activate All (${count})`}
+                        ? `نعم، جعل الكل فعّال (${count})`
+                        : `Yes, Set All Active (${count})`}
                   </button>
                 </div>
               </div>
