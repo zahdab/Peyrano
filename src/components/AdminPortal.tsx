@@ -56,6 +56,7 @@ import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { DEFAULT_BRAND_MEDIA } from '../data/seedData';
 import { FESTIVE_THEMES } from '../styles/themes';
 import type {
+  BoxBuilderConfig,
   Category,
   ChocolateTypeId,
   FestiveThemeId,
@@ -68,6 +69,10 @@ import type {
   SellingMode,
   Subcategory,
 } from '../types';
+import {
+  getBoxBuilders,
+  resolveSubcategoryBoxBuilderId,
+} from '../utils/boxBuilders';
 import {
   buildWhatsappUrl,
   computeBoxTotalPieces,
@@ -101,7 +106,7 @@ import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
 
 type AdminTab = 'orders' | 'catalog' | 'inquiries' | 'analytics' | 'settings';
-type CatalogSubTab = 'products' | 'categories' | 'packaging';
+type CatalogSubTab = 'products' | 'builders' | 'categories' | 'packaging';
 type SettingsSubTab = 'general' | 'themes' | 'delivery' | 'alerts';
 type OrderQueueTab = 'needs_action' | 'in_progress' | 'ready' | 'completed' | 'all';
 type PaymentFilter = 'all' | 'whish_paid' | 'whish_pending' | 'cod' | 'hidden_quote';
@@ -242,7 +247,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [pricingPanelOpen, setPricingPanelOpen] = useState(false);
   const [catalogVisibleCount, setCatalogVisibleCount] = useState<number>(CATALOG_PAGE_SIZE);
   const [pendingEntityDelete, setPendingEntityDelete] = useState<{
-    kind: 'category' | 'subcategory' | 'packaging';
+    kind: 'category' | 'subcategory' | 'packaging' | 'box_builder';
     id: string;
     name: string;
   } | null>(null);
@@ -575,6 +580,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [editingSubcategory, setEditingSubcategory] = useState<Subcategory | null>(null);
   const [editingPackaging, setEditingPackaging] = useState<PackagingOption | null>(null);
+  const [editingBoxBuilder, setEditingBoxBuilder] = useState<BoxBuilderConfig | null>(null);
+
+  const configuredBoxBuilders = useMemo(
+    () => getBoxBuilders(data.settings),
+    [data.settings],
+  );
+
+  const saveBoxBuilder = (builder: BoxBuilderConfig) => {
+    const cleanSlug =
+      (builder.slug || builder.name.en || builder.id)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || builder.id;
+    const normalized: BoxBuilderConfig = {
+      ...builder,
+      slug: cleanSlug,
+      name: {
+        en: builder.name.en.trim() || builder.name.ar.trim() || 'Custom Box',
+        ar: builder.name.ar.trim() || builder.name.en.trim() || 'علبة خاصة',
+      },
+      shortName: {
+        en: builder.shortName?.en?.trim() || builder.name.en.trim() || 'Box',
+        ar: builder.shortName?.ar?.trim() || builder.name.ar.trim() || 'علبة',
+      },
+      description: {
+        en: builder.description.en.trim(),
+        ar: builder.description.ar.trim(),
+      },
+      fixedPricePerKg:
+        !builder.usesChocolateTypeTier &&
+        builder.fixedPricePerKg !== undefined &&
+        Number.isFinite(builder.fixedPricePerKg) &&
+        builder.fixedPricePerKg > 0
+          ? Math.round(builder.fixedPricePerKg * 100) / 100
+          : undefined,
+    };
+    const exists = configuredBoxBuilders.some((b) => b.id === normalized.id);
+    const next = exists
+      ? configuredBoxBuilders.map((b) => (b.id === normalized.id ? normalized : b))
+      : [...configuredBoxBuilders, normalized];
+    updateSettings({ boxBuilders: next });
+  };
+
+  const toggleBoxBuilderActive = (builderId: string) => {
+    const next = configuredBoxBuilders.map((b) =>
+      b.id === builderId ? { ...b, active: b.active === false ? true : false } : b,
+    );
+    updateSettings({ boxBuilders: next });
+  };
+
+  const deleteBoxBuilder = (builderId: string) => {
+    if (configuredBoxBuilders.length <= 1) return;
+    const next = configuredBoxBuilders.filter((b) => b.id !== builderId);
+    const fallbackId = next[0]?.id;
+    updateSettings({ boxBuilders: next });
+    if (fallbackId) {
+      data.subcategories.forEach((sub) => {
+        if (sub.boxBuilderId === builderId) {
+          upsertSubcategory({ ...sub, boxBuilderId: fallbackId });
+        }
+      });
+    }
+  };
 
   // Executive KPIs for Orders (uses activeOrders so Training Mode is 100% live & interactive)
   const orderStats = useMemo(() => {
@@ -1640,11 +1708,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       .filter((i) => i.type === 'custom_box' && isSimplifiedBoxItem(i))
                       .map((i) => {
                         if (i.type !== 'custom_box') return '';
-                        return i.boxChocolateTypeLabel
-                          ? tLoc(i.boxChocolateTypeLabel, adminLang)
-                          : getChocolateTypeOption(i.boxChocolateType)
-                            ? tLoc(getChocolateTypeOption(i.boxChocolateType)!.shortName, adminLang)
-                            : '';
+                        if (i.boxChocolateTypeLabel) {
+                          return tLoc(i.boxChocolateTypeLabel, adminLang);
+                        }
+                        if (i.boxChocolateType) {
+                          const opt = getChocolateTypeOption(i.boxChocolateType);
+                          if (opt) return tLoc(opt.shortName, adminLang);
+                        }
+                        return i.boxBuilderName ? tLoc(i.boxBuilderName, adminLang) : '';
                       })
                       .filter(Boolean),
                   ),
@@ -1978,6 +2049,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               {(
                 [
                   { id: 'products', ar: `المنتجات (${data.products.length})`, en: `Products (${data.products.length})`, icon: Layers },
+                  { id: 'builders', ar: `مصمّمو العلب (${configuredBoxBuilders.length})`, en: `Box Builders (${configuredBoxBuilders.length})`, icon: Gift },
                   { id: 'categories', ar: `التصنيفات (${data.subcategories.length})`, en: `Collections (${data.subcategories.length})`, icon: FolderTree },
                   { id: 'packaging', ar: `العلب والتغليف (${data.packagingOptions.length})`, en: `Packaging (${data.packagingOptions.length})`, icon: Package },
                 ] as Array<{ id: CatalogSubTab; ar: string; en: string; icon: React.ElementType }>
@@ -2496,6 +2568,227 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </>
           )}
 
+          {/* SUB-TAB: BOX BUILDERS */}
+          {catalogSubTab === 'builders' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold">
+                    {isAr
+                      ? `مصمّمو العلب المنفصلون (${configuredBoxBuilders.length})`
+                      : `Dedicated Box Builders (${configuredBoxBuilders.length})`}
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                    {isAr
+                      ? 'افصل علب الشوكولا عن الملبن والنوغا والتمور وفيردي وغيرها، وحدد أي تشكيلات تنتمي لكل مصمّم علب من تبويب التصنيفات.'
+                      : 'Separate chocolate boxes from Malban, Dates, Verdi, and Crunch assortments. Assign collections to any builder below or from the Collections tab.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingBoxBuilder({
+                      id: `builder-${Date.now().toString(36)}`,
+                      slug: '',
+                      name: { en: '', ar: '' },
+                      shortName: { en: '', ar: '' },
+                      description: { en: '', ar: '' },
+                      imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
+                      usesChocolateTypeTier: false,
+                      fixedPricePerKg: undefined,
+                      sortOrder: configuredBoxBuilders.length + 1,
+                      active: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isAr ? 'مصمّم علب جديد' : 'Add Box Builder'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {configuredBoxBuilders.map((builder) => {
+                  const assignedSubs = data.subcategories.filter(
+                    (s) =>
+                      s.defaultSellingMode === 'box_filling' &&
+                      resolveSubcategoryBoxBuilderId(s, configuredBoxBuilders) === builder.id,
+                  );
+                  const assignedSubIds = new Set(assignedSubs.map((s) => s.id));
+                  const activeItemsCount = data.products.filter(
+                    (p) =>
+                      p.sellingMode === 'box_filling' &&
+                      p.status !== 'inactive' &&
+                      assignedSubIds.has(p.subcategoryId),
+                  ).length;
+                  const isActiveBuilder = builder.active !== false;
+
+                  return (
+                    <div
+                      key={builder.id}
+                      className={`atelier-card rounded-2xl p-4 space-y-3 border-s-4 ${
+                        isActiveBuilder
+                          ? 'border-s-emerald-500'
+                          : 'border-s-red-500 bg-red-50/20 opacity-85'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                          <SmartImage
+                            src={builder.imageUrl}
+                            alt={tLoc(builder.name, adminLang)}
+                            className={`w-full h-full object-cover ${!isActiveBuilder ? 'grayscale-[55%]' : ''}`}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="text-sm sm:text-base font-extrabold truncate">
+                              {tLoc(builder.name, adminLang)}
+                            </h3>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                isActiveBuilder
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-red-100 text-red-800'
+                              }`}
+                            >
+                              {isActiveBuilder
+                                ? isAr
+                                  ? 'فعّال'
+                                  : 'Active'
+                                : isAr
+                                  ? 'غير فعّال'
+                                  : 'Inactive'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--ink-muted)] truncate">
+                            {isAr ? builder.name.en : builder.name.ar}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {builder.usesChocolateTypeTier ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                                {isAr
+                                  ? 'يشمل اختيار نوع الشوكولا (بلجيكي / بيرانو / يامي)'
+                                  : 'Uses Chocolate Tiers (Belgian / Peyrano / Yummy)'}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)]">
+                                {builder.fixedPricePerKg
+                                  ? isAr
+                                    ? `تسعير ثابت: $${builder.fixedPricePerKg}/كغ`
+                                    : `Fixed Rate: $${builder.fixedPricePerKg}/kg`
+                                  : isAr
+                                    ? 'تسعير تلقائي حسب أصناف التشكيلة ($/كغ)'
+                                    : 'Auto-priced by selected items ($/kg)'}
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)]">
+                              {isAr
+                                ? `${assignedSubs.length} تشكيلات · ${activeItemsCount} صنف`
+                                : `${assignedSubs.length} collections · ${activeItemsCount} active items`}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingBoxBuilder(builder)}
+                            aria-label="Edit box builder"
+                            className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          {configuredBoxBuilders.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingEntityDelete({
+                                  kind: 'box_builder',
+                                  id: builder.id,
+                                  name: tLoc(builder.name, adminLang),
+                                })
+                              }
+                              aria-label="Delete box builder"
+                              className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Assigned Collections Chips */}
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                            {isAr ? 'التشكيلات المربوطة بهذا المصمّم:' : 'Assigned Collections:'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCatalogSubTab('categories')}
+                            className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            {isAr ? 'تعديل الربط ←' : 'Reassign in Collections →'}
+                          </button>
+                        </div>
+                        {assignedSubs.length === 0 ? (
+                          <p className="text-[11px] text-[var(--ink-muted)] italic">
+                            {isAr
+                              ? 'لا توجد تشكيلات مربوطة حالياً — اذهب إلى تبويب التصنيفات لربط تشكيلة.'
+                              : 'No collections assigned yet — assign one from the Collections tab.'}
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {assignedSubs.map((sub) => (
+                              <span
+                                key={sub.id}
+                                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
+                              >
+                                {tLoc(sub.name, adminLang)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Footer Active Toggle */}
+                      <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[var(--ink-muted)] font-mono" dir="ltr">
+                          /build-box?builder={builder.slug || builder.id}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleBoxBuilderActive(builder.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                            isActiveBuilder
+                              ? 'bg-red-600 hover:bg-red-700 text-white'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }`}
+                        >
+                          {isActiveBuilder ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isActiveBuilder
+                              ? isAr
+                                ? 'غير فعّال'
+                                : 'Set Inactive'
+                              : isAr
+                                ? 'فعّال'
+                                : 'Set Active'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* SUB-TAB: CATEGORIES & COLLECTIONS */}
           {catalogSubTab === 'categories' && (
         <div className="space-y-8">
@@ -2577,6 +2870,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     name: { en: '', ar: '' },
                     description: { en: '', ar: '' },
                     defaultSellingMode: 'box_filling',
+                    boxBuilderId: configuredBoxBuilders[0]?.id || 'builder-chocolate',
                     imageUrl: '',
                     sortOrder: data.subcategories.length + 1,
                   })
@@ -2670,6 +2964,40 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         </button>
                       </div>
                     </div>
+
+                    {/* Assigned Box Builder Selector (for box_filling collections) */}
+                    {sub.defaultSellingMode === 'box_filling' && (
+                      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={`builder-select-${sub.id}`}
+                          className="text-[11px] font-bold text-[var(--ink-secondary)] shrink-0 inline-flex items-center gap-1"
+                        >
+                          <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>{isAr ? 'مصمّم العلب:' : 'Box Builder:'}</span>
+                        </label>
+                        <select
+                          id={`builder-select-${sub.id}`}
+                          value={
+                            resolveSubcategoryBoxBuilderId(sub, configuredBoxBuilders) ||
+                            configuredBoxBuilders[0]?.id ||
+                            'builder-chocolate'
+                          }
+                          onChange={(e) =>
+                            upsertSubcategory({
+                              ...sub,
+                              boxBuilderId: e.target.value,
+                            })
+                          }
+                          className="flex-1 min-w-0 max-w-[210px] px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                        >
+                          {configuredBoxBuilders.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {tLoc(b.shortName || b.name, adminLang)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     {/* Bulk Active / Inactive Toggle for All Chocolates in This Subcategory */}
                     {totalCount > 0 && (
@@ -4463,6 +4791,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
                 <option value="unit_bar">{isAr ? 'بالقطعة' : 'By Piece'}</option>
               </select>
+              {editingSubcategory.defaultSellingMode === 'box_filling' && (
+                <select
+                  value={
+                    editingSubcategory.boxBuilderId ||
+                    resolveSubcategoryBoxBuilderId(editingSubcategory, configuredBoxBuilders) ||
+                    configuredBoxBuilders[0]?.id ||
+                    'builder-chocolate'
+                  }
+                  onChange={(e) =>
+                    setEditingSubcategory({
+                      ...editingSubcategory,
+                      boxBuilderId: e.target.value,
+                    })
+                  }
+                  className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
+                >
+                  {configuredBoxBuilders.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {isAr ? `مصمّم العلب: ${tLoc(b.name, 'ar')}` : `Box Builder: ${tLoc(b.name, 'en')}`}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <ImageUploaderField
               label={isAr ? 'صورة التشكيلة' : 'Collection Cover'}
@@ -4814,7 +5165,231 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         </div>
       )}
 
-      {/* CONFIRMATION DIALOG FOR CATEGORY / COLLECTION / PACKAGING DELETE */}
+      {/* EDIT / CREATE BOX BUILDER MODAL */}
+      {editingBoxBuilder && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setEditingBoxBuilder(null)}
+        >
+          <div
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[var(--bg-elevated)] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xl font-bold">
+                {isAr ? 'تحرير مصمّم العلب' : 'Edit Box Builder'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingBoxBuilder(null)}
+                className="p-1.5 rounded-full hover:bg-[var(--bg-soft)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الاسم الكامل (عربي)' : 'Full Title (AR)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={editingBoxBuilder.name.ar}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      name: { ...editingBoxBuilder.name, ar: e.target.value },
+                    })
+                  }
+                  placeholder="مثال: علبة الملبن والنوغا والتمور"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الاسم الكامل (إنكليزي)' : 'Full Title (EN)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editingBoxBuilder.name.en}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      name: { ...editingBoxBuilder.name, en: e.target.value },
+                    })
+                  }
+                  placeholder="e.g. Malban, Nouga & Dates Box"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'اسم الزر المختصر (عربي)' : 'Short Tab Label (AR)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={editingBoxBuilder.shortName?.ar || ''}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      shortName: {
+                        en: editingBoxBuilder.shortName?.en || '',
+                        ar: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="مثال: ملبن وتمور"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'اسم الزر المختصر (إنكليزي)' : 'Short Tab Label (EN)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editingBoxBuilder.shortName?.en || ''}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      shortName: {
+                        en: e.target.value,
+                        ar: editingBoxBuilder.shortName?.ar || '',
+                      },
+                    })
+                  }
+                  placeholder="e.g. Malban & Dates"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الوصف (عربي)' : 'Description (AR)'}
+                </label>
+                <input
+                  type="text"
+                  dir="rtl"
+                  value={editingBoxBuilder.description.ar}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      description: { ...editingBoxBuilder.description, ar: e.target.value },
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'الوصف (إنكليزي)' : 'Description (EN)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={editingBoxBuilder.description.en}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      description: { ...editingBoxBuilder.description, en: e.target.value },
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Pricing & Chocolate-Type Mode */}
+            <div className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div>
+                  <span className="text-xs sm:text-sm font-extrabold block">
+                    {isAr
+                      ? 'إظهار خطوة اختيار نوع الشوكولا (بلجيكي / بيرانو / يامي)'
+                      : 'Show Chocolate Type Step (Belgian / Peyrano / Yummy)'}
+                  </span>
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    {isAr
+                      ? 'فعّلها لعلب الشوكولا، وأوقفها لعلب الملبن والتمور وفيردي والحلويات الخاصة.'
+                      : 'Enable for Chocolate boxes; disable for Malban, Dates, Verdi & non-chocolate specialty boxes.'}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={editingBoxBuilder.usesChocolateTypeTier}
+                  onChange={(e) =>
+                    setEditingBoxBuilder({
+                      ...editingBoxBuilder,
+                      usesChocolateTypeTier: e.target.checked,
+                    })
+                  }
+                  className="w-4 h-4 mt-1 accent-[#C89B4F]"
+                />
+              </label>
+
+              {!editingBoxBuilder.usesChocolateTypeTier && (
+                <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
+                  <label className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                    {isAr
+                      ? 'سعر ثابت للكيلو بالدولار (اختياري — اتركه فارغاً لحساب متوسط أسعار الأصناف تلقائياً)'
+                      : 'Optional Fixed Price per kg in USD (leave blank to auto-average selected items)'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    dir="ltr"
+                    value={editingBoxBuilder.fixedPricePerKg ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setEditingBoxBuilder({
+                        ...editingBoxBuilder,
+                        fixedPricePerKg: raw === '' ? undefined : Number(raw),
+                      });
+                    }}
+                    placeholder="Auto (from items $/kg)"
+                    className="w-full sm:w-56 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-bold"
+                  />
+                </div>
+              )}
+            </div>
+
+            <ImageUploaderField
+              label={isAr ? 'صورة مصمّم العلب' : 'Box Builder Cover Image'}
+              value={editingBoxBuilder.imageUrl}
+              onChange={(url) => setEditingBoxBuilder({ ...editingBoxBuilder, imageUrl: url })}
+              lang={adminLang}
+            />
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingBoxBuilder(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveBoxBuilder(editingBoxBuilder);
+                  setEditingBoxBuilder(null);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
+              >
+                {isAr ? 'حفظ' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION DIALOG FOR CATEGORY / COLLECTION / PACKAGING / BOX BUILDER DELETE */}
       {pendingEntityDelete && (
         <div
           className="fixed inset-0 z-[75] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
@@ -4859,6 +5434,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                   onClick={() => {
                     if (pendingEntityDelete.kind === 'category') deleteCategory(pendingEntityDelete.id);
                     else if (pendingEntityDelete.kind === 'subcategory') deleteSubcategory(pendingEntityDelete.id);
+                    else if (pendingEntityDelete.kind === 'box_builder') deleteBoxBuilder(pendingEntityDelete.id);
                     else deletePackaging(pendingEntityDelete.id);
                     setPendingEntityDelete(null);
                   }}

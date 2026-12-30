@@ -304,13 +304,15 @@ export const AccountPage: React.FC = () => {
                     <span className="font-bold text-[var(--ink-primary)] inline-flex flex-wrap items-center gap-1.5">
                       <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
                       <span>
-                        {simplified
-                          ? isAr
-                            ? 'علبة تشكيلة نكهات'
-                            : 'Assorted Box'
-                          : isAr
-                            ? 'علبة خاصة'
-                            : 'Custom Box'}{' '}
+                        {item.boxBuilderName
+                          ? tLoc(item.boxBuilderName, lang)
+                          : simplified
+                            ? isAr
+                              ? 'علبة تشكيلة نكهات'
+                              : 'Assorted Box'
+                            : isAr
+                              ? 'علبة خاصة'
+                              : 'Custom Box'}{' '}
                         ({formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}) —{' '}
                         {tLoc(item.packagingNameSnapshot, lang)}
                       </span>

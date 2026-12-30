@@ -334,7 +334,8 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         <span className="inline-flex flex-wrap items-center gap-2 font-bold text-sm text-[var(--ink-primary)]">
                           <Package className="w-4 h-4 text-[var(--accent)]" />
                           <span>
-                            {isAr ? `علبة #${thisBoxIdx + 1}` : `Box #${thisBoxIdx + 1}`} (
+                            {isAr ? `علبة #${thisBoxIdx + 1}` : `Box #${thisBoxIdx + 1}`}
+                            {item.boxBuilderName ? ` · ${tLoc(item.boxBuilderName, lang)}` : ''} (
                             {formatWeight(item.actualWeightGrams ?? item.targetWeightGrams, lang)}
                             {!simplified &&
                             item.actualWeightGrams &&
@@ -361,8 +362,8 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         </span>
                       </div>
 
-                      {/* Simplified Assortment Mode: Unmistakable Box Chocolate Coating Banner */}
-                      {simplified && boxChocLabel && (
+                      {/* Simplified Assortment Mode: Box Coating or Specialty Box Banner */}
+                      {simplified && (
                         <div className="p-3 rounded-xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="inline-flex items-center gap-2 font-extrabold">
                             {boxChocOpt && (
@@ -372,9 +373,15 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                               />
                             )}
                             <span>
-                              {isAr
-                                ? `نوع الشوكولا المطلوب للعلبة بالكامل: ${boxChocLabel}`
-                                : `Box Chocolate Type (All Pieces): ${boxChocLabel}`}
+                              {boxChocLabel
+                                ? isAr
+                                  ? `نوع الشوكولا المطلوب للعلبة بالكامل: ${boxChocLabel}`
+                                  : `Box Chocolate Type (All Pieces): ${boxChocLabel}`
+                                : item.boxBuilderName
+                                  ? tLoc(item.boxBuilderName, lang)
+                                  : isAr
+                                    ? 'علبة تشكيلة خاصة'
+                                    : 'Specialty Assortment Box'}
                             </span>
                           </span>
                           <span className="text-[11px] font-bold text-[#E5C282]">

@@ -7,6 +7,7 @@ import type {
   StoreSettings,
   Subcategory,
 } from '../types';
+import { DEFAULT_BOX_BUILDERS } from '../utils/boxBuilders';
 import { DEFAULT_CHOCOLATE_TYPE_PRICES } from '../utils/chocolateTypes';
 import { RAW_PEYRANO_PRODUCTS } from './rawPeyranoProducts';
 
@@ -435,6 +436,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   showPrices: true,
   catalogOnlyMode: false,
   boxBuilderMode: 'simplified_flavors',
+  boxBuilders: DEFAULT_BOX_BUILDERS.map((b) => ({ ...b })),
   chocolateTypePrices: { ...DEFAULT_CHOCOLATE_TYPE_PRICES },
   deliveryWeightThresholdKg: 15,
   bulkDepositThresholdKg: 10,

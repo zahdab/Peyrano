@@ -34,6 +34,10 @@ import {
   tLoc,
 } from '../utils/calculations';
 import {
+  getBoxBuilders,
+  resolveSubcategoryBoxBuilderId,
+} from '../utils/boxBuilders';
+import {
   ACTIVE_CHOCOLATE_TYPES,
   getChocolateTypeOption,
   getChocolateTypePrices,
@@ -47,8 +51,10 @@ import { SimplifiedBoxBuilder } from './SimplifiedBoxBuilder';
 import { SmartImage } from './SmartImage';
 
 interface BoxBuilderProps {
+  initialBuilderId?: string;
   initialSubcategoryId?: string;
   initialWeightKg?: number;
+  onBuilderChange?: (builderId: string) => void;
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
 }
@@ -119,14 +125,72 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
 };
 
 const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
+  initialBuilderId,
   initialSubcategoryId,
   initialWeightKg,
+  onBuilderChange,
   onSubcategoryChange,
   onBoxAdded,
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
   const catalogOnly = Boolean(data.settings.catalogOnlyMode);
+
+  const allBoxFillProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
+    [data.products],
+  );
+  const configuredBuilders = useMemo(() => getBoxBuilders(data.settings), [data.settings]);
+  const visibleBuilders = useMemo(() => {
+    const prodCountBySub = new Map<string, number>();
+    for (const p of allBoxFillProducts) {
+      prodCountBySub.set(p.subcategoryId, (prodCountBySub.get(p.subcategoryId) || 0) + 1);
+    }
+    const counts = new Map<string, number>();
+    for (const s of data.subcategories) {
+      const bId = resolveSubcategoryBoxBuilderId(s, configuredBuilders);
+      if (bId && (prodCountBySub.get(s.id) || 0) > 0) {
+        counts.set(bId, (counts.get(bId) || 0) + (prodCountBySub.get(s.id) || 0));
+      }
+    }
+    const filtered = configuredBuilders.filter(
+      (b) => b.active !== false && (counts.get(b.id) || 0) > 0,
+    );
+    return filtered.length > 0 ? filtered : configuredBuilders;
+  }, [configuredBuilders, data.subcategories, allBoxFillProducts]);
+
+  const resolveInitialBuilderId = (): string => {
+    if (initialBuilderId) {
+      const match = visibleBuilders.find(
+        (b) => b.id === initialBuilderId || b.slug === initialBuilderId,
+      );
+      if (match) return match.id;
+    }
+    if (initialSubcategoryId) {
+      const sub = data.subcategories.find((s) => s.id === initialSubcategoryId);
+      if (sub) {
+        const bId = resolveSubcategoryBoxBuilderId(sub, configuredBuilders);
+        if (bId && visibleBuilders.some((b) => b.id === bId)) return bId;
+      }
+    }
+    return visibleBuilders[0]?.id || 'builder-chocolate';
+  };
+
+  const [activeBuilderId, setActiveBuilderId] = useState<string>(() => resolveInitialBuilderId());
+  const activeBuilder = useMemo(
+    () =>
+      visibleBuilders.find((b) => b.id === activeBuilderId) ||
+      visibleBuilders[0] ||
+      configuredBuilders[0],
+    [visibleBuilders, configuredBuilders, activeBuilderId],
+  );
+
+  useEffect(() => {
+    const resolved = resolveInitialBuilderId();
+    if (resolved !== activeBuilderId && (initialBuilderId || initialSubcategoryId)) {
+      setActiveBuilderId(resolved);
+    }
+  }, [initialBuilderId, initialSubcategoryId]);
 
   const initialDraft = useMemo(() => readBoxDraft(), []);
   const [targetKg, setTargetKg] = useState<number>(() =>
@@ -205,20 +269,27 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
     onSubcategoryChange?.(subId);
   };
 
-  const eligibleProducts = useMemo(
-    () =>
-      data.products.filter(
-        (p) => p.sellingMode === 'box_filling' && p.status !== 'inactive',
-      ),
-    [data.products],
+  const boxSubcategories = useMemo(() => {
+    const activeSubIds = new Set(allBoxFillProducts.map((p) => p.subcategoryId));
+    return data.subcategories
+      .filter(
+        (s) =>
+          s.defaultSellingMode === 'box_filling' &&
+          activeSubIds.has(s.id) &&
+          resolveSubcategoryBoxBuilderId(s, configuredBuilders) === activeBuilder.id,
+      )
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [data.subcategories, allBoxFillProducts, configuredBuilders, activeBuilder.id]);
+
+  const allowedSubIdSet = useMemo(
+    () => new Set(boxSubcategories.map((s) => s.id)),
+    [boxSubcategories],
   );
 
-  const boxSubcategories = useMemo(() => {
-    const activeSubIds = new Set(eligibleProducts.map((p) => p.subcategoryId));
-    return data.subcategories
-      .filter((s) => s.defaultSellingMode === 'box_filling' && activeSubIds.has(s.id))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [data.subcategories, eligibleProducts]);
+  const eligibleProducts = useMemo(
+    () => allBoxFillProducts.filter((p) => allowedSubIdSet.has(p.subcategoryId)),
+    [allBoxFillProducts, allowedSubIdSet],
+  );
 
   const filteredProducts = useMemo(() => {
     return eligibleProducts.filter((p) => {
@@ -427,6 +498,8 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
     addCustomBoxToCart({
       type: 'custom_box',
       boxId: `box-${Date.now().toString(36)}`,
+      boxBuilderId: activeBuilder.id,
+      boxBuilderName: activeBuilder.name,
       targetWeightGrams: targetGrams,
       actualWeightGrams: filledGrams,
       flavors: selectedFlavors,
@@ -558,6 +631,36 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-40 md:pb-16 space-y-5 sm:space-y-6">
+      {/* Box Builder Switcher */}
+      {visibleBuilders.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          {visibleBuilders.map((b) => {
+            const active = b.id === activeBuilder.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  setActiveBuilderId(b.id);
+                  setSelectedSub('all');
+                  onBuilderChange?.(b.id);
+                }}
+                className={`shrink-0 inline-flex items-center gap-2 ps-1.5 pe-3.5 py-1.5 rounded-full border-2 text-xs font-extrabold transition cursor-pointer ${
+                  active
+                    ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md'
+                    : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                }`}
+              >
+                <span className="w-7 h-7 rounded-full overflow-hidden bg-white shrink-0 border border-black/15">
+                  <SmartImage src={b.imageUrl} alt={tLoc(b.name, lang)} className="w-full h-full object-cover" />
+                </span>
+                <span>{tLoc(b.shortName || b.name, lang)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Page Header + Visual 3-Step Roadmap */}
       <div className="space-y-4 animate-card-in">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
@@ -567,12 +670,12 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
               {lang === 'ar' ? 'مصمم العلب بوزن القطعة الفعلي' : 'Real Piece-Weight Custom Box Builder'}
             </span>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--ink-primary)] tracking-tight">
-              {lang === 'ar' ? 'صمّم علبة الشوكولا الخاصة بك' : 'Compose Your Custom Chocolate Box'}
+              {lang === 'ar'
+                ? `صمّم ${tLoc(activeBuilder.name, 'ar')}`
+                : `Compose Your ${tLoc(activeBuilder.name, 'en')}`}
             </h1>
             <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
-              {lang === 'ar'
-                ? 'اختر حجم العلبة (0.5 كغ، 1 كغ، 1.5 كغ، أو 2 كغ)، وأضف الشوكولا قطعة بقطعة أو بوحدات ~100غ. يمكنك تعبئة أكثر من علبة بسهولة!'
-                : 'Choose an official Peyrano box (0.5 kg, 1 kg, 1.5 kg, or 2 kg) and add chocolates piece-by-piece or in ~100g steps. Fill multiple boxes effortlessly!'}
+              {tLoc(activeBuilder.description, lang)}
             </p>
           </div>
 

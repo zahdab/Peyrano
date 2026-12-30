@@ -672,7 +672,8 @@ export const PublicPackingFormPage: React.FC = () => {
                   <Package className="w-5 h-5 text-[#E5C282] shrink-0" />
                   <div className="min-w-0">
                     <h2 className="text-sm sm:text-base font-extrabold leading-tight">
-                      {isAr ? `علبة #${boxIdx + 1}` : `Box #${boxIdx + 1}`} —{' '}
+                      {isAr ? `علبة #${boxIdx + 1}` : `Box #${boxIdx + 1}`}
+                      {item.boxBuilderName ? ` · ${tLoc(item.boxBuilderName, lang)}` : ''} —{' '}
                       {tLoc(item.packagingNameSnapshot, lang) ||
                         (isAr ? 'علبة بيرانو الفاخرة' : 'Signature Peyrano Box')}
                     </h2>
@@ -708,8 +709,8 @@ export const PublicPackingFormPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Simplified Assortment Box: Prominent Box-Level Chocolate Type Banner */}
-              {simplified && boxChocName && (
+              {/* Simplified Assortment Box: Prominent Box-Level Chocolate Type or Specialty Banner */}
+              {simplified && (
                 <div className="px-4 py-3 bg-[#FAF4EC] border-b border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs text-[#180E09]">
                   <span className="inline-flex items-center gap-2 font-black">
                     {boxChocOpt && (
@@ -719,9 +720,15 @@ export const PublicPackingFormPage: React.FC = () => {
                       />
                     )}
                     <span>
-                      {isAr
-                        ? `نوع الشوكولا للعلبة بالكامل: ${boxChocName}`
-                        : `Use Chocolate Type for Entire Box: ${boxChocName}`}
+                      {boxChocName
+                        ? isAr
+                          ? `نوع الشوكولا للعلبة بالكامل: ${boxChocName}`
+                          : `Use Chocolate Type for Entire Box: ${boxChocName}`
+                        : item.boxBuilderName
+                          ? tLoc(item.boxBuilderName, lang)
+                          : isAr
+                            ? 'تشكيلة خاصة'
+                            : 'Specialty Box Assortment'}
                     </span>
                   </span>
                   <span className="font-bold text-[#7A511D]">

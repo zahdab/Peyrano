@@ -53,14 +53,26 @@ const PageLoader: React.FC = () => (
 
 const BuildBoxRoute: React.FC<{ onBoxAdded: () => void }> = ({ onBoxAdded }) => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const builderParam = searchParams.get('builder') || undefined;
   const collection = searchParams.get('collection') || undefined;
   const weightParam = searchParams.get('weight');
   const initialWeightKg = weightParam ? Number(weightParam) : undefined;
 
   return (
     <BoxBuilder
+      initialBuilderId={builderParam}
       initialSubcategoryId={collection}
       initialWeightKg={initialWeightKg && Number.isFinite(initialWeightKg) ? initialWeightKg : undefined}
+      onBuilderChange={(builderIdOrSlug) => {
+        const next = new URLSearchParams(searchParams);
+        if (!builderIdOrSlug || builderIdOrSlug === 'builder-chocolate') {
+          next.delete('builder');
+        } else {
+          next.set('builder', builderIdOrSlug);
+        }
+        next.delete('collection');
+        setSearchParams(next, { replace: true });
+      }}
       onSubcategoryChange={(subId) => {
         const next = new URLSearchParams(searchParams);
         if (!subId || subId === 'all') {
@@ -196,8 +208,9 @@ const AppShell: React.FC = () => {
     document.title = lang === 'ar' ? match.ar : match.en;
   }, [location.pathname, lang, isStandalonePackRoute]);
 
-  const goToBoxBuilder = (subId?: string, weightKg?: number) => {
+  const goToBoxBuilder = (subId?: string, weightKg?: number, builderId?: string) => {
     const params = new URLSearchParams();
+    if (builderId && builderId !== 'builder-chocolate') params.set('builder', builderId);
     if (subId) params.set('collection', subId);
     if (weightKg && Number.isFinite(weightKg)) params.set('weight', String(weightKg));
     const qs = params.toString();
@@ -297,8 +310,8 @@ const AppShell: React.FC = () => {
               path="/"
               element={
                 <Storefront
-                  onStartBoxBuilder={(subId, weightKg) =>
-                    catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId, weightKg)
+                  onStartBoxBuilder={(subId, weightKg, builderId) =>
+                    catalogOnly ? goToCatalog(subId) : goToBoxBuilder(subId, weightKg, builderId)
                   }
                   onOpenFullCatalog={goToCatalog}
                   onOpenAbout={() => navigate('/about')}

@@ -37,12 +37,28 @@ export interface Category {
   sortOrder: number;
 }
 
+export interface BoxBuilderConfig {
+  id: string;
+  slug: string;
+  name: LocalizedText;
+  shortName?: LocalizedText;
+  description: LocalizedText;
+  imageUrl: string;
+  /** When true, customers choose a chocolate coating tier (Belgian / Peyrano / Yummy). When false, pricing comes from fixedPricePerKg or selected items' $/kg. */
+  usesChocolateTypeTier: boolean;
+  /** Optional flat $/kg override for specialty builders (e.g. $24/kg for a Malban & Dates box). If omitted/0, averages selected flavors' $/kg. */
+  fixedPricePerKg?: number;
+  sortOrder: number;
+  active: boolean;
+}
+
 export interface Subcategory {
   id: string;
   categoryId: string;
   name: LocalizedText;
   description: LocalizedText;
   defaultSellingMode: SellingMode;
+  boxBuilderId?: string;
   imageUrl: string;
   sortOrder: number;
 }
@@ -87,6 +103,7 @@ export interface StoreSettings {
   showPrices: boolean;
   catalogOnlyMode?: boolean;
   boxBuilderMode?: BoxBuilderMode;
+  boxBuilders?: BoxBuilderConfig[];
   chocolateTypePrices?: ChocolateTypePricing;
   deliveryWeightThresholdKg: number;
   bulkDepositThresholdKg: number;
@@ -164,6 +181,8 @@ export interface CustomBoxFlavorSelection {
 export interface CustomBoxOrderItem {
   type: 'custom_box';
   boxId: string;
+  boxBuilderId?: string;
+  boxBuilderName?: LocalizedText;
   builderMode?: BoxBuilderMode;
   boxChocolateType?: ChocolateTypeId;
   boxChocolateTypeLabel?: LocalizedText;

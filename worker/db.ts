@@ -24,6 +24,10 @@ import type {
   Subcategory,
   UserAccount,
 } from '../src/types';
+import {
+  DEFAULT_BOX_BUILDERS,
+  DEFAULT_SUBCATEGORY_BUILDER_MAP,
+} from '../src/utils/boxBuilders';
 import { isValidChocolateTypeId } from '../src/utils/chocolateTypes';
 
 export interface ContactInquiry {
@@ -128,6 +132,7 @@ const SCHEMA_STATEMENTS = [
     desc_en TEXT DEFAULT '',
     desc_ar TEXT DEFAULT '',
     default_selling_mode TEXT NOT NULL DEFAULT 'box_filling',
+    box_builder_id TEXT,
     image_url TEXT DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0
   )`,
@@ -268,6 +273,7 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
 
       // Live auto-migrations for existing D1 databases
       for (const alterSql of [
+        'ALTER TABLE subcategories ADD COLUMN box_builder_id TEXT',
         'ALTER TABLE products ADD COLUMN piece_weight_grams REAL',
         "ALTER TABLE products ADD COLUMN product_status TEXT NOT NULL DEFAULT 'active'",
         'ALTER TABLE products ADD COLUMN default_chocolate_type TEXT',
@@ -336,11 +342,15 @@ export async function seedCatalogToDatabase(
   }
 
   for (const s of INITIAL_SUBCATEGORIES) {
+    const defaultBuilderId =
+      s.defaultSellingMode === 'box_filling'
+        ? s.boxBuilderId || DEFAULT_SUBCATEGORY_BUILDER_MAP[s.id] || 'builder-chocolate'
+        : null;
     stmts.push(
       db
         .prepare(
-          `INSERT OR REPLACE INTO subcategories (id, category_id, name_en, name_ar, desc_en, desc_ar, default_selling_mode, image_url, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO subcategories (id, category_id, name_en, name_ar, desc_en, desc_ar, default_selling_mode, box_builder_id, image_url, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           s.id,
@@ -350,6 +360,7 @@ export async function seedCatalogToDatabase(
           s.description.en,
           s.description.ar,
           s.defaultSellingMode,
+          defaultBuilderId,
           s.imageUrl,
           s.sortOrder,
         ),
@@ -459,15 +470,25 @@ export async function loadPublicStoreData(
     sortOrder: Number(r.sort_order || 0),
   }));
 
-  const subcategories: Subcategory[] = (subs.results || []).map((r) => ({
-    id: String(r.id),
-    categoryId: String(r.category_id),
-    name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
-    description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
-    defaultSellingMode: (r.default_selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling'),
-    imageUrl: String(r.image_url || ''),
-    sortOrder: Number(r.sort_order || 0),
-  }));
+  const subcategories: Subcategory[] = (subs.results || []).map((r) => {
+    const id = String(r.id);
+    const mode: Subcategory['defaultSellingMode'] =
+      r.default_selling_mode === 'unit_bar' ? 'unit_bar' : 'box_filling';
+    const rawBuilderId = r.box_builder_id ? String(r.box_builder_id) : undefined;
+    return {
+      id,
+      categoryId: String(r.category_id),
+      name: { en: String(r.name_en || ''), ar: String(r.name_ar || '') },
+      description: { en: String(r.desc_en || ''), ar: String(r.desc_ar || '') },
+      defaultSellingMode: mode,
+      boxBuilderId:
+        mode === 'box_filling'
+          ? rawBuilderId || DEFAULT_SUBCATEGORY_BUILDER_MAP[id] || 'builder-chocolate'
+          : undefined,
+      imageUrl: String(r.image_url || ''),
+      sortOrder: Number(r.sort_order || 0),
+    };
+  });
 
   const products: Product[] = (prods.results || [])
     .map((r) => {
@@ -549,6 +570,10 @@ export async function loadPublicStoreData(
         ...parsedSettings,
         adminEmail: normalizeLegacyAdminEmail(parsedSettings.adminEmail),
         notificationEmail: normalizeLegacyNotificationEmail(parsedSettings.notificationEmail),
+        boxBuilders:
+          Array.isArray(parsedSettings.boxBuilders) && parsedSettings.boxBuilders.length > 0
+            ? parsedSettings.boxBuilders
+            : DEFAULT_BOX_BUILDERS,
         chocolateTypePrices: {
           ...INITIAL_SETTINGS.chocolateTypePrices!,
           ...(parsedSettings.chocolateTypePrices || {}),

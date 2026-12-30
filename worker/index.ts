@@ -50,6 +50,11 @@ import type {
   UnitBarOrderItem,
 } from '../src/types';
 import {
+  computeSpecialtySimplifiedBoxPriceUsd,
+  getBoxBuilders,
+  resolveSubcategoryBoxBuilderId,
+} from '../src/utils/boxBuilders';
+import {
   computeSimplifiedBoxPriceUsd,
   getChocolateTypeOption,
   getDefaultChocolateType,
@@ -276,12 +281,13 @@ async function dispatchOrderEmails(
     .map((item) => {
       if (item.type === 'custom_box') {
         if (isSimplifiedBoxItem(item)) {
+          const builderLabel = item.boxBuilderName?.en || 'Assorted Box';
           const boxChoc =
             item.boxChocolateTypeLabel?.en ||
             getChocolateTypeOption(item.boxChocolateType)?.name.en ||
-            'Selected Chocolate';
+            '';
           const flv = item.flavors.map((f) => `<li>${f.nameSnapshot.en}</li>`).join('');
-          return `<div style="margin-bottom:10px"><strong>Assorted Box (${item.targetWeightGrams / 1000} kg · ${boxChoc} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
+          return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams / 1000} kg${boxChoc ? ` · ${boxChoc}` : ''} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
             item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
           }</div>`;
         }
@@ -1240,6 +1246,8 @@ export default {
           );
         }
         const prodMap = new Map(store.products.map((p) => [p.id, p]));
+        const subMap = new Map(store.subcategories.map((s) => [s.id, s]));
+        const allBuilders = getBoxBuilders(store.settings);
         const pkgMap = new Map(store.packagingOptions.map((p) => [p.id, p]));
         const zoneMap = new Map(store.deliveryZones.map((z) => [z.id, z]));
 
@@ -1254,17 +1262,12 @@ export default {
               return json({ error: 'Allowed box sizes are 0.5 kg, 1 kg, 1.5 kg, and 2 kg' }, 400);
             }
 
-            // SIMPLIFIED ASSORTMENT MODE: Box Size + Chocolate Type + Up to 7/12/15/18 Selected Flavors
+            // SIMPLIFIED ASSORTMENT MODE: Box Builder + Box Size + (Optional Chocolate Type) + Up to 7/12/15/18 Flavors
             if (raw.builderMode === 'simplified_flavors') {
-              const chocId = raw.boxChocolateType;
-              if (!chocId || !isValidChocolateTypeId(chocId)) {
-                return json({ error: 'Please select a valid chocolate type for your box' }, 400);
-              }
-              const chocOpt = getChocolateTypeOption(chocId)!;
               const maxFlavors = getMaxFlavorsForBoxGrams(targetGrams);
               const rawFlavors = Array.isArray(raw.flavors) ? raw.flavors : [];
               const seenIds = new Set<string>();
-              const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
+              const matchedProds: Product[] = [];
 
               for (const f of rawFlavors) {
                 if (seenIds.has(f.productId)) continue;
@@ -1279,25 +1282,13 @@ export default {
                   return json({ error: `Unavailable flavor: ${f.productId}` }, 400);
                 }
                 seenIds.add(dbProd.id);
-                verifiedFlavors.push({
-                  productId: dbProd.id,
-                  nameSnapshot: dbProd.name,
-                  chocolateType: chocOpt.id,
-                  chocolateTypeLabel: chocOpt.name,
-                  defaultChocolateType: chocOpt.id,
-                  isChocolateCustomized: false,
-                  pieces: 0,
-                  pieceWeightGrams: Math.max(1, Number(dbProd.pieceWeightGrams || 18)),
-                  grams: 0,
-                  unitPricePer100g: 0,
-                  imageUrl: dbProd.imageUrl,
-                });
+                matchedProds.push(dbProd);
               }
 
-              if (verifiedFlavors.length === 0) {
+              if (matchedProds.length === 0) {
                 return json({ error: 'Please select at least 1 flavor for your box' }, 400);
               }
-              if (verifiedFlavors.length > maxFlavors) {
+              if (matchedProds.length > maxFlavors) {
                 return json(
                   {
                     error: `A ${targetGrams / 1000} kg box allows up to ${maxFlavors} flavors`,
@@ -1306,11 +1297,48 @@ export default {
                 );
               }
 
-              const boxContentsCost = computeSimplifiedBoxPriceUsd(
-                targetGrams,
-                chocOpt.id,
-                store.settings,
-              );
+              // Resolve the assigned Box Builder (explicit or inferred from first flavor's subcategory)
+              const firstSub = subMap.get(matchedProds[0].subcategoryId);
+              const inferredBuilderId = firstSub
+                ? resolveSubcategoryBoxBuilderId(firstSub, allBuilders)
+                : allBuilders[0]?.id;
+              const activeBuilder =
+                allBuilders.find((b) => b.id === raw.boxBuilderId) ||
+                allBuilders.find((b) => b.id === inferredBuilderId) ||
+                allBuilders[0];
+
+              const usesChocTier = activeBuilder ? activeBuilder.usesChocolateTypeTier : true;
+              let chocOpt: ReturnType<typeof getChocolateTypeOption> | undefined;
+              if (usesChocTier) {
+                const chocId = raw.boxChocolateType;
+                if (!chocId || !isValidChocolateTypeId(chocId)) {
+                  return json({ error: 'Please select a valid chocolate type for your box' }, 400);
+                }
+                chocOpt = getChocolateTypeOption(chocId);
+              }
+
+              const verifiedFlavors: CustomBoxOrderItem['flavors'] = matchedProds.map((dbProd) => ({
+                productId: dbProd.id,
+                nameSnapshot: dbProd.name,
+                chocolateType: chocOpt?.id,
+                chocolateTypeLabel: chocOpt?.name,
+                defaultChocolateType: chocOpt?.id,
+                isChocolateCustomized: false,
+                pieces: 0,
+                pieceWeightGrams: Math.max(1, Number(dbProd.pieceWeightGrams || 18)),
+                grams: 0,
+                unitPricePer100g: 0,
+                imageUrl: dbProd.imageUrl,
+              }));
+
+              const boxContentsCost =
+                usesChocTier && chocOpt
+                  ? computeSimplifiedBoxPriceUsd(targetGrams, chocOpt.id, store.settings)
+                  : computeSpecialtySimplifiedBoxPriceUsd(
+                      targetGrams,
+                      matchedProds,
+                      activeBuilder || { fixedPricePerKg: undefined },
+                    );
               const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
               const pkgSurcharge = pkg?.surchargeUsd ?? 0;
               const computedSubtotalUsd = Math.round((boxContentsCost + pkgSurcharge) * 100) / 100;
@@ -1319,9 +1347,11 @@ export default {
               verifiedItems.push({
                 type: 'custom_box',
                 boxId: raw.boxId || `box-${crypto.randomUUID().slice(0, 8)}`,
+                boxBuilderId: activeBuilder?.id,
+                boxBuilderName: activeBuilder?.name,
                 builderMode: 'simplified_flavors',
-                boxChocolateType: chocOpt.id,
-                boxChocolateTypeLabel: chocOpt.name,
+                boxChocolateType: chocOpt?.id,
+                boxChocolateTypeLabel: chocOpt?.name,
                 maxFlavorCount: maxFlavors,
                 targetWeightGrams: targetGrams,
                 actualWeightGrams: targetGrams,
@@ -1400,11 +1430,15 @@ export default {
             const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
             const pkgSurcharge = pkg?.surchargeUsd ?? 0;
             const computedSubtotalUsd = Math.round((boxContentsCost + pkgSurcharge) * 100) / 100;
+            const matchedBuilder =
+              allBuilders.find((b) => b.id === raw.boxBuilderId) || undefined;
             totalWeightGrams += filled;
             itemsSubtotalUsd += computedSubtotalUsd;
             verifiedItems.push({
               type: 'custom_box',
               boxId: raw.boxId || `box-${crypto.randomUUID().slice(0, 8)}`,
+              boxBuilderId: matchedBuilder?.id,
+              boxBuilderName: matchedBuilder?.name,
               targetWeightGrams: targetGrams,
               actualWeightGrams: filled,
               flavors: verifiedFlavors,
@@ -1978,8 +2012,8 @@ export default {
         if (pathname === '/api/admin/subcategories' && method === 'PUT') {
           const s = (await request.json()) as Subcategory;
           await env.DB.prepare(
-            `INSERT OR REPLACE INTO subcategories (id, category_id, name_en, name_ar, desc_en, desc_ar, default_selling_mode, image_url, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT OR REPLACE INTO subcategories (id, category_id, name_en, name_ar, desc_en, desc_ar, default_selling_mode, box_builder_id, image_url, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
             .bind(
               s.id,
@@ -1989,6 +2023,7 @@ export default {
               s.description.en,
               s.description.ar,
               s.defaultSellingMode,
+              s.defaultSellingMode === 'box_filling' ? s.boxBuilderId || null : null,
               s.imageUrl,
               s.sortOrder,
             )

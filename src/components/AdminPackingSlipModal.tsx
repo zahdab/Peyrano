@@ -658,8 +658,8 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         <Package className="w-4 h-4 shrink-0" />
                         <span className="font-extrabold text-sm">
                           {isAr
-                            ? `علبة #${boxIdx + 1} — ${tLoc(item.packagingNameSnapshot, 'ar')}`
-                            : `BOX #${boxIdx + 1} — ${tLoc(item.packagingNameSnapshot, 'en')}`}
+                            ? `علبة #${boxIdx + 1}${item.boxBuilderName ? ` · ${tLoc(item.boxBuilderName, 'ar')}` : ''} — ${tLoc(item.packagingNameSnapshot, 'ar')}`
+                            : `BOX #${boxIdx + 1}${item.boxBuilderName ? ` · ${tLoc(item.boxBuilderName, 'en')}` : ''} — ${tLoc(item.packagingNameSnapshot, 'en')}`}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 text-xs font-extrabold">
@@ -676,13 +676,17 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Simplified Box Chocolate Type Banner */}
-                    {simplified && (boxChocEn || boxChocAr) && (
+                    {/* Simplified Box Chocolate Type or Specialty Banner */}
+                    {simplified && (
                       <div className="px-3.5 py-2 bg-neutral-200 border-b-2 border-black flex flex-wrap items-center justify-between gap-2 text-xs font-black text-black">
                         <span>
-                          {isAr
-                            ? `نوع الشوكولا للعلبة بالكامل: ${boxChocAr}${boxChocEn ? ` (${boxChocEn})` : ''}`
-                            : `CHOCOLATE TYPE FOR ENTIRE BOX: ${boxChocEn}${boxChocAr ? ` (${boxChocAr})` : ''}`}
+                          {boxChocEn || boxChocAr
+                            ? isAr
+                              ? `نوع الشوكولا للعلبة بالكامل: ${boxChocAr}${boxChocEn ? ` (${boxChocEn})` : ''}`
+                              : `CHOCOLATE TYPE FOR ENTIRE BOX: ${boxChocEn}${boxChocAr ? ` (${boxChocAr})` : ''}`
+                            : isAr
+                              ? `نوع العلبة: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'ar') : 'تشكيلة خاصة'}`
+                              : `SPECIALTY BOX: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'en') : 'Assortment'}`}
                         </span>
                         <span className="text-[11px] font-bold">
                           {isAr

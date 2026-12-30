@@ -22,6 +22,12 @@ import type { ChocolateTypeId, CustomBoxFlavorSelection, Product } from '../type
 import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import {
+  computeSpecialtySimplifiedBoxPriceUsd,
+  getBoxBuilders,
+  getBuilderMinPricePerKg,
+  resolveSubcategoryBoxBuilderId,
+} from '../utils/boxBuilders';
+import {
   computeSimplifiedBoxPriceUsd,
   getChocolateTypeOption,
   getChocolateTypePrices,
@@ -33,8 +39,10 @@ import { CardSkeleton } from './Reveal';
 import { SmartImage } from './SmartImage';
 
 interface SimplifiedBoxBuilderProps {
+  initialBuilderId?: string;
   initialSubcategoryId?: string;
   initialWeightKg?: number;
+  onBuilderChange?: (builderId: string) => void;
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
 }
@@ -84,7 +92,11 @@ const BOX_SIZE_CARDS: Array<{
 ];
 
 const FLAVOR_BATCH_SIZE = 16;
-const SIMPLIFIED_DRAFT_KEY = 'peyrano_simplified_box_draft_v1';
+const SIMPLIFIED_DRAFT_PREFIX = 'peyrano_simplified_box_draft_v2_';
+
+function getSimplifiedDraftKey(builderId: string): string {
+  return `${SIMPLIFIED_DRAFT_PREFIX}${builderId}`;
+}
 
 /** 18 distinct high-contrast artisan colors so every flavor slot (#1..#18) has its own visual color code. */
 const FLAVOR_SEGMENT_COLORS = [
@@ -121,9 +133,13 @@ interface SimplifiedDraftState {
   giftMessage: string;
 }
 
-function readSimplifiedDraft(): Partial<SimplifiedDraftState> {
+function readSimplifiedDraft(builderId: string): Partial<SimplifiedDraftState> {
   try {
-    const raw = localStorage.getItem(SIMPLIFIED_DRAFT_KEY);
+    const raw =
+      localStorage.getItem(getSimplifiedDraftKey(builderId)) ||
+      (builderId === 'builder-chocolate'
+        ? localStorage.getItem('peyrano_simplified_box_draft_v1')
+        : null);
     return raw ? (JSON.parse(raw) as Partial<SimplifiedDraftState>) : {};
   } catch {
     return {};
@@ -145,8 +161,10 @@ function normalizeAllowedKg(val?: number): (typeof ALLOWED_BOX_WEIGHTS)[number] 
 }
 
 export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
+  initialBuilderId,
   initialSubcategoryId,
   initialWeightKg,
+  onBuilderChange,
   onSubcategoryChange,
   onBoxAdded,
 }) => {
@@ -155,7 +173,61 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const showPrices = data.settings.showPrices;
   const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
-  const initialDraft = useMemo(() => readSimplifiedDraft(), []);
+  const allBoxFillProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
+    [data.products],
+  );
+  const configuredBuilders = useMemo(() => getBoxBuilders(data.settings), [data.settings]);
+  const builderItemCounts = useMemo(() => {
+    const prodCountBySub = new Map<string, number>();
+    for (const p of allBoxFillProducts) {
+      prodCountBySub.set(p.subcategoryId, (prodCountBySub.get(p.subcategoryId) || 0) + 1);
+    }
+    const counts = new Map<string, number>();
+    for (const s of data.subcategories) {
+      const bId = resolveSubcategoryBoxBuilderId(s, configuredBuilders);
+      if (bId && (prodCountBySub.get(s.id) || 0) > 0) {
+        counts.set(bId, (counts.get(bId) || 0) + (prodCountBySub.get(s.id) || 0));
+      }
+    }
+    return counts;
+  }, [configuredBuilders, data.subcategories, allBoxFillProducts]);
+
+  const visibleBuilders = useMemo(() => {
+    const filtered = configuredBuilders.filter(
+      (b) => b.active !== false && (builderItemCounts.get(b.id) || 0) > 0,
+    );
+    return filtered.length > 0 ? filtered : configuredBuilders;
+  }, [configuredBuilders, builderItemCounts]);
+
+  const resolveInitialBuilderId = (): string => {
+    if (initialBuilderId) {
+      const match = visibleBuilders.find(
+        (b) => b.id === initialBuilderId || b.slug === initialBuilderId,
+      );
+      if (match) return match.id;
+    }
+    if (initialSubcategoryId) {
+      const sub = data.subcategories.find((s) => s.id === initialSubcategoryId);
+      if (sub) {
+        const bId = resolveSubcategoryBoxBuilderId(sub, configuredBuilders);
+        if (bId && visibleBuilders.some((b) => b.id === bId)) return bId;
+      }
+    }
+    return visibleBuilders[0]?.id || 'builder-chocolate';
+  };
+
+  const [activeBuilderId, setActiveBuilderId] = useState<string>(() => resolveInitialBuilderId());
+  const activeBuilder = useMemo(
+    () =>
+      visibleBuilders.find((b) => b.id === activeBuilderId) ||
+      visibleBuilders[0] ||
+      configuredBuilders[0],
+    [visibleBuilders, configuredBuilders, activeBuilderId],
+  );
+  const usesChocolateTypeTier = Boolean(activeBuilder?.usesChocolateTypeTier);
+
+  const initialDraft = useMemo(() => readSimplifiedDraft(activeBuilderId), [activeBuilderId]);
   const [targetKg, setTargetKg] = useState<(typeof ALLOWED_BOX_WEIGHTS)[number]>(() =>
     normalizeAllowedKg(initialWeightKg ?? initialDraft.targetKg),
   );
@@ -193,6 +265,34 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const chocPrices = useMemo(() => getChocolateTypePrices(data.settings), [data.settings]);
   const activeChocOpt = getChocolateTypeOption(chocolateType) || getChocolateTypeOption('belgian_milk')!;
 
+  const loadDraftForBuilder = (builderId: string) => {
+    const d = readSimplifiedDraft(builderId);
+    if (d.targetKg) setTargetKg(normalizeAllowedKg(d.targetKg));
+    if (
+      d.chocolateType &&
+      SIMPLIFIED_CHOCOLATE_TYPE_IDS.includes(d.chocolateType) &&
+      isValidChocolateTypeId(d.chocolateType)
+    ) {
+      setChocolateType(d.chocolateType);
+    }
+    setSelectedFlavorIds(Array.isArray(d.selectedFlavorIds) ? d.selectedFlavorIds : []);
+    if (d.packagingId) setPackagingId(d.packagingId);
+    setIsGift(Boolean(d.isGift));
+    setGiftMessage(d.giftMessage || '');
+    setPreviewPinned(false);
+    setPreviewHovering(false);
+    setActiveFlavorId(null);
+  };
+
+  useEffect(() => {
+    const resolved = resolveInitialBuilderId();
+    if (resolved !== activeBuilderId && (initialBuilderId || initialSubcategoryId)) {
+      setActiveBuilderId(resolved);
+      loadDraftForBuilder(resolved);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialBuilderId, initialSubcategoryId]);
+
   useEffect(() => {
     setSelectedSub(initialSubcategoryId || 'all');
   }, [initialSubcategoryId]);
@@ -213,11 +313,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         isGift,
         giftMessage,
       };
-      localStorage.setItem(SIMPLIFIED_DRAFT_KEY, JSON.stringify(draft));
+      localStorage.setItem(getSimplifiedDraftKey(activeBuilder.id), JSON.stringify(draft));
     } catch {
       // ignore storage quota errors
     }
-  }, [targetKg, chocolateType, selectedFlavorIds, packagingId, isGift, giftMessage]);
+  }, [activeBuilder.id, targetKg, chocolateType, selectedFlavorIds, packagingId, isGift, giftMessage]);
 
   useEffect(() => {
     if (!justAddedToast) return;
@@ -245,17 +345,36 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     [cart],
   );
 
-  const allBoxProducts = useMemo(
-    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
-    [data.products],
+  const boxSubcategories = useMemo(() => {
+    const activeSubIds = new Set(allBoxFillProducts.map((p) => p.subcategoryId));
+    return data.subcategories
+      .filter(
+        (s) =>
+          s.defaultSellingMode === 'box_filling' &&
+          activeSubIds.has(s.id) &&
+          resolveSubcategoryBoxBuilderId(s, configuredBuilders) === activeBuilder.id,
+      )
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [data.subcategories, allBoxFillProducts, configuredBuilders, activeBuilder.id]);
+
+  const builderSubIdSet = useMemo(
+    () => new Set(boxSubcategories.map((s) => s.id)),
+    [boxSubcategories],
   );
 
-  const boxSubcategories = useMemo(() => {
-    const activeSubIds = new Set(allBoxProducts.map((p) => p.subcategoryId));
-    return data.subcategories
-      .filter((s) => s.defaultSellingMode === 'box_filling' && activeSubIds.has(s.id))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [data.subcategories, allBoxProducts]);
+  const allBoxProducts = useMemo(
+    () => allBoxFillProducts.filter((p) => builderSubIdSet.has(p.subcategoryId)),
+    [allBoxFillProducts, builderSubIdSet],
+  );
+
+  const handleSwitchBuilder = (builderId: string) => {
+    if (builderId === activeBuilder.id) return;
+    setActiveBuilderId(builderId);
+    setSelectedSub('all');
+    setSearchQuery('');
+    loadDraftForBuilder(builderId);
+    onBuilderChange?.(builderId);
+  };
 
   const prodById = useMemo(
     () => new Map(allBoxProducts.map((p) => [p.id, p])),
@@ -371,19 +490,29 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
 
   const selectedPackaging =
     data.packagingOptions.find((p) => p.id === packagingId) || data.packagingOptions[0];
-  const boxContentsPriceUsd = computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings);
+  const boxContentsPriceUsd = usesChocolateTypeTier
+    ? computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings)
+    : computeSpecialtySimplifiedBoxPriceUsd(
+        targetGrams,
+        selectedProducts,
+        activeBuilder,
+        allBoxProducts,
+      );
   const packagingSurchargeUsd = selectedPackaging?.surchargeUsd ?? 0;
   const totalBoxUsd = Math.round((boxContentsPriceUsd + packagingSurchargeUsd) * 100) / 100;
-  const minBoxStartPrice = (grams: number) => {
-    const lowestKgRate = Math.min(
-      chocPrices.special_milk,
-      chocPrices.special_dark,
-      chocPrices.special_white,
-      chocPrices.peyrano_milk,
-      chocPrices.belgian_milk,
-    );
-    return Math.round((grams / 1000) * lowestKgRate * 100) / 100;
-  };
+  const minKgRate = useMemo(() => {
+    if (usesChocolateTypeTier) {
+      return Math.min(
+        chocPrices.special_milk,
+        chocPrices.special_dark,
+        chocPrices.special_white,
+        chocPrices.peyrano_milk,
+        chocPrices.belgian_milk,
+      );
+    }
+    return getBuilderMinPricePerKg(activeBuilder, allBoxProducts);
+  }, [usesChocolateTypeTier, chocPrices, activeBuilder, allBoxProducts]);
+  const minBoxStartPrice = (grams: number) => Math.round((grams / 1000) * minKgRate * 100) / 100;
 
   const canCheckout = validSelectedIds.length > 0;
   const isAtLimit = validSelectedIds.length >= maxFlavors;
@@ -427,23 +556,25 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     const flavors: CustomBoxFlavorSelection[] = selectedProducts.map((prod) => ({
       productId: prod.id,
       nameSnapshot: prod.name,
-      chocolateType: activeChocOpt.id,
-      chocolateTypeLabel: activeChocOpt.name,
-      defaultChocolateType: activeChocOpt.id,
+      chocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
+      chocolateTypeLabel: usesChocolateTypeTier ? activeChocOpt.name : undefined,
+      defaultChocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
       isChocolateCustomized: false,
       pieces: 0,
       pieceWeightGrams: prod.pieceWeightGrams ?? 18,
       grams: 0,
-      unitPricePer100g: 0,
+      unitPricePer100g: usesChocolateTypeTier ? 0 : Math.round(((prod.pricePerKg ?? 0) / 10) * 100) / 100,
       imageUrl: prod.imageUrl,
     }));
 
     return {
       type: 'custom_box' as const,
       boxId: `box-${Date.now().toString(36)}`,
+      boxBuilderId: activeBuilder.id,
+      boxBuilderName: activeBuilder.name,
       builderMode: 'simplified_flavors' as const,
-      boxChocolateType: activeChocOpt.id,
-      boxChocolateTypeLabel: activeChocOpt.name,
+      boxChocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
+      boxChocolateTypeLabel: usesChocolateTypeTier ? activeChocOpt.name : undefined,
       maxFlavorCount: maxFlavors,
       targetWeightGrams: targetGrams,
       actualWeightGrams: targetGrams,
@@ -468,7 +599,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     setPreviewHovering(false);
     setActiveFlavorId(null);
     try {
-      localStorage.removeItem(SIMPLIFIED_DRAFT_KEY);
+      localStorage.removeItem(getSimplifiedDraftKey(activeBuilder.id));
     } catch {
       // ignore
     }
@@ -527,16 +658,22 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
             <Sparkles className="w-3.5 h-3.5" />
             <span>
-              {isAr ? 'تصميم سهل بـ 3 خطوات' : 'Easy 3-Step Box Builder'}
+              {usesChocolateTypeTier
+                ? isAr
+                  ? 'تصميم سهل بـ 3 خطوات'
+                  : 'Easy 3-Step Box Builder'
+                : isAr
+                  ? 'تصميم سهل بخطوتين'
+                  : 'Easy 2-Step Specialty Box Builder'}
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-4xl font-semibold text-[var(--ink-primary)] tracking-tight">
-            {isAr ? 'صمّم علبة الشوكولا الخاصة بك' : 'Build Your Custom Chocolate Box'}
+            {isAr
+              ? `صمّم ${tLoc(activeBuilder.name, 'ar')}`
+              : `Build Your ${tLoc(activeBuilder.name, 'en')}`}
           </h1>
           <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed">
-            {isAr
-              ? 'اختر حجم العلبة ونوع الشوكولا، ثم حدّد نكهاتك المفضلة — ونحن ننسّقها لك بتوازن مثالي.'
-              : 'Choose your box size, pick your chocolate type, and tap your favorite flavors — we pack a balanced assortment for you.'}
+            {tLoc(activeBuilder.description, lang)}
           </p>
         </div>
 
@@ -551,6 +688,59 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           </div>
         )}
       </div>
+
+      {/* BOX BUILDER SWITCHER STRIP */}
+      {visibleBuilders.length > 1 && (
+        <section
+          aria-label={isAr ? 'اختر نوع العلبة' : 'Choose Box Builder'}
+          className="space-y-2"
+        >
+          <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+            {isAr ? 'اختر قسم العلبة التي تريد تصميمها:' : 'Choose which type of box you want to build:'}
+          </p>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {visibleBuilders.map((builder) => {
+              const isSelectedBuilder = builder.id === activeBuilder.id;
+              const itemCount = builderItemCounts.get(builder.id) || 0;
+              return (
+                <button
+                  key={builder.id}
+                  type="button"
+                  onClick={() => handleSwitchBuilder(builder.id)}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-2xl border-2 text-start transition cursor-pointer ${
+                    isSelectedBuilder
+                      ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md ring-1 ring-[#D9AA5C]/60'
+                      : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-xl overflow-hidden bg-white shrink-0 border border-black/15">
+                    <SmartImage
+                      src={builder.imageUrl}
+                      alt={tLoc(builder.name, lang)}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs sm:text-sm font-extrabold leading-tight truncate">
+                      {tLoc(builder.shortName || builder.name, lang)}
+                    </p>
+                    <p
+                      className={`text-[10px] font-semibold mt-0.5 truncate ${
+                        isSelectedBuilder ? 'text-[#E5C282]' : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {isAr ? `${itemCount} صنف متاح` : `${itemCount} varieties`}
+                    </p>
+                  </div>
+                  {isSelectedBuilder && (
+                    <Check className="w-4 h-4 text-[#E5C282] shrink-0 stroke-[3]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Catalogue-Only Banner */}
       {catalogOnly && (
@@ -689,8 +879,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       </section>
 
       {/* ================================================================= */}
-      {/* STEP 2: CHOOSE CHOCOLATE TYPE (Live Price Per Selected Box)        */}
+      {/* STEP 2: CHOOSE CHOCOLATE TYPE (ONLY FOR CHOCOLATE-TIER BUILDERS)   */}
       {/* ================================================================= */}
+      {usesChocolateTypeTier && (
       <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -825,6 +1016,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           })}
         </div>
       </section>
+      )}
 
       {/* ================================================================= */}
       {/* STICKY VISUAL BOX COMPOSITION BAR (100% FILLED & COLOR-CODED)     */}
@@ -851,11 +1043,16 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 </span>
               </span>
               <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-soft)] text-[11px] font-bold text-[var(--ink-primary)]">
-                <span
-                  className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
-                  style={{ backgroundColor: activeChocOpt.swatch }}
-                />
-                {formatWeight(targetGrams, lang)} · {tLoc(activeChocOpt.shortName, lang)}
+                {usesChocolateTypeTier && (
+                  <span
+                    className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
+                    style={{ backgroundColor: activeChocOpt.swatch }}
+                  />
+                )}
+                {formatWeight(targetGrams, lang)} ·{' '}
+                {usesChocolateTypeTier
+                  ? tLoc(activeChocOpt.shortName, lang)
+                  : tLoc(activeBuilder.shortName || activeBuilder.name, lang)}
               </span>
               {selectedProducts.length > 0 && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[10px] sm:text-[11px] font-bold text-[var(--ink-primary)]">
@@ -1000,8 +1197,8 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                   <Package className="w-4 h-4 text-[var(--accent)] shrink-0" />
                   <span className="text-xs font-extrabold text-[var(--ink-primary)] truncate">
                     {isAr
-                      ? `معاينة محتوى علبة ${formatWeight(targetGrams, 'ar')} (${tLoc(activeChocOpt.shortName, 'ar')})`
-                      : `Inside Your ${formatWeight(targetGrams, 'en')} Box (${tLoc(activeChocOpt.shortName, 'en')})`}
+                      ? `معاينة محتوى علبة ${formatWeight(targetGrams, 'ar')} (${usesChocolateTypeTier ? tLoc(activeChocOpt.shortName, 'ar') : tLoc(activeBuilder.shortName || activeBuilder.name, 'ar')})`
+                      : `Inside Your ${formatWeight(targetGrams, 'en')} Box (${usesChocolateTypeTier ? tLoc(activeChocOpt.shortName, 'en') : tLoc(activeBuilder.shortName || activeBuilder.name, 'en')})`}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1058,13 +1255,19 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--bg-soft)] text-[var(--ink-primary)]">
                       ~{sharePct}% · ~{formatWeight(approxGramsPerFlavor, lang)}
                     </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
-                      <span
-                        className="w-2 h-2 rounded-full ring-1 ring-[#E5C282]"
-                        style={{ backgroundColor: activeChocOpt.swatch }}
-                      />
-                      {tLoc(activeChocOpt.shortName, lang)}
-                    </span>
+                    {usesChocolateTypeTier ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                        <span
+                          className="w-2 h-2 rounded-full ring-1 ring-[#E5C282]"
+                          style={{ backgroundColor: activeChocOpt.swatch }}
+                        />
+                        {tLoc(activeChocOpt.shortName, lang)}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                        {tLoc(activeBuilder.shortName || activeBuilder.name, lang)}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] leading-snug truncate">
                     {tLoc(focusedProduct.name, lang)}
@@ -1152,7 +1355,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
-              3
+              {usesChocolateTypeTier ? 3 : 2}
             </span>
             <div>
               <h2 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)]">
@@ -1162,8 +1365,8 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
               </h2>
               <p className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
                 {isAr
-                  ? 'اضغط على أي قطعة لإضافتها أو إزالتها — بدون حساب غرامات أو قطع'
-                  : 'Tap any chocolate to include it in your box — no counting grams or pieces'}
+                  ? 'اضغط على أي صنف لإضافته أو إزالته — بدون حساب غرامات أو قطع'
+                  : 'Tap any item to include it in your box — no counting grams or pieces'}
               </p>
             </div>
           </div>
@@ -1303,6 +1506,14 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                           {prod.skuCode}
                         </span>
                       )}
+                      {!usesChocolateTypeTier && showPrices && !activeBuilder.fixedPricePerKg && Boolean(prod.pricePerKg) && (
+                        <span
+                          className="absolute bottom-2 end-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#180E09]/85 text-[#E5C282] backdrop-blur-xs"
+                          dir="ltr"
+                        >
+                          {formatUsd(prod.pricePerKg ?? 0)}/kg
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2">
@@ -1415,7 +1626,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                   {isAr ? 'الخطوة الأخيرة · التغليف والإهداء' : 'Final Step · Box & Gift Note'}
                 </p>
                 <h3 className="font-display text-lg sm:text-xl font-semibold">
-                  {formatWeight(targetGrams, lang)} · {tLoc(activeChocOpt.name, lang)}
+                  {formatWeight(targetGrams, lang)} ·{' '}
+                  {usesChocolateTypeTier
+                    ? tLoc(activeChocOpt.name, lang)
+                    : tLoc(activeBuilder.name, lang)}
                 </h3>
                 <p className="text-xs text-[#EEDEC8]/80">
                   {isAr

@@ -26,6 +26,10 @@ import {
   tLoc,
 } from '../utils/calculations';
 import {
+  getBoxBuilders,
+  resolveSubcategoryBoxBuilderId,
+} from '../utils/boxBuilders';
+import {
   getChocolateTypeOption,
   getDefaultChocolateType,
   getEffectivePricePerKg,
@@ -34,7 +38,7 @@ import {
 import { SmartImage } from './SmartImage';
 
 interface StorefrontProps {
-  onStartBoxBuilder: (subcategoryId?: string, weightKg?: number) => void;
+  onStartBoxBuilder: (subcategoryId?: string, weightKg?: number, builderId?: string) => void;
   onOpenFullCatalog: (subcategoryId?: string) => void;
   onOpenAbout: () => void;
   onOpenContact: () => void;
@@ -97,6 +101,16 @@ export const Storefront: React.FC<StorefrontProps> = ({
         .sort((a, b) => a.sortOrder - b.sortOrder),
     [data.subcategories, productCountBySub],
   );
+
+  const secondaryBoxBuilders = useMemo(() => {
+    const builders = getBoxBuilders(data.settings).filter((b) => b.active !== false);
+    const activeBuilderIds = new Set<string>();
+    for (const s of allBoxSubcategories) {
+      const bId = resolveSubcategoryBoxBuilderId(s, builders);
+      if (bId) activeBuilderIds.add(bId);
+    }
+    return builders.slice(1).filter((b) => activeBuilderIds.has(b.id));
+  }, [data.settings, allBoxSubcategories]);
 
   const featuredCollections = useMemo(() => {
     const picked = FEATURED_COLLECTION_IDS.map((id) =>
@@ -507,30 +521,53 @@ export const Storefront: React.FC<StorefrontProps> = ({
             ))}
           </div>
 
-          {/* Slim Secondary Shortcuts */}
+          {/* Slim Secondary Shortcuts: Dedicated Specialty Box Builders */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            <button
-              type="button"
-              onClick={() =>
-                catalogOnly ? onOpenFullCatalog('sub-dates') : onStartBoxBuilder('sub-dates')
-              }
-              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
-            >
-              <span>{isAr ? 'تمور محشوة وملبن وملبّس' : 'Stuffed Dates, Malban & Mlabbas'}</span>
-            </button>
+            {!catalogOnly &&
+              secondaryBoxBuilders.map((builder) => (
+                <button
+                  key={builder.id}
+                  type="button"
+                  onClick={() => onStartBoxBuilder(undefined, undefined, builder.id)}
+                  className="shrink-0 inline-flex items-center gap-2 ps-1.5 pe-3.5 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer shadow-2xs"
+                >
+                  <span className="w-6 h-6 rounded-full overflow-hidden bg-white border border-black/10 shrink-0">
+                    <SmartImage
+                      src={builder.imageUrl}
+                      alt={tLoc(builder.name, lang)}
+                      className="w-full h-full object-cover"
+                    />
+                  </span>
+                  <span>
+                    {isAr
+                      ? `صمّم ${tLoc(builder.shortName || builder.name, 'ar')}`
+                      : `Build ${tLoc(builder.shortName || builder.name, 'en')}`}
+                  </span>
+                  <ArrowIcon className="w-3 h-3 text-[var(--accent)]" />
+                </button>
+              ))}
             {catalogOnly && (
-              <button
-                type="button"
-                onClick={() => onOpenFullCatalog()}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>
-                  {isAr
-                    ? `تصفح الكتالوج الكامل (${data.products.length})`
-                    : `Browse Full Catalog (${data.products.length})`}
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenFullCatalog('sub-dates')}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
+                >
+                  <span>{isAr ? 'تمور محشوة وملبن وملبّس' : 'Stuffed Dates, Malban & Mlabbas'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenFullCatalog()}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-bold text-[var(--ink-primary)] transition cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>
+                    {isAr
+                      ? `تصفح الكتالوج الكامل (${data.products.length})`
+                      : `Browse Full Catalog (${data.products.length})`}
+                  </span>
+                </button>
+              </>
             )}
           </div>
         </div>
