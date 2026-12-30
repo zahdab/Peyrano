@@ -676,23 +676,29 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Simplified Box Chocolate Type or Specialty Banner */}
-                    {simplified && (
+                    {/* Simplified Box Chocolate Type, Quality Grade, or Specialty Banner */}
+                    {(simplified || item.boxQualityTierLabel) && (
                       <div className="px-3.5 py-2 bg-neutral-200 border-b-2 border-black flex flex-wrap items-center justify-between gap-2 text-xs font-black text-black">
                         <span>
                           {boxChocEn || boxChocAr
                             ? isAr
                               ? `نوع الشوكولا للعلبة بالكامل: ${boxChocAr}${boxChocEn ? ` (${boxChocEn})` : ''}`
                               : `CHOCOLATE TYPE FOR ENTIRE BOX: ${boxChocEn}${boxChocAr ? ` (${boxChocAr})` : ''}`
-                            : isAr
-                              ? `نوع العلبة: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'ar') : 'تشكيلة خاصة'}`
-                              : `SPECIALTY BOX: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'en') : 'Assortment'}`}
+                            : item.boxQualityTierLabel
+                              ? isAr
+                                ? `درجة الجودة للعلبة بالكامل: ${item.boxQualityTierLabel.ar}${item.boxQualityTierLabel.en ? ` (${item.boxQualityTierLabel.en})` : ''}`
+                                : `QUALITY GRADE FOR ENTIRE BOX: ${item.boxQualityTierLabel.en}${item.boxQualityTierLabel.ar ? ` (${item.boxQualityTierLabel.ar})` : ''}`
+                              : isAr
+                                ? `نوع العلبة: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'ar') : 'تشكيلة خاصة'}`
+                                : `SPECIALTY BOX: ${item.boxBuilderName ? tLoc(item.boxBuilderName, 'en') : 'Assortment'}`}
                         </span>
-                        <span className="text-[11px] font-bold">
-                          {isAr
-                            ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
-                            : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
-                        </span>
+                        {simplified && (
+                          <span className="text-[11px] font-bold">
+                            {isAr
+                              ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
+                              : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
+                          </span>
+                        )}
                       </div>
                     )}
 

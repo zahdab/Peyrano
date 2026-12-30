@@ -709,8 +709,8 @@ export const PublicPackingFormPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Simplified Assortment Box: Prominent Box-Level Chocolate Type or Specialty Banner */}
-              {simplified && (
+              {/* Simplified Assortment Box: Prominent Box-Level Chocolate Type, Quality Grade, or Specialty Banner */}
+              {(simplified || item.boxQualityTierLabel) && (
                 <div className="px-4 py-3 bg-[#FAF4EC] border-b border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs text-[#180E09]">
                   <span className="inline-flex items-center gap-2 font-black">
                     {boxChocOpt && (
@@ -724,18 +724,24 @@ export const PublicPackingFormPage: React.FC = () => {
                         ? isAr
                           ? `نوع الشوكولا للعلبة بالكامل: ${boxChocName}`
                           : `Use Chocolate Type for Entire Box: ${boxChocName}`
-                        : item.boxBuilderName
-                          ? tLoc(item.boxBuilderName, lang)
-                          : isAr
-                            ? 'تشكيلة خاصة'
-                            : 'Specialty Box Assortment'}
+                        : item.boxQualityTierLabel
+                          ? isAr
+                            ? `درجة الجودة للعلبة بالكامل: ${tLoc(item.boxQualityTierLabel, 'ar')}`
+                            : `Quality Grade for Entire Box: ${tLoc(item.boxQualityTierLabel, 'en')}`
+                          : item.boxBuilderName
+                            ? tLoc(item.boxBuilderName, lang)
+                            : isAr
+                              ? 'تشكيلة خاصة'
+                              : 'Specialty Box Assortment'}
                     </span>
                   </span>
-                  <span className="font-bold text-[#7A511D]">
-                    {isAr
-                      ? `توزيع متوازن لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
-                      : `Balanced fill to ${formatWeight(item.targetWeightGrams, 'en')}`}
-                  </span>
+                  {simplified && (
+                    <span className="font-bold text-[#7A511D]">
+                      {isAr
+                        ? `توزيع متوازن لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
+                        : `Balanced fill to ${formatWeight(item.targetWeightGrams, 'en')}`}
+                    </span>
+                  )}
                 </div>
               )}
 

@@ -52,6 +52,7 @@ import type {
 import {
   computeSpecialtySimplifiedBoxPriceUsd,
   getBoxBuilders,
+  resolveBoxQualityTier,
   resolveSubcategoryBoxBuilderId,
 } from '../src/utils/boxBuilders';
 import {
@@ -280,14 +281,15 @@ async function dispatchOrderEmails(
   const itemsHtml = order.items
     .map((item) => {
       if (item.type === 'custom_box') {
+        const builderLabel = item.boxBuilderName?.en || 'Assorted Box';
+        const qualityTag = item.boxQualityTierLabel?.en ? ` · ${item.boxQualityTierLabel.en}` : '';
         if (isSimplifiedBoxItem(item)) {
-          const builderLabel = item.boxBuilderName?.en || 'Assorted Box';
           const boxChoc =
             item.boxChocolateTypeLabel?.en ||
             getChocolateTypeOption(item.boxChocolateType)?.name.en ||
             '';
           const flv = item.flavors.map((f) => `<li>${f.nameSnapshot.en}</li>`).join('');
-          return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams / 1000} kg${boxChoc ? ` · ${boxChoc}` : ''} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
+          return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams / 1000} kg${boxChoc ? ` · ${boxChoc}` : ''}${qualityTag} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
             item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
           }</div>`;
         }
@@ -298,7 +300,7 @@ async function dispatchOrderEmails(
             return `<li>${pcsTag}${f.grams}g &times; ${f.nameSnapshot.en}${chocTag}</li>`;
           })
           .join('');
-        return `<div style="margin-bottom:10px"><strong>Custom Box (${item.targetWeightGrams}g)</strong><ul>${flv}</ul>${
+        return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams}g${qualityTag})</strong><ul>${flv}</ul>${
           item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
         }</div>`;
       }
@@ -1316,6 +1318,9 @@ export default {
                 }
                 chocOpt = getChocolateTypeOption(chocId);
               }
+              const selectedQualityTier = usesChocTier
+                ? undefined
+                : resolveBoxQualityTier(activeBuilder, raw.boxQualityTierId);
 
               const verifiedFlavors: CustomBoxOrderItem['flavors'] = matchedProds.map((dbProd) => ({
                 productId: dbProd.id,
@@ -1337,7 +1342,9 @@ export default {
                   : computeSpecialtySimplifiedBoxPriceUsd(
                       targetGrams,
                       matchedProds,
-                      activeBuilder || { fixedPricePerKg: undefined },
+                      activeBuilder || { usesChocolateTypeTier: false, fixedPricePerKg: undefined },
+                      undefined,
+                      selectedQualityTier?.id,
                     );
               const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
               const pkgSurcharge = pkg?.surchargeUsd ?? 0;
@@ -1352,6 +1359,8 @@ export default {
                 builderMode: 'simplified_flavors',
                 boxChocolateType: chocOpt?.id,
                 boxChocolateTypeLabel: chocOpt?.name,
+                boxQualityTierId: selectedQualityTier?.id,
+                boxQualityTierLabel: selectedQualityTier?.name,
                 maxFlavorCount: maxFlavors,
                 targetWeightGrams: targetGrams,
                 actualWeightGrams: targetGrams,
@@ -1365,6 +1374,16 @@ export default {
               });
               continue;
             }
+
+            const firstPwProd = (raw.flavors || []).length > 0 ? prodMap.get(raw.flavors[0].productId) : undefined;
+            const firstPwSub = firstPwProd ? subMap.get(firstPwProd.subcategoryId) : undefined;
+            const inferredPwBuilderId = firstPwSub
+              ? resolveSubcategoryBoxBuilderId(firstPwSub, allBuilders)
+              : undefined;
+            const matchedBuilder =
+              allBuilders.find((b) => b.id === raw.boxBuilderId) ||
+              (inferredPwBuilderId ? allBuilders.find((b) => b.id === inferredPwBuilderId) : undefined);
+            const matchedQualityTier = resolveBoxQualityTier(matchedBuilder, raw.boxQualityTierId);
 
             const verifiedFlavors: CustomBoxOrderItem['flavors'] = [];
             let filled = 0;
@@ -1396,11 +1415,13 @@ export default {
               const chocOpt =
                 getChocolateTypeOption(f.chocolateType) ||
                 (defaultChocId ? getChocolateTypeOption(defaultChocId) : undefined);
-              const effectivePricePerKg = getEffectivePricePerKg(
-                dbProd,
-                store.settings,
-                chocOpt?.id,
-              );
+              const effectivePricePerKg = matchedQualityTier
+                ? matchedQualityTier.pricePerKg
+                : getEffectivePricePerKg(
+                    dbProd,
+                    store.settings,
+                    chocOpt?.id,
+                  );
               const unitPricePer100g = effectivePricePerKg / 10;
               filled += actualGrams;
               boxContentsCost += unitPricePer100g * (actualGrams / 100);
@@ -1430,8 +1451,6 @@ export default {
             const pkg = pkgMap.get(raw.packagingId) || store.packagingOptions[0];
             const pkgSurcharge = pkg?.surchargeUsd ?? 0;
             const computedSubtotalUsd = Math.round((boxContentsCost + pkgSurcharge) * 100) / 100;
-            const matchedBuilder =
-              allBuilders.find((b) => b.id === raw.boxBuilderId) || undefined;
             totalWeightGrams += filled;
             itemsSubtotalUsd += computedSubtotalUsd;
             verifiedItems.push({
@@ -1439,6 +1458,8 @@ export default {
               boxId: raw.boxId || `box-${crypto.randomUUID().slice(0, 8)}`,
               boxBuilderId: matchedBuilder?.id,
               boxBuilderName: matchedBuilder?.name,
+              boxQualityTierId: matchedQualityTier?.id,
+              boxQualityTierLabel: matchedQualityTier?.name,
               targetWeightGrams: targetGrams,
               actualWeightGrams: filled,
               flavors: verifiedFlavors,

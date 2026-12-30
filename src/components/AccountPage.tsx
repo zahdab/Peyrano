@@ -321,6 +321,11 @@ export const AccountPage: React.FC = () => {
                           {boxChocName}
                         </span>
                       )}
+                      {item.boxQualityTierLabel && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#180E09] text-[#E5C282] text-[10px] font-extrabold">
+                          {tLoc(item.boxQualityTierLabel, lang)}
+                        </span>
+                      )}
                     </span>
                     {!order.placedWithPricesHidden && (
                       <span className="font-bold text-[var(--ink-secondary)]" dir="ltr">

@@ -35,6 +35,8 @@ import {
 } from '../utils/calculations';
 import {
   getBoxBuilders,
+  getBuilderQualityTiers,
+  resolveBoxQualityTier,
   resolveSubcategoryBoxBuilderId,
 } from '../utils/boxBuilders';
 import {
@@ -183,6 +185,12 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       visibleBuilders[0] ||
       configuredBuilders[0],
     [visibleBuilders, configuredBuilders, activeBuilderId],
+  );
+  const qualityTiers = useMemo(() => getBuilderQualityTiers(activeBuilder), [activeBuilder]);
+  const [qualityTierId, setQualityTierId] = useState<string>(() => qualityTiers[0]?.id || 'premium');
+  const activeQualityTier = useMemo(
+    () => resolveBoxQualityTier(activeBuilder, qualityTierId),
+    [activeBuilder, qualityTierId],
   );
 
   useEffect(() => {
@@ -350,7 +358,9 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       const defaultChocId = supportsChocolateTypeSelection(prod)
         ? getDefaultChocolateType(prod)
         : undefined;
-      const effectiveKgPrice = getEffectivePricePerKg(prod, data.settings, chocOpt?.id);
+      const effectiveKgPrice = activeQualityTier
+        ? activeQualityTier.pricePerKg
+        : getEffectivePricePerKg(prod, data.settings, chocOpt?.id);
       list.push({
         productId,
         nameSnapshot: prod.name,
@@ -368,7 +378,7 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       });
     }
     return list;
-  }, [allocations, data.products, data.settings]);
+  }, [allocations, data.products, data.settings, activeQualityTier]);
 
   const filledGrams = useMemo(
     () => selectedFlavors.reduce((sum, f) => sum + f.grams, 0),
@@ -500,6 +510,8 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       boxId: `box-${Date.now().toString(36)}`,
       boxBuilderId: activeBuilder.id,
       boxBuilderName: activeBuilder.name,
+      boxQualityTierId: activeQualityTier?.id,
+      boxQualityTierLabel: activeQualityTier?.name,
       targetWeightGrams: targetGrams,
       actualWeightGrams: filledGrams,
       flavors: selectedFlavors,
@@ -804,6 +816,64 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* OPTIONAL QUALITY GRADE PICKER (E.G. PREMIUM vs NORMAL FOR MALBAN)     */}
+      {/* ===================================================================== */}
+      {qualityTiers.length > 0 && activeQualityTier && (
+        <section className="atelier-card rounded-2xl p-4 sm:p-5 border border-[var(--accent)]/40 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-[var(--ink-primary)]">
+                {lang === 'ar' ? 'اختر درجة الجودة' : 'Choose Quality Grade'}
+              </h2>
+              <p className="text-xs text-[var(--ink-muted)]">
+                {lang === 'ar'
+                  ? 'اختر بين الجودة الفاخرة أو العادية لتسعير وتحضير العلبة'
+                  : 'Select Premium or Normal quality for pricing & preparation'}
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-[#180E09] text-[#E5C282] text-xs font-extrabold">
+              {tLoc(activeQualityTier.name, lang)}
+              {showPrices ? ` · $${activeQualityTier.pricePerKg}/kg` : ''}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {qualityTiers.map((tier) => {
+              const selected = tier.id === activeQualityTier.id;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  onClick={() => setQualityTierId(tier.id)}
+                  className={`p-3.5 rounded-xl border-2 text-start flex items-center justify-between gap-3 transition cursor-pointer ${
+                    selected
+                      ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-sm'
+                      : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-extrabold flex items-center gap-1.5">
+                      <span>{tLoc(tier.name, lang)}</span>
+                      {selected && <Check className="w-3.5 h-3.5 text-[#E5C282] stroke-[3]" />}
+                    </p>
+                    {tier.description && (
+                      <p className={`text-[11px] mt-0.5 ${selected ? 'text-[#EEDEC8]/80' : 'text-[var(--ink-muted)]'}`}>
+                        {tLoc(tier.description, lang)}
+                      </p>
+                    )}
+                  </div>
+                  {showPrices && (
+                    <span className={`text-sm font-extrabold shrink-0 ${selected ? 'text-[#E5C282]' : 'text-[var(--accent)]'}`} dir="ltr">
+                      ${tier.pricePerKg}/kg
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* ===================================================================== */}

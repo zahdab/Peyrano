@@ -256,11 +256,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     cart.forEach((item, idx) => {
       if (item.type === 'custom_box') {
         const builderTitle = item.boxBuilderName ? tLoc(item.boxBuilderName, lang) : '';
+        const qualityLabel = item.boxQualityTierLabel ? tLoc(item.boxQualityTierLabel, lang) : '';
         if (isSimplifiedBoxItem(item)) {
           const boxChoc = isAr
             ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
             : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
-          const chocSuffix = boxChoc ? ` (${boxChoc})` : '';
+          const tierTag = [boxChoc, qualityLabel].filter(Boolean).join(' · ');
+          const chocSuffix = tierTag ? ` (${tierTag})` : '';
           lines.push(
             isAr
               ? `${idx + 1}. ${builderTitle || 'علبة'} ${formatWeight(item.targetWeightGrams, 'ar')}${chocSuffix} — ${tLoc(item.packagingNameSnapshot, 'ar')} · ${item.flavors.length} نكهات${item.isGift ? ' [هدية بدون سعر]' : ''}`
@@ -274,8 +276,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
           isAr
-            ? `${idx + 1}. ${builderTitle || 'علبة مصممة'} (${formatWeight(actualW, 'ar')}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية بدون سعر]' : ''}`
-            : `${idx + 1}. ${builderTitle || 'Custom Box'} (${formatWeight(actualW, 'en')}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT]' : ''}`,
+            ? `${idx + 1}. ${builderTitle || 'علبة مصممة'} (${formatWeight(actualW, 'ar')}${qualityLabel ? ` · ${qualityLabel}` : ''}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية بدون سعر]' : ''}`
+            : `${idx + 1}. ${builderTitle || 'Custom Box'} (${formatWeight(actualW, 'en')}${qualityLabel ? ` · ${qualityLabel}` : ''}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT]' : ''}`,
         );
         item.flavors.forEach((f) => {
           const chocLabel = isAr
@@ -345,11 +347,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     order.items.forEach((item, idx) => {
       if (item.type === 'custom_box') {
         const builderTitle = item.boxBuilderName ? tLoc(item.boxBuilderName, lang) : '';
+        const qualityLabel = item.boxQualityTierLabel ? tLoc(item.boxQualityTierLabel, lang) : '';
         if (isSimplifiedBoxItem(item)) {
           const boxChoc = isAr
             ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
             : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
-          const chocSuffix = boxChoc ? ` (${boxChoc})` : '';
+          const tierTag = [boxChoc, qualityLabel].filter(Boolean).join(' · ');
+          const chocSuffix = tierTag ? ` (${tierTag})` : '';
           lines.push(
             isAr
               ? `${idx + 1}. ${builderTitle || 'علبة'} ${formatWeight(item.targetWeightGrams, 'ar')}${chocSuffix} — ${tLoc(item.packagingNameSnapshot, 'ar')} · ${item.flavors.length} نكهات${item.isGift ? ' [هدية — بدون فاتورة أسعار]' : ''}`
@@ -366,8 +370,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
         lines.push(
           isAr
-            ? `${idx + 1}. ${builderTitle || 'علبة مصممة'} (${formatWeight(actualW, 'ar')}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية — بدون فاتورة أسعار]' : ''}`
-            : `${idx + 1}. ${builderTitle || 'Custom Box'} (${formatWeight(actualW, 'en')}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
+            ? `${idx + 1}. ${builderTitle || 'علبة مصممة'} (${formatWeight(actualW, 'ar')}${qualityLabel ? ` · ${qualityLabel}` : ''}) — ${tLoc(item.packagingNameSnapshot, 'ar')}${item.isGift ? ' [هدية — بدون فاتورة أسعار]' : ''}`
+            : `${idx + 1}. ${builderTitle || 'Custom Box'} (${formatWeight(actualW, 'en')}${qualityLabel ? ` · ${qualityLabel}` : ''}) — ${tLoc(item.packagingNameSnapshot, 'en')}${item.isGift ? ' [GIFT — Omit Price]' : ''}`,
         );
         item.flavors.forEach((f) => {
           const chocLabel = isAr
@@ -658,6 +662,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                     />
                                   )}
                                   <span>{boxChocName}</span>
+                                </span>
+                              )}
+                              {item.boxQualityTierLabel && (
+                                <span className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#180E09] text-[#E5C282]">
+                                  <span>{tLoc(item.boxQualityTierLabel, lang)}</span>
                                 </span>
                               )}
                             </div>

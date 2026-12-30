@@ -37,6 +37,14 @@ export interface Category {
   sortOrder: number;
 }
 
+export interface BoxQualityTier {
+  id: string;
+  name: LocalizedText;
+  description?: LocalizedText;
+  pricePerKg: number;
+  badge?: LocalizedText;
+}
+
 export interface BoxBuilderConfig {
   id: string;
   slug: string;
@@ -44,9 +52,11 @@ export interface BoxBuilderConfig {
   shortName?: LocalizedText;
   description: LocalizedText;
   imageUrl: string;
-  /** When true, customers choose a chocolate coating tier (Belgian / Peyrano / Yummy). When false, pricing comes from fixedPricePerKg or selected items' $/kg. */
+  /** When true, customers choose a chocolate coating tier (Belgian / Peyrano / Yummy). When false, pricing comes from qualityTiers, fixedPricePerKg, or selected items' $/kg. */
   usesChocolateTypeTier: boolean;
-  /** Optional flat $/kg override for specialty builders (e.g. $24/kg for a Malban & Dates box). If omitted/0, averages selected flavors' $/kg. */
+  /** Optional quality grades (e.g. Premium vs Normal for Malban, Nouga & Man & Salwa) with their own $/kg rates. */
+  qualityTiers?: BoxQualityTier[];
+  /** Optional flat $/kg override for specialty builders without quality tiers. If omitted/0, averages selected flavors' $/kg. */
   fixedPricePerKg?: number;
   sortOrder: number;
   active: boolean;
@@ -186,6 +196,8 @@ export interface CustomBoxOrderItem {
   builderMode?: BoxBuilderMode;
   boxChocolateType?: ChocolateTypeId;
   boxChocolateTypeLabel?: LocalizedText;
+  boxQualityTierId?: string;
+  boxQualityTierLabel?: LocalizedText;
   maxFlavorCount?: number;
   targetWeightGrams: number;
   actualWeightGrams?: number;

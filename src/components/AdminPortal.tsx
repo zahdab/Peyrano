@@ -608,8 +608,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         en: builder.description.en.trim(),
         ar: builder.description.ar.trim(),
       },
+      qualityTiers: !builder.usesChocolateTypeTier && Array.isArray(builder.qualityTiers)
+        ? builder.qualityTiers
+            .map((t, idx) => ({
+              id: (t.id || `tier-${idx + 1}`).trim(),
+              name: {
+                en: t.name.en.trim() || t.name.ar.trim() || `Grade ${idx + 1}`,
+                ar: t.name.ar.trim() || t.name.en.trim() || `جودة ${idx + 1}`,
+              },
+              description:
+                t.description && (t.description.en.trim() || t.description.ar.trim())
+                  ? { en: t.description.en.trim(), ar: t.description.ar.trim() }
+                  : undefined,
+              badge:
+                t.badge && (t.badge.en.trim() || t.badge.ar.trim())
+                  ? { en: t.badge.en.trim(), ar: t.badge.ar.trim() }
+                  : undefined,
+              pricePerKg: Math.max(0.5, Math.round(Number(t.pricePerKg || 0) * 100) / 100),
+            }))
+            .filter((t) => Number.isFinite(t.pricePerKg) && t.pricePerKg > 0)
+        : undefined,
       fixedPricePerKg:
         !builder.usesChocolateTypeTier &&
+        (!builder.qualityTiers || builder.qualityTiers.length === 0) &&
         builder.fixedPricePerKg !== undefined &&
         Number.isFinite(builder.fixedPricePerKg) &&
         builder.fixedPricePerKg > 0
@@ -1715,7 +1736,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                           const opt = getChocolateTypeOption(i.boxChocolateType);
                           if (opt) return tLoc(opt.shortName, adminLang);
                         }
-                        return i.boxBuilderName ? tLoc(i.boxBuilderName, adminLang) : '';
+                        const parts = [
+                          i.boxBuilderName ? tLoc(i.boxBuilderName, adminLang) : '',
+                          i.boxQualityTierLabel ? tLoc(i.boxQualityTierLabel, adminLang) : '',
+                        ].filter(Boolean);
+                        return parts.join(' · ');
                       })
                       .filter(Boolean),
                   ),
@@ -2670,6 +2695,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                 {isAr
                                   ? 'يشمل اختيار نوع الشوكولا (بلجيكي / بيرانو / يامي)'
                                   : 'Uses Chocolate Tiers (Belgian / Peyrano / Yummy)'}
+                              </span>
+                            ) : builder.qualityTiers && builder.qualityTiers.length > 0 ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                                {builder.qualityTiers
+                                  .map((qt) => `${tLoc(qt.name, adminLang)} ($${qt.pricePerKg}/kg)`)
+                                  .join(' · ')}
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)]">
@@ -5333,28 +5364,181 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </label>
 
               {!editingBoxBuilder.usesChocolateTypeTier && (
-                <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
-                  <label className="text-[11px] font-bold text-[var(--ink-secondary)]">
-                    {isAr
-                      ? 'سعر ثابت للكيلو بالدولار (اختياري — اتركه فارغاً لحساب متوسط أسعار الأصناف تلقائياً)'
-                      : 'Optional Fixed Price per kg in USD (leave blank to auto-average selected items)'}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    dir="ltr"
-                    value={editingBoxBuilder.fixedPricePerKg ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setEditingBoxBuilder({
-                        ...editingBoxBuilder,
-                        fixedPricePerKg: raw === '' ? undefined : Number(raw),
-                      });
-                    }}
-                    placeholder="Auto (from items $/kg)"
-                    className="w-full sm:w-56 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-bold"
-                  />
+                <div className="pt-2 border-t border-[var(--border-subtle)] space-y-3">
+                  {/* Quality Grades (e.g., Premium vs Normal) */}
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-extrabold text-[var(--ink-primary)] block">
+                          {isAr
+                            ? 'درجات الجودة (مثال: فاخر / عادي)'
+                            : 'Quality Grades (e.g. Premium vs Normal)'}
+                        </span>
+                        <span className="text-[11px] text-[var(--ink-muted)]">
+                          {isAr
+                            ? 'عند إضافة درجات جودة، يختار العميل الجودة ويكون السعر حسب سعر الكيلو لكل درجة.'
+                            : 'When added, customers pick a quality grade and the box prices by its $/kg rate.'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {(!editingBoxBuilder.qualityTiers || editingBoxBuilder.qualityTiers.length === 0) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingBoxBuilder({
+                                ...editingBoxBuilder,
+                                qualityTiers: [
+                                  {
+                                    id: 'premium',
+                                    name: { en: 'Premium Quality', ar: 'جودة فاخرة (بريميوم)' },
+                                    description: {
+                                      en: 'Extra whole pistachios & luxury nuts',
+                                      ar: 'فستق حلبي ومكسرات فاخرة إضافية',
+                                    },
+                                    badge: { en: 'Extra Nuts', ar: 'إكسترا مكسرات' },
+                                    pricePerKg: 26,
+                                  },
+                                  {
+                                    id: 'normal',
+                                    name: { en: 'Normal Quality', ar: 'جودة عادية (كلاسيك)' },
+                                    description: {
+                                      en: 'Classic everyday assortment',
+                                      ar: 'تشكيلة كلاسيكية يومية',
+                                    },
+                                    pricePerKg: 18,
+                                  },
+                                ],
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-[#180E09] text-[#E5C282] text-[11px] font-bold cursor-pointer"
+                          >
+                            {isAr ? '+ فاخر وعادي' : '+ Premium & Normal'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingBoxBuilder({
+                              ...editingBoxBuilder,
+                              qualityTiers: [
+                                ...(editingBoxBuilder.qualityTiers || []),
+                                {
+                                  id: `tier-${Date.now().toString(36)}`,
+                                  name: { en: '', ar: '' },
+                                  pricePerKg: 22,
+                                },
+                              ],
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[11px] font-bold cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>{isAr ? 'إضافة درجة' : 'Add Grade'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {editingBoxBuilder.qualityTiers && editingBoxBuilder.qualityTiers.length > 0 && (
+                      <div className="space-y-2">
+                        {editingBoxBuilder.qualityTiers.map((tier, tIdx) => (
+                          <div
+                            key={tier.id}
+                            className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                          >
+                            <input
+                              type="text"
+                              dir="rtl"
+                              value={tier.name.ar}
+                              onChange={(e) => {
+                                const next = [...(editingBoxBuilder.qualityTiers || [])];
+                                next[tIdx] = {
+                                  ...tier,
+                                  name: { ...tier.name, ar: e.target.value },
+                                };
+                                setEditingBoxBuilder({ ...editingBoxBuilder, qualityTiers: next });
+                              }}
+                              placeholder="الاسم بالعربي (فاخر)"
+                              className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+                            />
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={tier.name.en}
+                              onChange={(e) => {
+                                const next = [...(editingBoxBuilder.qualityTiers || [])];
+                                next[tIdx] = {
+                                  ...tier,
+                                  name: { ...tier.name, en: e.target.value },
+                                };
+                                setEditingBoxBuilder({ ...editingBoxBuilder, qualityTiers: next });
+                              }}
+                              placeholder="Name (EN)"
+                              className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs"
+                            />
+                            <div className="sm:col-span-3 flex items-center gap-1" dir="ltr">
+                              <span className="text-xs font-bold text-[var(--ink-muted)]">$</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="0.5"
+                                value={tier.pricePerKg}
+                                onChange={(e) => {
+                                  const next = [...(editingBoxBuilder.qualityTiers || [])];
+                                  next[tIdx] = {
+                                    ...tier,
+                                    pricePerKg: Number(e.target.value) || 0,
+                                  };
+                                  setEditingBoxBuilder({ ...editingBoxBuilder, qualityTiers: next });
+                                }}
+                                className="w-full px-2 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-extrabold"
+                              />
+                              <span className="text-[10px] font-bold text-[var(--ink-muted)]">/kg</span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Remove quality grade"
+                              onClick={() => {
+                                const next = (editingBoxBuilder.qualityTiers || []).filter(
+                                  (_, i) => i !== tIdx,
+                                );
+                                setEditingBoxBuilder({ ...editingBoxBuilder, qualityTiers: next });
+                              }}
+                              className="sm:col-span-1 p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Fallback Optional Fixed Rate (only when no qualityTiers) */}
+                  {(!editingBoxBuilder.qualityTiers || editingBoxBuilder.qualityTiers.length === 0) && (
+                    <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
+                      <label className="text-[11px] font-bold text-[var(--ink-secondary)]">
+                        {isAr
+                          ? 'سعر ثابت للكيلو بالدولار (اختياري — اتركه فارغاً لحساب متوسط أسعار الأصناف تلقائياً)'
+                          : 'Optional Fixed Price per kg in USD (leave blank to auto-average selected items)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        dir="ltr"
+                        value={editingBoxBuilder.fixedPricePerKg ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditingBoxBuilder({
+                            ...editingBoxBuilder,
+                            fixedPricePerKg: raw === '' ? undefined : Number(raw),
+                          });
+                        }}
+                        placeholder="Auto (from items $/kg)"
+                        className="w-full sm:w-56 px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-bold"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

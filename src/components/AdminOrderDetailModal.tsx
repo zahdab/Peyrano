@@ -362,8 +362,8 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                         </span>
                       </div>
 
-                      {/* Simplified Assortment Mode: Box Coating or Specialty Box Banner */}
-                      {simplified && (
+                      {/* Simplified Assortment Mode: Box Coating or Quality/Specialty Box Banner */}
+                      {(simplified || item.boxQualityTierLabel) && (
                         <div className="p-3 rounded-xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/45 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="inline-flex items-center gap-2 font-extrabold">
                             {boxChocOpt && (
@@ -377,17 +377,25 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                                 ? isAr
                                   ? `نوع الشوكولا المطلوب للعلبة بالكامل: ${boxChocLabel}`
                                   : `Box Chocolate Type (All Pieces): ${boxChocLabel}`
-                                : item.boxBuilderName
-                                  ? tLoc(item.boxBuilderName, lang)
-                                  : isAr
-                                    ? 'علبة تشكيلة خاصة'
-                                    : 'Specialty Assortment Box'}
+                                : item.boxQualityTierLabel
+                                  ? isAr
+                                    ? `درجة الجودة المطلوبة للعلبة: ${tLoc(item.boxQualityTierLabel, 'ar')}`
+                                    : `Box Quality Grade: ${tLoc(item.boxQualityTierLabel, 'en')}`
+                                  : item.boxBuilderName
+                                    ? tLoc(item.boxBuilderName, lang)
+                                    : isAr
+                                      ? 'علبة تشكيلة خاصة'
+                                      : 'Specialty Assortment Box'}
                             </span>
                           </span>
                           <span className="text-[11px] font-bold text-[#E5C282]">
-                            {isAr
-                              ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
-                              : `Pack balanced assortment to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
+                            {simplified
+                              ? isAr
+                                ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
+                                : `Pack balanced assortment to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                              : item.boxBuilderName
+                                ? tLoc(item.boxBuilderName, lang)
+                                : ''}
                           </span>
                         </div>
                       )}
