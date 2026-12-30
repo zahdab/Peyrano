@@ -26,7 +26,7 @@ interface NavbarProps {
 
 const NAV_LINKS = [
   { path: '/', en: 'Boutique', ar: 'الرئيسية' },
-  { path: '/build-box', en: 'Build a Box', ar: 'صمّم علبتك' },
+  { path: '/build-box', en: 'Order', ar: 'اطلب الآن' },
   { path: '/catalog', en: 'Catalog', ar: 'الكتالوج' },
   { path: '/about', en: 'About Us', ar: 'من نحن' },
   { path: '/contact', en: 'Contact', ar: 'اتصل بنا' },
@@ -270,7 +270,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCart }) => {
               }`}
             >
               <Gift className={isBuildBoxRoute ? 'w-4 h-4 shrink-0' : 'w-5 h-5 shrink-0'} />
-              <span className="leading-tight text-center">{lang === 'ar' ? 'صمّم علبة' : 'Build Box'}</span>
+              <span className="leading-tight text-center">{lang === 'ar' ? 'اطلب الآن' : 'Order'}</span>
             </Link>
           )}
 

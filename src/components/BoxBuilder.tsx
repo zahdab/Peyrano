@@ -49,8 +49,10 @@ import {
   supportsChocolateTypeSelection,
 } from '../utils/chocolateTypes';
 import { CardSkeleton, Reveal } from './Reveal';
+import { OrderHubSwitcher, type UnitOrderTab } from './OrderHubSwitcher';
 import { SimplifiedBoxBuilder } from './SimplifiedBoxBuilder';
 import { SmartImage } from './SmartImage';
+import { UnitItemsOrderView } from './UnitItemsOrderView';
 
 interface BoxBuilderProps {
   initialBuilderId?: string;
@@ -59,6 +61,7 @@ interface BoxBuilderProps {
   onBuilderChange?: (builderId: string) => void;
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
+  hideSwitcher?: boolean;
 }
 
 const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
@@ -117,13 +120,146 @@ function normalizeAllowedKg(val?: number): number {
   return closest;
 }
 
+function getUnitTabKey(subId: string): string {
+  if (subId === 'sub-plates') return 'plates';
+  if (subId === 'sub-bars') return 'bars';
+  return subId;
+}
+
 export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
-  const { data } = useStore();
+  const { data, lang } = useStore();
   const mode = data.settings.boxBuilderMode ?? 'simplified_flavors';
-  if (mode === 'simplified_flavors') {
-    return <SimplifiedBoxBuilder {...props} />;
-  }
-  return <PieceWeightBoxBuilder {...props} />;
+  const configuredBuilders = useMemo(() => getBoxBuilders(data.settings), [data.settings]);
+
+  const activeBoxFillProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'box_filling' && p.status !== 'inactive'),
+    [data.products],
+  );
+  const activeUnitProducts = useMemo(
+    () => data.products.filter((p) => p.sellingMode === 'unit_bar' && p.status !== 'inactive'),
+    [data.products],
+  );
+
+  const builderItemCounts = useMemo(() => {
+    const prodCountBySub = new Map<string, number>();
+    for (const p of activeBoxFillProducts) {
+      prodCountBySub.set(p.subcategoryId, (prodCountBySub.get(p.subcategoryId) || 0) + 1);
+    }
+    const counts = new Map<string, number>();
+    for (const s of data.subcategories) {
+      const bId = resolveSubcategoryBoxBuilderId(s, configuredBuilders);
+      if (bId && (prodCountBySub.get(s.id) || 0) > 0) {
+        counts.set(bId, (counts.get(bId) || 0) + (prodCountBySub.get(s.id) || 0));
+      }
+    }
+    return counts;
+  }, [configuredBuilders, data.subcategories, activeBoxFillProducts]);
+
+  const visibleBuilders = useMemo(() => {
+    const filtered = configuredBuilders.filter(
+      (b) => b.active !== false && (builderItemCounts.get(b.id) || 0) > 0,
+    );
+    return filtered.length > 0 ? filtered : configuredBuilders;
+  }, [configuredBuilders, builderItemCounts]);
+
+  const unitTabs: UnitOrderTab[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of activeUnitProducts) {
+      counts.set(p.subcategoryId, (counts.get(p.subcategoryId) || 0) + 1);
+    }
+    return data.subcategories
+      .filter((s) => s.defaultSellingMode === 'unit_bar' && (counts.get(s.id) || 0) > 0)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((s) => ({
+        key: getUnitTabKey(s.id),
+        subcategory: s,
+        itemCount: counts.get(s.id) || 0,
+      }));
+  }, [data.subcategories, activeUnitProducts]);
+
+  const resolveKeyFromProps = (): string => {
+    if (props.initialBuilderId) {
+      const unitMatch = unitTabs.find(
+        (u) => u.key === props.initialBuilderId || u.subcategory.id === props.initialBuilderId,
+      );
+      if (unitMatch) return unitMatch.key;
+      const builderMatch = visibleBuilders.find(
+        (b) => b.id === props.initialBuilderId || b.slug === props.initialBuilderId,
+      );
+      if (builderMatch) return builderMatch.id;
+    }
+    if (props.initialSubcategoryId) {
+      const unitMatch = unitTabs.find((u) => u.subcategory.id === props.initialSubcategoryId);
+      if (unitMatch) return unitMatch.key;
+      const sub = data.subcategories.find((s) => s.id === props.initialSubcategoryId);
+      if (sub) {
+        const bId = resolveSubcategoryBoxBuilderId(sub, configuredBuilders);
+        if (bId && visibleBuilders.some((b) => b.id === bId)) return bId;
+      }
+    }
+    return visibleBuilders[0]?.id || 'builder-chocolate';
+  };
+
+  const [activeKey, setActiveKey] = useState<string>(() => resolveKeyFromProps());
+
+  useEffect(() => {
+    if (props.initialBuilderId || props.initialSubcategoryId) {
+      const nextKey = resolveKeyFromProps();
+      if (nextKey !== activeKey) setActiveKey(nextKey);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.initialBuilderId, props.initialSubcategoryId]);
+
+  const activeUnitTab = unitTabs.find((u) => u.key === activeKey || u.subcategory.id === activeKey);
+  const activeUnitTabProducts = useMemo(() => {
+    if (!activeUnitTab) return [];
+    return activeUnitProducts.filter((p) => p.subcategoryId === activeUnitTab.subcategory.id);
+  }, [activeUnitTab, activeUnitProducts]);
+
+  const handleSelectKey = (nextKey: string) => {
+    setActiveKey(nextKey);
+    props.onBuilderChange?.(nextKey);
+  };
+
+  return (
+    <div>
+      {/* Unified Order Hub Switcher (All Box Builders + Direct-Buy Plates & Bars) */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+        <OrderHubSwitcher
+          lang={lang}
+          builders={visibleBuilders}
+          builderItemCounts={builderItemCounts}
+          unitTabs={unitTabs}
+          activeKey={activeKey}
+          onSelect={handleSelectKey}
+        />
+      </div>
+
+      {activeUnitTab ? (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 md:pb-14">
+          <UnitItemsOrderView
+            subcategory={activeUnitTab.subcategory}
+            products={activeUnitTabProducts}
+            onOpenCart={props.onBoxAdded}
+          />
+        </div>
+      ) : mode === 'simplified_flavors' ? (
+        <SimplifiedBoxBuilder
+          {...props}
+          initialBuilderId={activeKey}
+          onBuilderChange={handleSelectKey}
+          hideSwitcher
+        />
+      ) : (
+        <PieceWeightBoxBuilder
+          {...props}
+          initialBuilderId={activeKey}
+          onBuilderChange={handleSelectKey}
+          hideSwitcher
+        />
+      )}
+    </div>
+  );
 };
 
 const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
@@ -133,6 +269,7 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
   onBuilderChange,
   onSubcategoryChange,
   onBoxAdded,
+  hideSwitcher,
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
@@ -644,7 +781,7 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-40 md:pb-16 space-y-5 sm:space-y-6">
       {/* Box Builder Switcher */}
-      {visibleBuilders.length > 1 && (
+      {!hideSwitcher && visibleBuilders.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           {visibleBuilders.map((b) => {
             const active = b.id === activeBuilder.id;

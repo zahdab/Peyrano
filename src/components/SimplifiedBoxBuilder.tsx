@@ -47,6 +47,7 @@ interface SimplifiedBoxBuilderProps {
   onBuilderChange?: (builderId: string) => void;
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
+  hideSwitcher?: boolean;
 }
 
 const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
@@ -170,6 +171,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   onBuilderChange,
   onSubcategoryChange,
   onBoxAdded,
+  hideSwitcher,
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const isAr = lang === 'ar';
@@ -714,7 +716,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       </div>
 
       {/* BOX BUILDER SWITCHER STRIP */}
-      {visibleBuilders.length > 1 && (
+      {!hideSwitcher && visibleBuilders.length > 1 && (
         <section
           aria-label={isAr ? 'اختر نوع العلبة' : 'Choose Box Builder'}
           className="space-y-2"
@@ -1716,20 +1718,40 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         )}
       </section>
 
-      {/* Bottom Helpful Link */}
-      <div className="pt-2 flex justify-center">
-        <Link
-          to={catalogOnly ? '/catalog' : '/'}
-          className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline"
-        >
-          {catalogOnly
-            ? isAr
-              ? 'تصفح الكتالوج الكامل ←'
-              : 'Browse Full Catalog →'
-            : isAr
-              ? 'تبحث عن صواني مناسبات أو ألواح شوكولا جاهزة؟ عرض الصواني والألواح ←'
-              : 'Looking for Event Plates or Chocolate Bars? View Plates & Bars →'}
-        </Link>
+      {/* Bottom Helpful Shortcut to Ready Plates & Bars */}
+      <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+        {catalogOnly ? (
+          <Link
+            to="/catalog"
+            className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline"
+          >
+            {isAr ? 'تصفح الكتالوج الكامل ←' : 'Browse Full Catalog →'}
+          </Link>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onBuilderChange?.('plates');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline cursor-pointer"
+            >
+              {isAr ? 'تصفح واطلب صواني الضيافة ←' : 'Shop Ready Gift Plates →'}
+            </button>
+            <span className="text-[var(--border-subtle)]">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                onBuilderChange?.('bars');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--accent)] underline cursor-pointer"
+            >
+              {isAr ? 'تصفح واطلب ألواح الشوكولا ←' : 'Shop Artisan Chocolate Bars →'}
+            </button>
+          </>
+        )}
       </div>
 
       {/* ================================================================= */}
