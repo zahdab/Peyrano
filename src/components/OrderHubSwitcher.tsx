@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, ArrowRight, Check, Gift, ShoppingBag, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-react';
 import type { BoxBuilderConfig, Language, Subcategory } from '../types';
 import { tLoc } from '../utils/calculations';
 import { SmartImage } from './SmartImage';
@@ -18,6 +18,17 @@ interface OrderHubSwitcherProps {
   activeKey: string; // builder.id or unitTab.key
   onSelect: (key: string) => void;
   variant?: 'desktop_bar' | 'mobile_screen';
+}
+
+interface UnifiedCategoryCard {
+  key: string;
+  matchKeys: string[];
+  title: string;
+  imageUrl: string;
+  badge: string | null;
+  badgeDir?: 'ltr';
+  countText: string;
+  featured?: boolean;
 }
 
 export const OrderHubSwitcher: React.FC<OrderHubSwitcherProps> = ({
@@ -49,174 +60,169 @@ export const OrderHubSwitcher: React.FC<OrderHubSwitcherProps> = ({
     return null;
   };
 
+  const toBuilderCard = (builder: BoxBuilderConfig, isFirst: boolean): UnifiedCategoryCard => {
+    const tag = getBuilderTag(builder);
+    const itemCount = builderItemCounts.get(builder.id) || 0;
+    return {
+      key: builder.id,
+      matchKeys: [builder.id, builder.slug],
+      title: tLoc(builder.shortName || builder.name, lang),
+      imageUrl: builder.imageUrl,
+      badge: tag,
+      badgeDir: tag?.startsWith('$') ? 'ltr' : undefined,
+      countText: isAr ? `${itemCount} صنف · صمّم علبتك` : `${itemCount} items · Custom box`,
+      featured: isFirst,
+    };
+  };
+
+  const toUnitCard = (tab: UnitOrderTab): UnifiedCategoryCard => {
+    const isPlates = tab.key === 'plates' || tab.subcategory.id === 'sub-plates';
+    const isBars = tab.key === 'bars' || tab.subcategory.id === 'sub-bars';
+    const shortTitle = isPlates
+      ? isAr
+        ? 'صواني الشوكولا'
+        : 'Chocolate Plates'
+      : isBars
+        ? isAr
+          ? 'ألواح الشوكولا'
+          : 'Chocolate Bars'
+        : tLoc(tab.subcategory.name, lang);
+    const badge = isPlates
+      ? isAr
+        ? `${tab.itemCount} صينية ضيافة`
+        : `${tab.itemCount} Event Platters`
+      : isBars
+        ? isAr
+          ? 'كنافة وألواح فاخرة'
+          : 'Kunafa & Studio Bars'
+        : isAr
+          ? 'طلب مباشر'
+          : 'Ready to Order';
+
+    return {
+      key: tab.key,
+      matchKeys: [tab.key, tab.subcategory.id],
+      title: shortTitle,
+      imageUrl: tab.subcategory.imageUrl,
+      badge,
+      countText: isAr ? `${tab.itemCount} صنف · جاهز للطلب` : `${tab.itemCount} items · Ready to order`,
+    };
+  };
+
+  // Order flagship categories together cleanly:
+  // Chocolate Box -> Chocolate Plates -> Chocolate Bars -> Remaining Box Builders -> Any extra unit collections
+  const primaryBuilder = builders[0];
+  const restBuilders = builders.slice(1);
+  const platesTab = unitTabs.find((u) => u.key === 'plates' || u.subcategory.id === 'sub-plates');
+  const barsTab = unitTabs.find((u) => u.key === 'bars' || u.subcategory.id === 'sub-bars');
+  const otherUnitTabs = unitTabs.filter((u) => u !== platesTab && u !== barsTab);
+
+  const allCards: UnifiedCategoryCard[] = [
+    ...(primaryBuilder ? [toBuilderCard(primaryBuilder, true)] : []),
+    ...(platesTab ? [toUnitCard(platesTab)] : []),
+    ...(barsTab ? [toUnitCard(barsTab)] : []),
+    ...restBuilders.map((b) => toBuilderCard(b, false)),
+    ...otherUnitTabs.map((u) => toUnitCard(u)),
+  ];
+
   return (
     <section
-      aria-label={isAr ? 'اختر ماذا تريد أن تطلب' : 'Choose what to order'}
-      className={isMobileScreen ? 'space-y-5 pb-16' : 'space-y-3'}
+      aria-label={isAr ? 'اختر القسم الذي تريد الطلب منه' : 'Choose a category to order'}
+      className={isMobileScreen ? 'space-y-4 pb-16' : 'space-y-2.5'}
     >
-      {isMobileScreen && (
+      {isMobileScreen ? (
         <div className="space-y-1">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>{isAr ? 'اطلب من مصنع بيرانو' : 'Order from Peyrano'}</span>
+            <span>{isAr ? 'أقسام مصنع بيرانو' : 'Peyrano Collections'}</span>
           </span>
           <h1 className="font-display text-2xl font-semibold text-[var(--ink-primary)] tracking-tight">
             {isAr ? 'ماذا تودّ أن تطلب اليوم؟' : 'What Would You Like to Order?'}
           </h1>
           <p className="text-xs text-[var(--ink-muted)]">
             {isAr
-              ? 'اختر نوع العلبة للبدء خطوة بخطوة، أو أضف الصواني والألواح مباشرة.'
-              : 'Pick a box type to start step-by-step, or shop ready plates & bars directly.'}
+              ? 'اختر القسم المطلوب — علب مصمّمة، صواني مناسبات، ألواح شوكولا، ملبن، تمور وملبّس.'
+              : 'Choose any category — custom boxes, event plates, artisan bars, malban, dates & mlabbas.'}
           </p>
         </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+            {isAr ? 'أقسام الطلب:' : 'Shop by Category:'}
+          </span>
+          <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+            {isAr ? `${allCards.length} أقسام متاحة` : `${allCards.length} categories`}
+          </span>
+        </div>
       )}
 
-      {/* Group 1: Custom Assorted Box Builders (Vertical photo-top cards -> ZERO text truncation!) */}
-      {builders.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
-            <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>
-              {isAr ? 'صمّم علبة حسب ذوقك:' : 'Build a Custom Box:'}
-            </span>
-          </div>
-          <div
-            className={
-              isMobileScreen
-                ? 'grid grid-cols-2 gap-3'
-                : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5'
-            }
-          >
-            {builders.map((builder) => {
-              const selected = !isMobileScreen && activeKey === builder.id;
-              const itemCount = builderItemCounts.get(builder.id) || 0;
-              const tag = getBuilderTag(builder);
-              return (
-                <button
-                  key={builder.id}
-                  type="button"
-                  onClick={() => onSelect(builder.id)}
-                  className={`group rounded-2xl overflow-hidden border-2 text-start transition cursor-pointer flex flex-col active:scale-[0.985] ${
-                    selected
-                      ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md ring-1 ring-[#D9AA5C]/60'
-                      : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-2xs'
-                  }`}
-                >
-                  <div
-                    className={`relative w-full overflow-hidden bg-[#1D120D] ${
-                      isMobileScreen ? 'h-24' : 'h-16'
+      {/* UNIFIED EQUAL-WEIGHT CATEGORY GRID (2x4 on Mobile, 4x2 on Desktop — Zero Add-On Feel!) */}
+      <div
+        className={
+          isMobileScreen
+            ? 'grid grid-cols-2 gap-3'
+            : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+        }
+      >
+        {allCards.map((card) => {
+          const selected = !isMobileScreen && card.matchKeys.includes(activeKey);
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => onSelect(card.key)}
+              className={`group rounded-2xl overflow-hidden border-2 text-start transition cursor-pointer flex flex-col active:scale-[0.985] ${
+                selected
+                  ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md ring-1 ring-[#D9AA5C]/60'
+                  : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-2xs'
+              }`}
+            >
+              <div
+                className={`relative w-full overflow-hidden bg-[#1D120D] ${
+                  isMobileScreen ? 'h-24' : 'h-16 sm:h-20'
+                }`}
+              >
+                <SmartImage
+                  src={card.imageUrl}
+                  alt={card.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#160C07]/65 via-transparent to-transparent" />
+                {card.badge && (
+                  <span
+                    className="absolute bottom-1.5 start-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-[#180E09]/85 text-[#E5C282] backdrop-blur-xs"
+                    dir={card.badgeDir}
+                  >
+                    {card.badge}
+                  </span>
+                )}
+                {selected && (
+                  <span className="absolute top-1.5 end-1.5 w-5 h-5 rounded-full bg-[#D9AA5C] text-[#170D08] flex items-center justify-center shadow">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                )}
+              </div>
+              <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1">
+                <p className="text-xs sm:text-sm font-extrabold leading-snug">
+                  {card.title}
+                </p>
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      selected ? 'text-[#E5C282]' : 'text-[var(--ink-muted)]'
                     }`}
                   >
-                    <SmartImage
-                      src={builder.imageUrl}
-                      alt={tLoc(builder.name, lang)}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#160C07]/60 via-transparent to-transparent" />
-                    {tag && (
-                      <span
-                        className="absolute bottom-1.5 start-1.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#180E09]/85 text-[#E5C282] backdrop-blur-xs"
-                        dir={tag.startsWith('$') ? 'ltr' : undefined}
-                      >
-                        {tag}
-                      </span>
-                    )}
-                    {selected && (
-                      <span className="absolute top-1.5 end-1.5 w-5 h-5 rounded-full bg-[#D9AA5C] text-[#170D08] flex items-center justify-center shadow">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-2.5 flex-1 flex flex-col justify-between gap-1">
-                    <p className="text-xs sm:text-[13px] font-extrabold leading-snug">
-                      {tLoc(builder.shortName || builder.name, lang)}
-                    </p>
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className={`text-[10px] font-semibold ${
-                          selected ? 'text-[#E5C282]' : 'text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {isAr ? `${itemCount} صنف` : `${itemCount} items`}
-                      </span>
-                      {isMobileScreen && (
-                        <ArrowIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                      )}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Group 2: Ready-to-Buy Direct Items (Gift Plates, Chocolate Bars, & Any Future Unit Collections) */}
-      {unitTabs.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
-            <ShoppingBag className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>
-              {isAr
-                ? 'أو أضف مباشرة إلى السلة (صواني وألواح جاهزة):'
-                : 'Or Add Directly to Cart (Ready Plates & Bars):'}
-            </span>
-          </div>
-          <div
-            className={
-              isMobileScreen
-                ? 'grid grid-cols-1 gap-2.5'
-                : 'flex flex-wrap gap-2.5'
-            }
-          >
-            {unitTabs.map((tab) => {
-              const selected =
-                !isMobileScreen && (activeKey === tab.key || activeKey === tab.subcategory.id);
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => onSelect(tab.key)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border-2 text-start transition cursor-pointer active:scale-[0.99] ${
-                    isMobileScreen ? 'w-full' : 'min-w-[220px] flex-1 sm:flex-initial'
-                  } ${
-                    selected
-                      ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md ring-1 ring-[#D9AA5C]/60'
-                      : 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-2xs'
-                  }`}
-                >
-                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-white shrink-0 border border-black/15">
-                    <SmartImage
-                      src={tab.subcategory.imageUrl}
-                      alt={tLoc(tab.subcategory.name, lang)}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs sm:text-sm font-extrabold leading-snug">
-                      {tLoc(tab.subcategory.name, lang)}
-                    </p>
-                    <p
-                      className={`text-[11px] font-semibold mt-0.5 ${
-                        selected ? 'text-[#E5C282]' : 'text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {isAr
-                        ? `${tab.itemCount} صنف · إضافة فورية للسلة`
-                        : `${tab.itemCount} items · Direct add to cart`}
-                    </p>
-                  </div>
-                  {selected ? (
-                    <Check className="w-4 h-4 text-[#E5C282] shrink-0 stroke-[3]" />
-                  ) : (
-                    <ArrowIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                    {card.countText}
+                  </span>
+                  {isMobileScreen && (
+                    <ArrowIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                   )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </section>
   );
 };

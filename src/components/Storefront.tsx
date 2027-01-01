@@ -291,48 +291,106 @@ export const Storefront: React.FC<StorefrontProps> = ({
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const readyOrderCards = [
-    {
-      id: 'plate',
-      badgeEn: `${plateProducts.length} Platters`,
-      badgeAr: `${plateProducts.length} صينية`,
-      titleEn: catalogOnly ? 'Event Chocolate Plates' : 'Order a Chocolate Plate',
-      titleAr: catalogOnly ? 'صواني الشوكولا للمناسبات' : 'اطلب صينية شوكولا',
-      subEn: 'Ready hosting, wedding & event trays',
-      subAr: 'صواني ضيافة جاهزة للأعراس والمناسبات',
-      imageUrl: plateProducts[0]?.imageUrl || '/media/plates_8fcacb.webp',
-      onClick: () =>
-        catalogOnly
-          ? onOpenFullCatalog('sub-plates')
-          : onStartBoxBuilder(undefined, undefined, 'plates'),
-    },
-    {
-      id: 'bar',
-      badgeEn: `${barProducts.length} Artisan Bars`,
-      badgeAr: `${barProducts.length} ألواح`,
-      titleEn: catalogOnly ? 'Artisan Chocolate Bars' : 'Order a Chocolate Bar',
-      titleAr: catalogOnly ? 'ألواح الشوكولا الحرفية' : 'اطلب لوح شوكولا',
-      subEn: 'Dubai Kunafa & signature studio bars',
-      subAr: 'ألواح الكنافة والشوكولا الفاخرة',
-      imageUrl: barProducts[0]?.imageUrl || '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
-      onClick: () =>
-        catalogOnly
-          ? onOpenFullCatalog('sub-bars')
-          : onStartBoxBuilder(undefined, undefined, 'bars'),
-    },
-    {
-      id: 'ready',
-      badgeEn: '1-Tap Gift',
-      badgeAr: 'هدية فورية',
-      titleEn: 'Ready-Made Gift Boxes',
-      titleAr: 'علب هدايا جاهزة',
-      subEn: 'Curated Beirut mixes in 1 tap',
-      subAr: 'تشكيلات بيرانو جاهزة بضغطة',
-      imageUrl: '/media/ch_aef72a.webp',
-      onClick: () =>
-        catalogOnly ? onOpenFullCatalog('sub-transparent') : scrollToSection('curated-boxes'),
-    },
-  ];
+  const flagshipOrderCards = useMemo(() => {
+    const toBuilderEntry = (entry: (typeof activeBoxBuilders)[number], isPrimary: boolean) => {
+      const { builder, itemCount } = entry;
+      const hasTiers =
+        !builder.usesChocolateTypeTier &&
+        Array.isArray(builder.qualityTiers) &&
+        builder.qualityTiers.length > 0;
+      const badge = isPrimary
+        ? isAr
+          ? 'الأكثر طلباً'
+          : 'Most Popular'
+        : builder.id === 'builder-heritage'
+          ? isAr
+            ? 'فاخر وعادي'
+            : 'Premium & Normal'
+          : builder.id === 'builder-dates'
+            ? isAr
+              ? 'محشو ومغطّس'
+              : 'Stuffed & Dipped'
+            : builder.id === 'builder-mlabbas'
+              ? isAr
+                ? '3 أنواع'
+                : '3 Types'
+              : builder.fixedPricePerKg
+                ? `$${builder.fixedPricePerKg}/kg`
+                : hasTiers
+                  ? isAr
+                    ? `${builder.qualityTiers!.length} فئات`
+                    : `${builder.qualityTiers!.length} Tiers`
+                  : isAr
+                    ? `${itemCount} صنف`
+                    : `${itemCount} Varieties`;
+
+      return {
+        id: builder.id,
+        featured: isPrimary,
+        goldBadge: isPrimary || hasTiers,
+        badge,
+        title: tLoc(builder.shortName || builder.name, lang),
+        subtitle: tLoc(builder.description, lang),
+        cta: catalogOnly ? (isAr ? 'تصفح' : 'View') : isAr ? 'صمّم العلبة' : 'Build Box',
+        imageUrl: builder.imageUrl,
+        onClick: () =>
+          catalogOnly
+            ? onOpenFullCatalog()
+            : onStartBoxBuilder(undefined, undefined, builder.id),
+      };
+    };
+
+    const platesEntry =
+      plateProducts.length > 0
+        ? [
+            {
+              id: 'cat-plates',
+              featured: false,
+              goldBadge: false,
+              badge: isAr ? `${plateProducts.length} صينية ضيافة` : `${plateProducts.length} Platters`,
+              title: isAr ? 'صواني الشوكولا' : 'Chocolate Plates',
+              subtitle: isAr
+                ? 'صواني ضيافة جاهزة للأعراس والمناسبات والهدايا'
+                : 'Ready luxury hosting, wedding & event trays',
+              cta: catalogOnly ? (isAr ? 'تصفح' : 'View') : isAr ? 'اطلب صينية' : 'Shop Plates',
+              imageUrl: plateProducts[0]?.imageUrl || '/media/plates_8fcacb.webp',
+              onClick: () =>
+                catalogOnly
+                  ? onOpenFullCatalog('sub-plates')
+                  : onStartBoxBuilder(undefined, undefined, 'plates'),
+            },
+          ]
+        : [];
+
+    const barsEntry =
+      barProducts.length > 0
+        ? [
+            {
+              id: 'cat-bars',
+              featured: false,
+              goldBadge: false,
+              badge: isAr ? `${barProducts.length} ألواح حرفية` : `${barProducts.length} Artisan Bars`,
+              title: isAr ? 'ألواح الشوكولا' : 'Chocolate Bars',
+              subtitle: isAr
+                ? 'لوح الكنافة بالفستق وألواح بيرانو الحرفية'
+                : 'Dubai Kunafa pistachio & signature studio bars',
+              cta: catalogOnly ? (isAr ? 'تصفح' : 'View') : isAr ? 'اطلب لوح' : 'Shop Bars',
+              imageUrl:
+                barProducts[0]?.imageUrl ||
+                '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
+              onClick: () =>
+                catalogOnly
+                  ? onOpenFullCatalog('sub-bars')
+                  : onStartBoxBuilder(undefined, undefined, 'bars'),
+            },
+          ]
+        : [];
+
+    const primary = activeBoxBuilders[0] ? [toBuilderEntry(activeBoxBuilders[0], true)] : [];
+    const rest = activeBoxBuilders.slice(1).map((e) => toBuilderEntry(e, false));
+
+    return [...primary, ...platesEntry, ...barsEntry, ...rest];
+  }, [activeBoxBuilders, plateProducts, barProducts, isAr, lang, catalogOnly, onOpenFullCatalog, onStartBoxBuilder]);
 
   return (
     <div className="pb-16 md:pb-0">
@@ -425,9 +483,9 @@ export const Storefront: React.FC<StorefrontProps> = ({
           </div>
         </div>
 
-        {/* CLEAR TWO-ROW "WHAT WOULD YOU LIKE TO ORDER?" SHOWCASE */}
-        <div className="space-y-5">
-          <div className="flex items-center justify-between gap-2">
+        {/* UNIFIED FLAGSHIP CATEGORIES SHOWCASE (4x2 Desktop / 2x4 Mobile) */}
+        <div className="space-y-4">
+          <div className="flex items-end justify-between gap-2">
             <div>
               <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
                 {catalogOnly
@@ -435,8 +493,8 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     ? 'استعرض أقسام بيرانو'
                     : 'Explore Peyrano Creations'
                   : isAr
-                    ? 'صمّم علبتك حسب النوع'
-                    : 'Build a Custom Assorted Box'}
+                    ? 'أقسام مصنع بيرانو'
+                    : 'Shop by Category'}
               </span>
               <h2 className="font-display text-lg sm:text-2xl font-semibold text-[var(--ink-primary)]">
                 {catalogOnly
@@ -448,7 +506,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     : 'What Would You Like to Order?'}
               </h2>
             </div>
-            {catalogOnly && (
+            {catalogOnly ? (
               <button
                 type="button"
                 onClick={() => onOpenFullCatalog()}
@@ -456,142 +514,65 @@ export const Storefront: React.FC<StorefrontProps> = ({
               >
                 {isAr ? `كل الأصناف (${data.products.length})` : `All ${data.products.length} Items →`}
               </button>
+            ) : (
+              curatedBoxes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('curated-boxes')}
+                  className="text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer shrink-0"
+                >
+                  {isAr ? 'علب هدايا جاهزة ↓' : '1-Tap Gift Boxes ↓'}
+                </button>
+              )
             )}
           </div>
 
-          {/* ROW 1: ALL DEDICATED CUSTOM BOX BUILDERS (CHOCOLATE, MALBAN/NOUGA/SALWA, DATES, MLABBAS, VERDI, CRUNCH) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-3.5">
-            {activeBoxBuilders.map(({ builder, itemCount }, bIdx) => {
-              const isPrimary = bIdx === 0;
-              const hasTiers =
-                !builder.usesChocolateTypeTier &&
-                Array.isArray(builder.qualityTiers) &&
-                builder.qualityTiers.length > 0;
-              const badgeText = isPrimary
-                ? isAr
-                  ? 'الأكثر طلباً'
-                  : 'Most Popular'
-                : builder.id === 'builder-heritage'
-                  ? isAr
-                    ? 'فاخر وعادي'
-                    : 'Premium & Normal'
-                  : builder.id === 'builder-dates'
-                    ? isAr
-                      ? 'محشو ومغطّس'
-                      : 'Stuffed & Dipped'
-                    : builder.id === 'builder-mlabbas'
-                      ? isAr
-                        ? '3 أنواع'
-                        : '3 Types'
-                      : builder.fixedPricePerKg
-                        ? `$${builder.fixedPricePerKg}/kg`
-                        : hasTiers
-                          ? isAr
-                            ? `${builder.qualityTiers!.length} فئات`
-                            : `${builder.qualityTiers!.length} Tiers`
-                          : isAr
-                            ? `${itemCount} صنف`
-                            : `${itemCount} Varieties`;
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {flagshipOrderCards.map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                onClick={card.onClick}
+                className={`group relative rounded-2xl overflow-hidden text-start flex flex-col bg-[var(--bg-elevated)] transition duration-300 cursor-pointer active:scale-[0.985] ${
+                  card.featured
+                    ? 'border-2 border-[#C89B4F] shadow-md shadow-[#A6722E]/20 ring-1 ring-[#DFB975]/40'
+                    : 'border border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-xs hover:shadow-md'
+                }`}
+              >
+                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1D120D]">
+                  <SmartImage
+                    src={card.imageUrl}
+                    alt={card.title}
+                    loading="eager"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                  <span
+                    className={`absolute top-2 start-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs ${
+                      card.goldBadge
+                        ? 'bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08]'
+                        : 'bg-[#180E09]/85 text-[#FAF4EC]'
+                    }`}
+                  >
+                    {card.badge}
+                  </span>
+                </div>
 
-              return (
-                <button
-                  key={builder.id}
-                  type="button"
-                  onClick={() =>
-                    catalogOnly
-                      ? onOpenFullCatalog()
-                      : onStartBoxBuilder(undefined, undefined, builder.id)
-                  }
-                  className={`group relative rounded-2xl overflow-hidden text-start flex flex-col bg-[var(--bg-elevated)] transition duration-300 cursor-pointer active:scale-[0.985] ${
-                    isPrimary
-                      ? 'border-2 border-[#C89B4F] shadow-md shadow-[#A6722E]/20 ring-1 ring-[#DFB975]/40'
-                      : 'border border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-xs hover:shadow-md'
-                  }`}
-                >
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1D120D]">
-                    <SmartImage
-                      src={builder.imageUrl}
-                      alt={tLoc(builder.name, lang)}
-                      loading="eager"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                    <span
-                      className={`absolute top-2 start-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs ${
-                        isPrimary || hasTiers
-                          ? 'bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08]'
-                          : 'bg-[#180E09]/85 text-[#FAF4EC]'
-                      }`}
-                    >
-                      {badgeText}
-                    </span>
-                  </div>
-
-                  <div className="p-3 sm:p-3.5 flex-1 flex flex-col justify-between gap-1.5">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent)] leading-snug transition">
-                        {tLoc(builder.shortName || builder.name, lang)}
-                      </h3>
-                      <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 leading-snug line-clamp-2">
-                        {tLoc(builder.description, lang)}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--accent)] pt-1">
-                      <span>
-                        {catalogOnly
-                          ? isAr
-                            ? 'تصفح'
-                            : 'View'
-                          : isAr
-                            ? 'صمّم العلبة'
-                            : 'Build Box'}
-                      </span>
-                      <ArrowIcon className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* ROW 2: READY-TO-ORDER PLATES, ARTISAN BARS & 1-TAP GIFT BOXES */}
-          <div className="space-y-2">
-            <p className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
-              {isAr ? 'أو اطلب مباشرة بدون تصميم:' : 'Or Order Ready-Made Directly:'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {readyOrderCards.map((card) => (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={card.onClick}
-                  className="group flex items-center gap-3.5 p-2.5 sm:p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-xs hover:shadow-md text-start transition cursor-pointer active:scale-[0.985]"
-                >
-                  <div className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-xl overflow-hidden bg-[#1D120D] shrink-0">
-                    <SmartImage
-                      src={card.imageUrl}
-                      alt={isAr ? card.titleAr : card.titleEn}
-                      loading="eager"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--bg-soft)] text-[var(--accent)]">
-                      {isAr ? card.badgeAr : card.badgeEn}
-                    </span>
-                    <h3 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent)] leading-tight transition">
-                      {isAr ? card.titleAr : card.titleEn}
+                <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-1.5">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent)] leading-snug transition">
+                      {card.title}
                     </h3>
-                    <p className="text-[11px] text-[var(--ink-muted)] leading-snug line-clamp-1">
-                      {isAr ? card.subAr : card.subEn}
+                    <p className="text-[11px] sm:text-xs text-[var(--ink-muted)] mt-0.5 leading-snug line-clamp-2">
+                      {card.subtitle}
                     </p>
-                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--accent)]">
-                      <span>{catalogOnly ? (isAr ? 'تصفح' : 'View') : isAr ? 'اطلب الآن' : 'Shop Now'}</span>
-                      <ArrowIcon className="w-3.5 h-3.5" />
-                    </span>
                   </div>
-                </button>
-              ))}
-            </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--accent)] pt-1">
+                    <span>{card.cta}</span>
+                    <ArrowIcon className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+              </button>
+            ))}
           </div>
 
           {catalogOnly && (
