@@ -28,10 +28,11 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     shortName: { en: 'Malban, Nouga & Salwa', ar: 'ملبن ونوغا ومنّ وسلوى' },
     description: {
       en: 'Traditional Lebanese malban, pistachio nougat & Man & Salwa — choose Premium or Normal quality.',
-      ar: 'ملبن ونوغا ومنّ وسلوى ومرصبان وملبّس لبناني أصيل — اختر الجودة الفاخرة أو العادية.',
+      ar: 'ملبن ونوغا ومنّ وسلوى ومرصبان لبناني أصيل — اختر الجودة الفاخرة أو العادية.',
     },
     imageUrl: '/media/malban_c12b5d.webp',
     usesChocolateTypeTier: false,
+    tierStepTitle: { en: 'Choose Box Quality Grade', ar: 'اختر درجة الجودة للعلبة' },
     qualityTiers: [
       {
         id: 'premium',
@@ -60,14 +61,91 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     id: 'builder-dates',
     slug: 'dates',
     name: { en: 'Stuffed & Chocolate Dates Box', ar: 'علبة التمور المحشوة والمغطّسة' },
-    shortName: { en: 'Stuffed Dates', ar: 'علبة التمور' },
+    shortName: { en: 'Stuffed & Dipped Dates', ar: 'علبة التمور' },
     description: {
-      en: 'Plump Medjool-style dates stuffed with pistachio, cashew or almond & dipped in fine chocolate.',
-      ar: 'تمور فاخرة محشوة بالفستق والكاجو واللوز ومغطّسة بالشوكولا والسمسم والرمان.',
+      en: 'Choose Stuffed Dates ($20/kg) or Chocolate-Dipped Dates ($15/kg) — packed fresh to order.',
+      ar: 'اختر التمر المحشو بالمكسرات ($20/كغ) أو التمر المغطّس بالشوكولا ($15/كغ).',
     },
     imageUrl: '/media/ChatGPT_Image_Apr_24_2026_11_37_50_PM_38cdc8.webp',
     usesChocolateTypeTier: false,
+    tierStepTitle: { en: 'Choose Dates Type', ar: 'اختر نوع التمور' },
+    qualityTiers: [
+      {
+        id: 'stuffed',
+        name: { en: 'Stuffed Dates', ar: 'تمر محشو بالمكسرات' },
+        description: {
+          en: 'Plump dates filled with whole pistachios, roasted cashews or almonds',
+          ar: 'تمور فاخرة محشوة بالفستق الحلبي أو الكاجو أو اللوز المحمص',
+        },
+        badge: { en: 'Whole Nuts', ar: 'مكسرات كاملة' },
+        pricePerKg: 20,
+        allowedProductIds: ['dat-d0158', 'dat-d0157', 'dat-d0156'],
+      },
+      {
+        id: 'dipped',
+        name: { en: 'Chocolate-Dipped Dates', ar: 'تمر مغطّس بالشوكولا' },
+        description: {
+          en: 'Almond-filled dates dipped in milk, dark or white chocolate with sesame, pomegranate & crispy rice',
+          ar: 'تمور محشوة باللوز ومغطّسة بالشوكولا بالحليب أو الداكنة أو البيضاء مع السمسم والرمان والأرز المقرمش',
+        },
+        pricePerKg: 15,
+        allowedProductIds: [
+          'dat-d0154',
+          'dat-d0150',
+          'dat-d0151',
+          'dat-d0152',
+          'dat-d0153',
+          'dat-d0155',
+        ],
+      },
+    ],
     sortOrder: 3,
+    active: true,
+  },
+  {
+    id: 'builder-mlabbas',
+    slug: 'mlabbas',
+    name: { en: 'Mlabbas & Dragees Box', ar: 'علبة الملبّس والسكاكر' },
+    shortName: { en: 'Mlabbas & Dragees', ar: 'ملبّس وسكاكر' },
+    description: {
+      en: 'Traditional Lebanese wedding mlabbas & dragees — choose Chocolate Only, Almond Only, or Chocolate & Almond.',
+      ar: 'ملبّس الأعراس والمناسبات اللبناني الفاخر — اختر شوكولا فقط أو لوز فقط أو شوكولا ولوز.',
+    },
+    imageUrl: '/media/ChatGPT_Image_Apr_25_2026_01_07_23_AM_856294.webp',
+    usesChocolateTypeTier: false,
+    tierStepTitle: { en: 'Choose Mlabbas Type', ar: 'اختر نوع الملبّس' },
+    qualityTiers: [
+      {
+        id: 'chocolate_only',
+        name: { en: 'Only Chocolate', ar: 'شوكولا فقط' },
+        description: {
+          en: 'Candy-coated chocolate dragees, Smarties & wrapped milk bonbons',
+          ar: 'ملبّس وكرات شوكولا ملونة وبونبون الحليب الفاخر',
+        },
+        pricePerKg: 16,
+      },
+      {
+        id: 'almond_only',
+        name: { en: 'Only Almond', ar: 'لوز فقط' },
+        description: {
+          en: 'Classic crisp sugar-coated roasted wedding almonds (ivory & pastel)',
+          ar: 'لوز محمص ملبّس تقليدي للأعراس والضيافة (أبيض وباستيل)',
+        },
+        badge: { en: 'Classic', ar: 'كلاسيك' },
+        pricePerKg: 18,
+      },
+      {
+        id: 'chocolate_almond',
+        name: { en: 'Chocolate & Almond', ar: 'شوكولا ولوز' },
+        description: {
+          en: 'Roasted almonds layered in fine chocolate & crisp dragee sugar shell',
+          ar: 'لوز محمص مغلف بالشوكولا وقشرة الملبّس المقرمشة',
+        },
+        badge: { en: 'Signature', ar: 'مميز' },
+        pricePerKg: 18,
+      },
+    ],
+    sortOrder: 4,
     active: true,
   },
   {
@@ -82,7 +160,7 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     imageUrl: '/media/verde_43c149.webp',
     usesChocolateTypeTier: false,
     fixedPricePerKg: 15,
-    sortOrder: 4,
+    sortOrder: 5,
     active: true,
   },
   {
@@ -97,7 +175,7 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     imageUrl: '/media/dsd_6f90dd.webp',
     usesChocolateTypeTier: false,
     fixedPricePerKg: 12,
-    sortOrder: 5,
+    sortOrder: 6,
     active: true,
   },
 ];
@@ -116,16 +194,18 @@ export const DEFAULT_SUBCATEGORY_BUILDER_MAP: Record<string, string> = {
   'sub-malban': 'builder-heritage',
   'sub-marzipan': 'builder-heritage',
   'sub-sweeties': 'builder-heritage',
-  'sub-candies': 'builder-heritage',
 
-  // 3. Dedicated Stuffed & Chocolate Dates Box
+  // 3. Dedicated Stuffed & Chocolate Dates Box (Stuffed $20/kg vs Dipped $15/kg)
   'sub-dates': 'builder-dates',
 
-  // 4. Pistachio Verdi & Chocolate Ashta Specialty Box
+  // 4. Dedicated Mlabbas & Dragees Box (Chocolate / Almond / Chocolate & Almond)
+  'sub-candies': 'builder-mlabbas',
+
+  // 5. Pistachio Verdi & Chocolate Ashta Specialty Box ($15/kg)
   'sub-verdi': 'builder-verdi',
   'sub-ashta': 'builder-verdi',
 
-  // 5. Tarts, Cookies & Crunch Box
+  // 6. Tarts, Cookies & Crunch Box ($12/kg)
   'sub-tart': 'builder-crunch',
   'sub-lotus': 'builder-crunch',
   'sub-oreo': 'builder-crunch',

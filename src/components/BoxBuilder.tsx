@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Gift,
+  LayoutGrid,
   MessageCircle,
   Minus,
   Package,
@@ -62,6 +65,7 @@ interface BoxBuilderProps {
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
   hideSwitcher?: boolean;
+  onRequestChangeType?: () => void;
 }
 
 const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
@@ -201,11 +205,15 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
   };
 
   const [activeKey, setActiveKey] = useState<string>(() => resolveKeyFromProps());
+  const [mobileShowPicker, setMobileShowPicker] = useState<boolean>(
+    () => !props.initialBuilderId && !props.initialSubcategoryId,
+  );
 
   useEffect(() => {
     if (props.initialBuilderId || props.initialSubcategoryId) {
       const nextKey = resolveKeyFromProps();
       if (nextKey !== activeKey) setActiveKey(nextKey);
+      setMobileShowPicker(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.initialBuilderId, props.initialSubcategoryId]);
@@ -218,13 +226,22 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
 
   const handleSelectKey = (nextKey: string) => {
     setActiveKey(nextKey);
+    setMobileShowPicker(false);
     props.onBuilderChange?.(nextKey);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleOpenMobilePicker = () => {
+    setMobileShowPicker(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
 
   return (
     <div>
-      {/* Unified Order Hub Switcher (All Box Builders + Direct-Buy Plates & Bars) */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+      {/* Desktop: Always-visible Clean Top Order Hub Switcher (ZERO text truncation) */}
+      <div className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
         <OrderHubSwitcher
           lang={lang}
           builders={visibleBuilders}
@@ -232,32 +249,68 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
           unitTabs={unitTabs}
           activeKey={activeKey}
           onSelect={handleSelectKey}
+          variant="desktop_bar"
         />
       </div>
 
-      {activeUnitTab ? (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-24 md:pb-14">
-          <UnitItemsOrderView
-            subcategory={activeUnitTab.subcategory}
-            products={activeUnitTabProducts}
-            onOpenCart={props.onBoxAdded}
+      {/* Mobile Screen 0: Full-Screen Readable Category Chooser (only when browsing/changing type) */}
+      {mobileShowPicker && (
+        <div className="md:hidden max-w-7xl mx-auto px-4 pt-4 pb-8">
+          <OrderHubSwitcher
+            lang={lang}
+            builders={visibleBuilders}
+            builderItemCounts={builderItemCounts}
+            unitTabs={unitTabs}
+            activeKey={activeKey}
+            onSelect={handleSelectKey}
+            variant="mobile_screen"
           />
         </div>
-      ) : mode === 'simplified_flavors' ? (
-        <SimplifiedBoxBuilder
-          {...props}
-          initialBuilderId={activeKey}
-          onBuilderChange={handleSelectKey}
-          hideSwitcher
-        />
-      ) : (
-        <PieceWeightBoxBuilder
-          {...props}
-          initialBuilderId={activeKey}
-          onBuilderChange={handleSelectKey}
-          hideSwitcher
-        />
       )}
+
+      {/* Active Order View (Always visible on md+; visible on mobile once user selects a type) */}
+      <div className={mobileShowPicker ? 'hidden md:block' : 'block'}>
+        {activeUnitTab ? (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-7 pb-24 md:pb-14 space-y-3">
+            {/* Mobile Compact Back-to-Categories Bar for Plates / Bars */}
+            <div className="md:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xs">
+              <button
+                type="button"
+                onClick={handleOpenMobilePicker}
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ink-primary)] cursor-pointer"
+              >
+                <BackIcon className="w-4 h-4 text-[var(--accent)]" />
+                <span>{lang === 'ar' ? 'جميع الأقسام' : 'All Categories'}</span>
+              </button>
+              <span className="text-xs font-bold text-[var(--accent)] truncate">
+                {tLoc(activeUnitTab.subcategory.name, lang)}
+              </span>
+            </div>
+
+            <UnitItemsOrderView
+              subcategory={activeUnitTab.subcategory}
+              products={activeUnitTabProducts}
+              onOpenCart={props.onBoxAdded}
+            />
+          </div>
+        ) : mode === 'simplified_flavors' ? (
+          <SimplifiedBoxBuilder
+            {...props}
+            initialBuilderId={activeKey}
+            onBuilderChange={handleSelectKey}
+            onRequestChangeType={handleOpenMobilePicker}
+            hideSwitcher
+          />
+        ) : (
+          <PieceWeightBoxBuilder
+            {...props}
+            initialBuilderId={activeKey}
+            onBuilderChange={handleSelectKey}
+            onRequestChangeType={handleOpenMobilePicker}
+            hideSwitcher
+          />
+        )}
+      </div>
     </div>
   );
 };
@@ -270,6 +323,7 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
   onSubcategoryChange,
   onBoxAdded,
   hideSwitcher,
+  onRequestChangeType,
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const showPrices = data.settings.showPrices;
@@ -780,6 +834,23 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-40 md:pb-16 space-y-5 sm:space-y-6">
+      {/* Mobile Compact Switch-Type Bar (Piece-Weight Mode) */}
+      {onRequestChangeType && (
+        <div className="md:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xs">
+          <span className="text-xs font-extrabold text-[var(--ink-primary)] leading-snug">
+            {tLoc(activeBuilder.name, lang)}
+          </span>
+          <button
+            type="button"
+            onClick={onRequestChangeType}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-[11px] font-bold shrink-0 cursor-pointer"
+          >
+            <LayoutGrid className="w-3 h-3 text-[var(--accent)]" />
+            <span>{lang === 'ar' ? 'تغيير النوع' : 'Change'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Box Builder Switcher */}
       {!hideSwitcher && visibleBuilders.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -956,19 +1027,23 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* OPTIONAL QUALITY GRADE PICKER (E.G. PREMIUM vs NORMAL FOR MALBAN)     */}
+      {/* OPTIONAL QUALITY / TYPE TIER PICKER (MALBAN, DATES, MLABBAS)          */}
       {/* ===================================================================== */}
       {qualityTiers.length > 0 && activeQualityTier && (
         <section className="atelier-card rounded-2xl p-4 sm:p-5 border border-[var(--accent)]/40 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-[var(--ink-primary)]">
-                {lang === 'ar' ? 'اختر درجة الجودة' : 'Choose Quality Grade'}
+                {activeBuilder.tierStepTitle
+                  ? tLoc(activeBuilder.tierStepTitle, lang)
+                  : lang === 'ar'
+                    ? 'اختر النوع أو الجودة'
+                    : 'Choose Quality / Type'}
               </h2>
               <p className="text-xs text-[var(--ink-muted)]">
                 {lang === 'ar'
-                  ? 'اختر بين الجودة الفاخرة أو العادية لتسعير وتحضير العلبة'
-                  : 'Select Premium or Normal quality for pricing & preparation'}
+                  ? 'اختر الفئة المناسبة لتسعير وتحضير العلبة'
+                  : 'Select your preferred tier for pricing & preparation'}
               </p>
             </div>
             <span className="px-3 py-1 rounded-full bg-[#180E09] text-[#E5C282] text-xs font-extrabold">
@@ -976,7 +1051,11 @@ const PieceWeightBoxBuilder: React.FC<BoxBuilderProps> = ({
               {showPrices ? ` · $${activeQualityTier.pricePerKg}/kg` : ''}
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div
+            className={`grid grid-cols-1 gap-2.5 ${
+              qualityTiers.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2'
+            }`}
+          >
             {qualityTiers.map((tier) => {
               const selected = tier.id === activeQualityTier.id;
               return (

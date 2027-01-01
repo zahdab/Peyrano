@@ -61,7 +61,7 @@ const OCCASION_CARDS: Array<{
   subId: string;
   weightKg: number;
 }> = [
-  { id: 'wedding', en: 'Wedding & Mlabbas', ar: 'الزفاف والملبّس', subId: 'sub-dragees', weightKg: 1.5 },
+  { id: 'wedding', en: 'Wedding & Mlabbas', ar: 'الزفاف والملبّس', subId: 'sub-candies', weightKg: 1.5 },
   { id: 'baby', en: 'Newborn / Mabrouk', ar: 'مولود جديد / مبروك', subId: 'sub-special', weightKg: 1 },
   { id: 'eid', en: 'Eid & Ramadan', ar: 'رمضان والعيد', subId: 'sub-dates', weightKg: 1 },
   { id: 'gifting', en: 'Luxury Gifting', ar: 'هدايا فاخرة', subId: 'sub-belgian', weightKg: 1 },
@@ -459,11 +459,11 @@ export const Storefront: React.FC<StorefrontProps> = ({
             )}
           </div>
 
-          {/* ROW 1: ALL DEDICATED CUSTOM BOX BUILDERS (CHOCOLATE, MALBAN/NOUGA/SALWA, DATES, VERDI, CRUNCH) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5">
+          {/* ROW 1: ALL DEDICATED CUSTOM BOX BUILDERS (CHOCOLATE, MALBAN/NOUGA/SALWA, DATES, MLABBAS, VERDI, CRUNCH) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-3.5">
             {activeBoxBuilders.map(({ builder, itemCount }, bIdx) => {
               const isPrimary = bIdx === 0;
-              const hasQualityGrades =
+              const hasTiers =
                 !builder.usesChocolateTypeTier &&
                 Array.isArray(builder.qualityTiers) &&
                 builder.qualityTiers.length > 0;
@@ -471,13 +471,27 @@ export const Storefront: React.FC<StorefrontProps> = ({
                 ? isAr
                   ? 'الأكثر طلباً'
                   : 'Most Popular'
-                : hasQualityGrades
+                : builder.id === 'builder-heritage'
                   ? isAr
                     ? 'فاخر وعادي'
                     : 'Premium & Normal'
-                  : isAr
-                    ? `${itemCount} صنف`
-                    : `${itemCount} Varieties`;
+                  : builder.id === 'builder-dates'
+                    ? isAr
+                      ? 'محشو ومغطّس'
+                      : 'Stuffed & Dipped'
+                    : builder.id === 'builder-mlabbas'
+                      ? isAr
+                        ? '3 أنواع'
+                        : '3 Types'
+                      : builder.fixedPricePerKg
+                        ? `$${builder.fixedPricePerKg}/kg`
+                        : hasTiers
+                          ? isAr
+                            ? `${builder.qualityTiers!.length} فئات`
+                            : `${builder.qualityTiers!.length} Tiers`
+                          : isAr
+                            ? `${itemCount} صنف`
+                            : `${itemCount} Varieties`;
 
               return (
                 <button
@@ -490,7 +504,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   }
                   className={`group relative rounded-2xl overflow-hidden text-start flex flex-col bg-[var(--bg-elevated)] transition duration-300 cursor-pointer active:scale-[0.985] ${
                     isPrimary
-                      ? 'col-span-2 sm:col-span-1 border-2 border-[#C89B4F] shadow-md shadow-[#A6722E]/20 ring-1 ring-[#DFB975]/40'
+                      ? 'border-2 border-[#C89B4F] shadow-md shadow-[#A6722E]/20 ring-1 ring-[#DFB975]/40'
                       : 'border border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-xs hover:shadow-md'
                   }`}
                 >
@@ -503,7 +517,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     />
                     <span
                       className={`absolute top-2 start-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow-xs ${
-                        isPrimary || hasQualityGrades
+                        isPrimary || hasTiers
                           ? 'bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08]'
                           : 'bg-[#180E09]/85 text-[#FAF4EC]'
                       }`}

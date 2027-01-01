@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Eye,
   Gift,
+  LayoutGrid,
   MessageCircle,
   Package,
   Plus,
@@ -48,6 +51,7 @@ interface SimplifiedBoxBuilderProps {
   onSubcategoryChange?: (subId: string) => void;
   onBoxAdded: () => void;
   hideSwitcher?: boolean;
+  onRequestChangeType?: () => void;
 }
 
 const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
@@ -172,9 +176,12 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   onSubcategoryChange,
   onBoxAdded,
   hideSwitcher,
+  onRequestChangeType,
 }) => {
   const { data, lang, cart, addCustomBoxToCart } = useStore();
   const isAr = lang === 'ar';
+  const NextIcon = isAr ? ArrowLeft : ArrowRight;
+  const PrevIcon = isAr ? ArrowRight : ArrowLeft;
   const showPrices = data.settings.showPrices;
   const catalogOnly = Boolean(data.settings.catalogOnlyMode);
 
@@ -234,6 +241,18 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const qualityTiers = useMemo(() => getBuilderQualityTiers(activeBuilder), [activeBuilder]);
   const hasQualityTiers = !usesChocolateTypeTier && qualityTiers.length > 0;
   const hasStep2 = usesChocolateTypeTier || hasQualityTiers;
+  const totalMobileSteps = hasStep2 ? 3 : 2;
+  const [mobileStep, setMobileStep] = useState<number>(1);
+
+  const goToMobileStep = (stepNum: number) => {
+    const clamped = Math.max(1, Math.min(totalMobileSteps, stepNum));
+    setMobileStep(clamped);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    setMobileStep(1);
+  }, [activeBuilder.id]);
 
   const initialDraft = useMemo(() => readSimplifiedDraft(activeBuilderId), [activeBuilderId]);
   const [targetKg, setTargetKg] = useState<(typeof ALLOWED_BOX_WEIGHTS)[number]>(() =>
@@ -385,10 +404,24 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     [boxSubcategories],
   );
 
-  const allBoxProducts = useMemo(
+  const allBuilderProducts = useMemo(
     () => allBoxFillProducts.filter((p) => builderSubIdSet.has(p.subcategoryId)),
     [allBoxFillProducts, builderSubIdSet],
   );
+
+  // If the active quality/type tier restricts allowedProductIds (e.g. Stuffed vs Dipped Dates),
+  // filter Step 3 cleanly while keeping any custom admin-added items not claimed by another tier.
+  const allBoxProducts = useMemo(() => {
+    if (!activeQualityTier?.allowedProductIds?.length) return allBuilderProducts;
+    const allowedSet = new Set(activeQualityTier.allowedProductIds);
+    const allClaimedByAnyTier = new Set(
+      qualityTiers.flatMap((t) => t.allowedProductIds || []),
+    );
+    const filtered = allBuilderProducts.filter(
+      (p) => allowedSet.has(p.id) || !allClaimedByAnyTier.has(p.id),
+    );
+    return filtered.length > 0 ? filtered : allBuilderProducts;
+  }, [allBuilderProducts, activeQualityTier, qualityTiers]);
 
   const handleSwitchBuilder = (builderId: string) => {
     if (builderId === activeBuilder.id) return;
@@ -676,10 +709,92 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     },
   ];
 
+  const step2HeadingText = usesChocolateTypeTier
+    ? isAr
+      ? 'اختر نوع الشوكولا'
+      : 'Choose Chocolate Type'
+    : activeBuilder.tierStepTitle
+      ? tLoc(activeBuilder.tierStepTitle, lang)
+      : isAr
+        ? 'اختر النوع أو الجودة'
+        : 'Choose Quality / Type';
+
+  const activeTierSummaryLabel = usesChocolateTypeTier
+    ? tLoc(activeChocOpt.shortName, lang)
+    : activeQualityTier
+      ? tLoc(activeQualityTier.name, lang)
+      : tLoc(activeBuilder.shortName || activeBuilder.name, lang);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-6 pb-20 md:pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-6 space-y-4 sm:space-y-6 pb-24 md:pb-12">
+      {/* ================================================================= */}
+      {/* MOBILE STEP-BY-STEP WIZARD HEADER (Clean, Readable, Zero Clutter)  */}
+      {/* ================================================================= */}
+      <div className="md:hidden rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-sm overflow-hidden">
+        <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (mobileStep > 1) {
+                goToMobileStep(mobileStep - 1);
+              } else {
+                onRequestChangeType?.();
+              }
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-soft)] text-xs font-extrabold text-[var(--ink-primary)] shrink-0 cursor-pointer"
+          >
+            <PrevIcon className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>
+              {mobileStep > 1
+                ? isAr
+                  ? 'السابق'
+                  : 'Back'
+                : isAr
+                  ? 'الأقسام'
+                  : 'All'}
+            </span>
+          </button>
+
+          <div className="min-w-0 flex-1 text-center px-1">
+            <p className="text-xs font-extrabold text-[var(--ink-primary)] leading-snug">
+              {tLoc(activeBuilder.shortName || activeBuilder.name, lang)}
+            </p>
+            <p className="text-[10px] font-bold text-[var(--accent)]">
+              {isAr
+                ? `الخطوة ${mobileStep} من ${totalMobileSteps}`
+                : `Step ${mobileStep} of ${totalMobileSteps}`}
+              {boxesInCartCount > 0
+                ? isAr
+                  ? ` · ${boxesInCartCount} في السلة`
+                  : ` · ${boxesInCartCount} in cart`
+                : ''}
+            </p>
+          </div>
+
+          {onRequestChangeType ? (
+            <button
+              type="button"
+              onClick={onRequestChangeType}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[11px] font-extrabold text-[var(--ink-primary)] shrink-0 cursor-pointer"
+            >
+              <LayoutGrid className="w-3 h-3 text-[var(--accent)]" />
+              <span>{isAr ? 'تغيير' : 'Type'}</span>
+            </button>
+          ) : (
+            <span className="w-12 shrink-0" />
+          )}
+        </div>
+        {/* Step Progress Track */}
+        <div className="h-1 w-full bg-[var(--bg-soft)]">
+          <div
+            className="h-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] transition-all duration-300"
+            style={{ width: `${Math.round((mobileStep / totalMobileSteps) * 100)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Desktop Header */}
+      <div className="hidden md:flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div className="space-y-1 max-w-2xl">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">
             <Sparkles className="w-3.5 h-3.5" />
@@ -829,7 +944,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* ================================================================= */}
       {/* STEP 1: CHOOSE BOX SIZE (Visual Box Cards + Max Flavor Limits)     */}
       {/* ================================================================= */}
-      <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
+      <section
+        className={`${
+          mobileStep === 1 ? 'block' : 'hidden md:block'
+        } atelier-card rounded-3xl p-4 sm:p-6 space-y-4`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
@@ -902,13 +1021,37 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             );
           })}
         </div>
+
+        {/* Mobile Wizard Step 1 Continue Button */}
+        <div className="md:hidden pt-1">
+          <button
+            type="button"
+            onClick={() => goToMobileStep(2)}
+            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+          >
+            <span>
+              {hasStep2
+                ? isAr
+                  ? `التالي: ${step2HeadingText}`
+                  : `Next: ${step2HeadingText}`
+                : isAr
+                  ? `التالي: اختر النكهات (حتى ${maxFlavors})`
+                  : `Next: Pick Flavors (Up to ${maxFlavors})`}
+            </span>
+            <NextIcon className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
       </section>
 
       {/* ================================================================= */}
       {/* STEP 2: CHOOSE CHOCOLATE TYPE (ONLY FOR CHOCOLATE-TIER BUILDERS)   */}
       {/* ================================================================= */}
       {usesChocolateTypeTier && (
-      <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
+      <section
+        className={`${
+          mobileStep === 2 ? 'block' : 'hidden md:block'
+        } atelier-card rounded-3xl p-4 sm:p-6 space-y-4`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
@@ -1041,14 +1184,41 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             );
           })}
         </div>
+        {/* Mobile Wizard Step 2 Nav (Chocolate Type) */}
+        <div className="md:hidden pt-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => goToMobileStep(1)}
+            className="px-4 py-3.5 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <PrevIcon className="w-4 h-4" />
+            <span>{isAr ? 'الحجم' : 'Size'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => goToMobileStep(3)}
+            className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+          >
+            <span>
+              {isAr
+                ? `التالي: اختر النكهات (حتى ${maxFlavors})`
+                : `Next: Pick Flavors (Up to ${maxFlavors})`}
+            </span>
+            <NextIcon className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
       </section>
       )}
 
       {/* ================================================================= */}
-      {/* STEP 2 (ALT): CHOOSE QUALITY GRADE (PREMIUM vs NORMAL)             */}
+      {/* STEP 2 (ALT): CHOOSE QUALITY / TYPE TIER (MALBAN, DATES, MLABBAS) */}
       {/* ================================================================= */}
       {hasQualityTiers && activeQualityTier && (
-      <section className="atelier-card rounded-3xl p-4 sm:p-6 space-y-3.5">
+      <section
+        className={`${
+          mobileStep === 2 ? 'block' : 'hidden md:block'
+        } atelier-card rounded-3xl p-4 sm:p-6 space-y-4`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">
@@ -1056,7 +1226,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             </span>
             <div>
               <h2 className="font-display text-lg sm:text-xl font-semibold text-[var(--ink-primary)]">
-                {isAr ? 'اختر درجة الجودة للعلبة' : 'Choose Box Quality Grade'}
+                {step2HeadingText}
               </h2>
               <p className="text-[11px] sm:text-xs text-[var(--ink-muted)]">
                 {isAr
@@ -1074,7 +1244,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div
+          className={`grid grid-cols-1 gap-3 ${
+            qualityTiers.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2'
+          }`}
+        >
           {qualityTiers.map((tier) => {
             const isSelectedTier = activeQualityTier.id === tier.id;
             const tierBoxUsd = Math.round((targetGrams / 1000) * tier.pricePerKg * 100) / 100;
@@ -1082,7 +1256,13 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
               <button
                 key={tier.id}
                 type="button"
-                onClick={() => setQualityTierId(tier.id)}
+                onClick={() => {
+                  setQualityTierId(tier.id);
+                  if (tier.allowedProductIds?.length) {
+                    const allowed = new Set(tier.allowedProductIds);
+                    setSelectedFlavorIds((prev) => prev.filter((id) => allowed.has(id)));
+                  }
+                }}
                 className={`rounded-2xl p-4 border-2 text-start transition cursor-pointer flex items-center justify-between gap-3 ${
                   isSelectedTier
                     ? 'bg-[#180E09] text-[#FAF4EC] border-[#D9AA5C] shadow-md ring-1 ring-[#D9AA5C]/60'
@@ -1138,7 +1318,66 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             );
           })}
         </div>
+
+        {/* Mobile Wizard Step 2 Nav (Quality / Type Tiers) */}
+        <div className="md:hidden pt-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => goToMobileStep(1)}
+            className="px-4 py-3.5 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <PrevIcon className="w-4 h-4" />
+            <span>{isAr ? 'الحجم' : 'Size'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => goToMobileStep(3)}
+            className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+          >
+            <span>
+              {isAr
+                ? `التالي: اختر النكهات (حتى ${maxFlavors})`
+                : `Next: Pick Flavors (Up to ${maxFlavors})`}
+            </span>
+            <NextIcon className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
       </section>
+      )}
+
+      {/* Mobile Compact Selection Recap Pill on Final Flavor Step */}
+      {mobileStep === totalMobileSteps && (
+        <div className="md:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#180E09] text-[#FAF4EC] border border-[#D9AA5C]/40 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0 font-bold">
+            {usesChocolateTypeTier && (
+              <span
+                className="w-3 h-3 rounded-full ring-1 ring-[#E5C282] shrink-0"
+                style={{ backgroundColor: activeChocOpt.swatch }}
+              />
+            )}
+            <span className="truncate">
+              {formatWeight(targetGrams, lang)} · {activeTierSummaryLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => goToMobileStep(1)}
+              className="px-2 py-0.5 rounded-full bg-white/15 text-[#E5C282] text-[10px] font-extrabold cursor-pointer"
+            >
+              {isAr ? 'تعديل الحجم' : 'Size'}
+            </button>
+            {hasStep2 && (
+              <button
+                type="button"
+                onClick={() => goToMobileStep(2)}
+                className="px-2 py-0.5 rounded-full bg-white/15 text-[#E5C282] text-[10px] font-extrabold cursor-pointer"
+              >
+                {isAr ? 'تعديل النوع' : 'Type'}
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {/* ================================================================= */}
@@ -1146,7 +1385,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* ================================================================= */}
       <div
         onMouseLeave={scheduleHoverClose}
-        className="sticky top-[56px] sm:top-[64px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg px-3.5 sm:px-5 py-2.5 sm:py-3 space-y-2"
+        className={`${
+          mobileStep === totalMobileSteps ? 'block' : 'hidden md:block'
+        } sticky top-[56px] sm:top-[64px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg px-3.5 sm:px-5 py-2.5 sm:py-3 space-y-2`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Left: Flavor Count + Box Config + Preview Toggle */}
@@ -1478,7 +1719,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* ================================================================= */}
       {/* STEP 3: PICK YOUR FLAVORS (Tap to Select / Deselect)               */}
       {/* ================================================================= */}
-      <section className="space-y-3.5">
+      <section
+        className={`${
+          mobileStep === totalMobileSteps ? 'block' : 'hidden md:block'
+        } space-y-3.5`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-full bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-black flex items-center justify-center shrink-0">

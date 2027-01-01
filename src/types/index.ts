@@ -43,6 +43,8 @@ export interface BoxQualityTier {
   description?: LocalizedText;
   pricePerKg: number;
   badge?: LocalizedText;
+  /** Optional list of product IDs belonging specifically to this tier (e.g. Stuffed vs Chocolate-Dipped Dates). */
+  allowedProductIds?: string[];
 }
 
 export interface BoxBuilderConfig {
@@ -54,7 +56,9 @@ export interface BoxBuilderConfig {
   imageUrl: string;
   /** When true, customers choose a chocolate coating tier (Belgian / Peyrano / Yummy). When false, pricing comes from qualityTiers, fixedPricePerKg, or selected items' $/kg. */
   usesChocolateTypeTier: boolean;
-  /** Optional quality grades (e.g. Premium vs Normal for Malban, Nouga & Man & Salwa) with their own $/kg rates. */
+  /** Optional custom heading for Step 2 when qualityTiers are present (e.g. "Choose Dates Type", "Choose Mlabbas Type"). */
+  tierStepTitle?: LocalizedText;
+  /** Optional quality/type tiers (e.g. Premium vs Normal, Stuffed vs Dipped Dates, Chocolate vs Almond Mlabbas) with their own $/kg rates. */
   qualityTiers?: BoxQualityTier[];
   /** Optional flat $/kg override for specialty builders without quality tiers. If omitted/0, averages selected flavors' $/kg. */
   fixedPricePerKg?: number;
