@@ -208,6 +208,18 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
   const [mobileShowPicker, setMobileShowPicker] = useState<boolean>(
     () => !props.initialBuilderId && !props.initialSubcategoryId,
   );
+  const contentSectionRef = useRef<HTMLDivElement>(null);
+  const lastAutoScrolledParamRef = useRef<string | null>(null);
+
+  const scrollToBuilderContent = (behavior: ScrollBehavior = 'smooth') => {
+    if (window.innerWidth >= 768 && contentSectionRef.current) {
+      const top =
+        contentSectionRef.current.getBoundingClientRect().top + window.scrollY - 76;
+      window.scrollTo({ top: Math.max(0, top), behavior });
+    } else {
+      window.scrollTo({ top: 0, behavior });
+    }
+  };
 
   useEffect(() => {
     if (props.initialBuilderId || props.initialSubcategoryId) {
@@ -216,6 +228,19 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
       setMobileShowPicker(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.initialBuilderId, props.initialSubcategoryId]);
+
+  // When arriving from Homepage with a pre-selected category (?builder= or ?collection=),
+  // scroll directly down to the active builder/plates/bars section so desktop users skip the top 8-card switcher.
+  useEffect(() => {
+    const paramKey = props.initialBuilderId || props.initialSubcategoryId || null;
+    if (!paramKey) return;
+    if (lastAutoScrolledParamRef.current === paramKey) return;
+    const t = window.setTimeout(() => {
+      lastAutoScrolledParamRef.current = paramKey;
+      scrollToBuilderContent('smooth');
+    }, 120);
+    return () => window.clearTimeout(t);
   }, [props.initialBuilderId, props.initialSubcategoryId]);
 
   const activeUnitTab = unitTabs.find((u) => u.key === activeKey || u.subcategory.id === activeKey);
@@ -228,7 +253,7 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
     setActiveKey(nextKey);
     setMobileShowPicker(false);
     props.onBuilderChange?.(nextKey);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.setTimeout(() => scrollToBuilderContent('smooth'), 60);
   };
 
   const handleOpenMobilePicker = () => {
@@ -269,7 +294,10 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
       )}
 
       {/* Active Order View (Always visible on md+; visible on mobile once user selects a type) */}
-      <div className={mobileShowPicker ? 'hidden md:block' : 'block'}>
+      <div
+        ref={contentSectionRef}
+        className={`scroll-mt-16 sm:scroll-mt-20 ${mobileShowPicker ? 'hidden md:block' : 'block'}`}
+      >
         {activeUnitTab ? (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-7 pb-24 md:pb-14 space-y-3">
             {/* Mobile Compact Back-to-Categories Bar for Plates / Bars */}

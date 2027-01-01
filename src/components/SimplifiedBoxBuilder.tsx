@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import type { ChocolateTypeId, CustomBoxFlavorSelection, Product } from '../types';
+import type { BoxBuilderConfig, ChocolateTypeId, CustomBoxFlavorSelection, Product } from '../types';
 import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import {
@@ -140,6 +140,16 @@ interface SimplifiedDraftState {
   packagingId: string;
   isGift: boolean;
   giftMessage: string;
+  updatedAt?: number;
+}
+
+interface PendingResumeDraft {
+  builderId: string;
+  builder: BoxBuilderConfig;
+  draft: Partial<SimplifiedDraftState>;
+  validFlavorIds: string[];
+  previewProducts: Product[];
+  updatedAt: number;
 }
 
 function readSimplifiedDraft(builderId: string): Partial<SimplifiedDraftState> {
@@ -153,6 +163,59 @@ function readSimplifiedDraft(builderId: string): Partial<SimplifiedDraftState> {
   } catch {
     return {};
   }
+}
+
+function removeSimplifiedDraft(builderId: string): void {
+  try {
+    localStorage.removeItem(getSimplifiedDraftKey(builderId));
+    if (builderId === 'builder-chocolate') {
+      localStorage.removeItem('peyrano_simplified_box_draft_v1');
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function findBestUnfinishedDraft(
+  builders: BoxBuilderConfig[],
+  validProductsMap: Map<string, Product>,
+  preferredBuilderId?: string,
+): PendingResumeDraft | null {
+  let best: PendingResumeDraft | null = null;
+  for (const builder of builders) {
+    const draft = readSimplifiedDraft(builder.id);
+    const rawIds = Array.isArray(draft.selectedFlavorIds) ? draft.selectedFlavorIds : [];
+    if (rawIds.length === 0) continue;
+    const validIds = rawIds.filter((id) => {
+      const p = validProductsMap.get(id);
+      return Boolean(p && p.inStock && p.status !== 'out_of_stock');
+    });
+    if (validIds.length === 0) continue;
+    const updatedAt = typeof draft.updatedAt === 'number' ? draft.updatedAt : 0;
+    const candidate: PendingResumeDraft = {
+      builderId: builder.id,
+      builder,
+      draft,
+      validFlavorIds: validIds,
+      previewProducts: validIds
+        .slice(0, 4)
+        .map((id) => validProductsMap.get(id))
+        .filter((p): p is Product => Boolean(p)),
+      updatedAt,
+    };
+    if (!best) {
+      best = candidate;
+    } else if (candidate.updatedAt > best.updatedAt) {
+      best = candidate;
+    } else if (
+      candidate.updatedAt === best.updatedAt &&
+      preferredBuilderId &&
+      candidate.builderId === preferredBuilderId
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 function normalizeAllowedKg(val?: number): (typeof ALLOWED_BOX_WEIGHTS)[number] {
@@ -247,6 +310,8 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const step1Ref = useRef<HTMLElement>(null);
   const step2Ref = useRef<HTMLElement>(null);
   const step3Ref = useRef<HTMLDivElement>(null);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const skipResetForBuilderRef = useRef<string | null>(null);
 
   const goToMobileStep = (stepNum: number, autoScroll = true) => {
     const clamped = Math.max(1, Math.min(totalMobileSteps, stepNum));
@@ -265,33 +330,36 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   };
 
   useEffect(() => {
+    if (skipResetForBuilderRef.current === activeBuilder.id) {
+      skipResetForBuilderRef.current = null;
+      return;
+    }
     setMobileStep(1);
   }, [activeBuilder.id]);
 
-  const initialDraft = useMemo(() => readSimplifiedDraft(activeBuilderId), [activeBuilderId]);
-  const [targetKg, setTargetKg] = useState<(typeof ALLOWED_BOX_WEIGHTS)[number]>(() =>
-    normalizeAllowedKg(initialWeightKg ?? initialDraft.targetKg),
+  const allBoxFillProductsMap = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of allBoxFillProducts) m.set(p.id, p);
+    return m;
+  }, [allBoxFillProducts]);
+
+  // Start clean visually on mount; offer an explicit Resume vs. Start Fresh prompt if an unfinished draft exists.
+  const [pendingResumeDraft, setPendingResumeDraft] = useState<PendingResumeDraft | null>(() =>
+    findBestUnfinishedDraft(visibleBuilders, allBoxFillProductsMap, activeBuilderId),
   );
-  const [chocolateType, setChocolateType] = useState<ChocolateTypeId>(() => {
-    const saved = initialDraft.chocolateType;
-    if (saved && SIMPLIFIED_CHOCOLATE_TYPE_IDS.includes(saved) && isValidChocolateTypeId(saved)) {
-      return saved;
-    }
-    return 'belgian_milk';
-  });
-  const [qualityTierId, setQualityTierId] = useState<string>(() => {
-    return initialDraft.qualityTierId || qualityTiers[0]?.id || 'premium';
-  });
+  const [targetKg, setTargetKg] = useState<(typeof ALLOWED_BOX_WEIGHTS)[number]>(() =>
+    normalizeAllowedKg(initialWeightKg ?? 1),
+  );
+  const [chocolateType, setChocolateType] = useState<ChocolateTypeId>('belgian_milk');
+  const [qualityTierId, setQualityTierId] = useState<string>(
+    () => qualityTiers[0]?.id || 'premium',
+  );
   const activeQualityTier = useMemo(
     () => (hasQualityTiers ? resolveBoxQualityTier(activeBuilder, qualityTierId) : undefined),
     [hasQualityTiers, activeBuilder, qualityTierId],
   );
-  const [selectedFlavorIds, setSelectedFlavorIds] = useState<string[]>(() =>
-    Array.isArray(initialDraft.selectedFlavorIds) ? initialDraft.selectedFlavorIds : [],
-  );
-  const [desktopCustomizeOpen, setDesktopCustomizeOpen] = useState<boolean>(
-    () => Array.isArray(initialDraft.selectedFlavorIds) && initialDraft.selectedFlavorIds.length > 0,
-  );
+  const [selectedFlavorIds, setSelectedFlavorIds] = useState<string[]>([]);
+  const [desktopCustomizeOpen, setDesktopCustomizeOpen] = useState<boolean>(false);
   const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(FLAVOR_BATCH_SIZE);
@@ -303,10 +371,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const [activeFlavorId, setActiveFlavorId] = useState<string | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
   const [packagingId, setPackagingId] = useState<string>(
-    () => initialDraft.packagingId || data.packagingOptions[0]?.id || 'pkg-standard',
+    () => data.packagingOptions[0]?.id || 'pkg-standard',
   );
-  const [isGift, setIsGift] = useState<boolean>(() => Boolean(initialDraft.isGift));
-  const [giftMessage, setGiftMessage] = useState<string>(() => initialDraft.giftMessage || '');
+  const [isGift, setIsGift] = useState<boolean>(false);
+  const [giftMessage, setGiftMessage] = useState<string>('');
   const [packagingSheetMode, setPackagingSheetMode] = useState<null | 'checkout' | 'another'>(null);
   const [justAddedToast, setJustAddedToast] = useState(false);
   const [trimNotice, setTrimNotice] = useState('');
@@ -316,39 +384,86 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const chocPrices = useMemo(() => getChocolateTypePrices(data.settings), [data.settings]);
   const activeChocOpt = getChocolateTypeOption(chocolateType) || getChocolateTypeOption('belgian_milk')!;
 
-  const loadDraftForBuilder = (builderId: string) => {
-    const d = readSimplifiedDraft(builderId);
+  const resetBuilderStateForSwitch = (builderId: string) => {
     const targetB = visibleBuilders.find((b) => b.id === builderId) || configuredBuilders[0];
     const targetTiers = getBuilderQualityTiers(targetB);
-    if (d.targetKg) setTargetKg(normalizeAllowedKg(d.targetKg));
-    if (
-      d.chocolateType &&
-      SIMPLIFIED_CHOCOLATE_TYPE_IDS.includes(d.chocolateType) &&
-      isValidChocolateTypeId(d.chocolateType)
-    ) {
-      setChocolateType(d.chocolateType);
-    }
-    setQualityTierId(
-      d.qualityTierId && targetTiers.some((t) => t.id === d.qualityTierId)
-        ? d.qualityTierId
-        : targetTiers[0]?.id || 'premium',
-    );
-    const nextFlavors = Array.isArray(d.selectedFlavorIds) ? d.selectedFlavorIds : [];
-    setSelectedFlavorIds(nextFlavors);
-    setDesktopCustomizeOpen(nextFlavors.length > 0);
-    if (d.packagingId) setPackagingId(d.packagingId);
-    setIsGift(Boolean(d.isGift));
-    setGiftMessage(d.giftMessage || '');
+    setTargetKg(normalizeAllowedKg(initialWeightKg ?? 1));
+    setChocolateType('belgian_milk');
+    setQualityTierId(targetTiers[0]?.id || 'premium');
+    setSelectedFlavorIds([]);
+    setDesktopCustomizeOpen(false);
+    setPackagingId(data.packagingOptions[0]?.id || 'pkg-standard');
+    setIsGift(false);
+    setGiftMessage('');
     setPreviewPinned(false);
     setPreviewHovering(false);
     setActiveFlavorId(null);
+    // If the newly switched builder itself has a saved draft, surface the Resume prompt for it
+    const builderDraft = findBestUnfinishedDraft(
+      targetB ? [targetB] : [],
+      allBoxFillProductsMap,
+      builderId,
+    );
+    setPendingResumeDraft(builderDraft);
+  };
+
+  const handleResumeDraft = () => {
+    if (!pendingResumeDraft) return;
+    const { builderId: draftBuilderId, builder: draftBuilder, draft, validFlavorIds } =
+      pendingResumeDraft;
+    const draftHasStep2 =
+      Boolean(draftBuilder.usesChocolateTypeTier) ||
+      getBuilderQualityTiers(draftBuilder).length > 0;
+    const draftTotalSteps = draftHasStep2 ? 3 : 2;
+    const draftTiers = getBuilderQualityTiers(draftBuilder);
+
+    if (draftBuilderId !== activeBuilderId) {
+      skipResetForBuilderRef.current = draftBuilderId;
+      setActiveBuilderId(draftBuilderId);
+      onBuilderChange?.(draftBuilderId);
+    }
+
+    const restoredKg = normalizeAllowedKg(draft.targetKg ?? 1);
+    const restoredMax = getMaxFlavorsForBoxGrams(Math.round(restoredKg * 1000));
+    setTargetKg(restoredKg);
+    if (
+      draft.chocolateType &&
+      SIMPLIFIED_CHOCOLATE_TYPE_IDS.includes(draft.chocolateType) &&
+      isValidChocolateTypeId(draft.chocolateType)
+    ) {
+      setChocolateType(draft.chocolateType);
+    }
+    setQualityTierId(
+      draft.qualityTierId && draftTiers.some((t) => t.id === draft.qualityTierId)
+        ? draft.qualityTierId
+        : draftTiers[0]?.id || 'premium',
+    );
+    setSelectedFlavorIds(validFlavorIds.slice(0, restoredMax));
+    if (draft.packagingId) setPackagingId(draft.packagingId);
+    setIsGift(Boolean(draft.isGift));
+    setGiftMessage(draft.giftMessage || '');
+    setDesktopCustomizeOpen(true);
+    setMobileStep(draftTotalSteps);
+    setPendingResumeDraft(null);
+    window.setTimeout(() => {
+      step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 180);
+  };
+
+  const handleDiscardDraftAndStartFresh = () => {
+    if (pendingResumeDraft) {
+      removeSimplifiedDraft(pendingResumeDraft.builderId);
+    }
+    setPendingResumeDraft(null);
   };
 
   useEffect(() => {
     const resolved = resolveInitialBuilderId();
     if (resolved !== activeBuilderId && (initialBuilderId || initialSubcategoryId)) {
       setActiveBuilderId(resolved);
-      loadDraftForBuilder(resolved);
+      if (skipResetForBuilderRef.current !== resolved) {
+        resetBuilderStateForSwitch(resolved);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBuilderId, initialSubcategoryId]);
@@ -363,7 +478,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     }
   }, [initialWeightKg]);
 
+  // Only persist non-empty drafts so an idle mount / pending Resume prompt never overwrites a saved draft
   useEffect(() => {
+    if (selectedFlavorIds.length === 0) return;
     try {
       const draft: SimplifiedDraftState = {
         targetKg,
@@ -373,6 +490,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         packagingId,
         isGift,
         giftMessage,
+        updatedAt: Date.now(),
       };
       localStorage.setItem(getSimplifiedDraftKey(activeBuilder.id), JSON.stringify(draft));
     } catch {
@@ -447,7 +565,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     setActiveBuilderId(builderId);
     setSelectedSub('all');
     setSearchQuery('');
-    loadDraftForBuilder(builderId);
+    resetBuilderStateForSwitch(builderId);
     onBuilderChange?.(builderId);
   };
 
@@ -530,9 +648,12 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   };
 
   const handleToggleFlavor = (productId: string) => {
+    setPendingResumeDraft(null);
     setSelectedFlavorIds((prev) => {
       if (prev.includes(productId)) {
-        return prev.filter((id) => id !== productId);
+        const next = prev.filter((id) => id !== productId);
+        if (next.length === 0) removeSimplifiedDraft(activeBuilder.id);
+        return next;
       }
       if (prev.length >= maxFlavors) return prev;
       return [...prev, productId];
@@ -596,6 +717,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   }, [allBoxProducts, maxFlavors]);
 
   const handleApplyChefsMix = () => {
+    setPendingResumeDraft(null);
     setSelectedFlavorIds(curatedMshakkalProducts.map((p) => p.id));
   };
 
@@ -695,6 +817,32 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
     };
   }, []);
+
+  // Dismiss Box Preview Popover on outside click/tap or Escape key
+  useEffect(() => {
+    if (!previewVisible) return;
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      if (
+        previewContainerRef.current &&
+        !previewContainerRef.current.contains(e.target as Node)
+      ) {
+        setPreviewPinned(false);
+        setPreviewHovering(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewPinned(false);
+        setPreviewHovering(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [previewVisible]);
 
   const defaultStandardPackaging = data.packagingOptions[0];
   const mshakkalContentsUsd = usesChocolateTypeTier
@@ -797,11 +945,8 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     setPreviewPinned(false);
     setPreviewHovering(false);
     setActiveFlavorId(null);
-    try {
-      localStorage.removeItem(getSimplifiedDraftKey(activeBuilder.id));
-    } catch {
-      // ignore
-    }
+    setPendingResumeDraft(null);
+    removeSimplifiedDraft(activeBuilder.id);
     if (mode === 'another') {
       setJustAddedToast(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -954,6 +1099,82 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           </div>
         )}
       </div>
+
+      {/* RESUME PREVIOUS UNFINISHED BOX VS. START FRESH PROMPT */}
+      {!catalogOnly && pendingResumeDraft && (
+        <div
+          role="region"
+          aria-label={isAr ? 'استكمال العلبة السابقة' : 'Resume unfinished box'}
+          className="animate-card-in rounded-2xl sm:rounded-3xl bg-[var(--bg-elevated)] border-2 border-[#C89B4F] ring-1 ring-inset ring-[#C89B4F]/25 shadow-lg p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            {/* Overlapping thumbnails of previously selected flavors */}
+            <div className="flex -space-x-2 rtl:space-x-reverse shrink-0 pt-0.5 sm:pt-0">
+              {pendingResumeDraft.previewProducts.slice(0, 3).map((p) => (
+                <div
+                  key={p.id}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 border-[var(--bg-elevated)] bg-white shadow-xs ring-1 ring-[#C89B4F]/40"
+                >
+                  <SmartImage
+                    src={p.imageUrl}
+                    alt={tLoc(p.name, lang)}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="min-w-0 space-y-0.5">
+              <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isAr ? 'علبة غير مكتملة محفوظة' : 'Unfinished Box Saved'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] leading-snug">
+                {pendingResumeDraft.builderId === activeBuilder.id
+                  ? isAr
+                    ? `لديك ${pendingResumeDraft.validFlavorIds.length} نكهات مختارة سابقاً في ${tLoc(pendingResumeDraft.builder.shortName || pendingResumeDraft.builder.name, 'ar')} (${formatWeight(Math.round(normalizeAllowedKg(pendingResumeDraft.draft.targetKg ?? 1) * 1000), 'ar')}).`
+                    : `You previously picked ${pendingResumeDraft.validFlavorIds.length} flavor${pendingResumeDraft.validFlavorIds.length > 1 ? 's' : ''} in ${tLoc(pendingResumeDraft.builder.shortName || pendingResumeDraft.builder.name, 'en')} (${formatWeight(Math.round(normalizeAllowedKg(pendingResumeDraft.draft.targetKg ?? 1) * 1000), 'en')}).`
+                  : isAr
+                    ? `لديك ${tLoc(pendingResumeDraft.builder.shortName || pendingResumeDraft.builder.name, 'ar')} غير مكتملة (${pendingResumeDraft.validFlavorIds.length} نكهات) — هل تودّ استكمالها أم البدء بتصميم ${tLoc(activeBuilder.shortName || activeBuilder.name, 'ar')} جديدة؟`
+                    : `You have an unfinished ${tLoc(pendingResumeDraft.builder.shortName || pendingResumeDraft.builder.name, 'en')} (${pendingResumeDraft.validFlavorIds.length} flavor${pendingResumeDraft.validFlavorIds.length > 1 ? 's' : ''}) — resume it or start a new ${tLoc(activeBuilder.shortName || activeBuilder.name, 'en')}?`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleResumeDraft}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs sm:text-sm font-extrabold shadow-sm hover:brightness-105 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isAr
+                  ? `استكمال العلبة (${pendingResumeDraft.validFlavorIds.length})`
+                  : `Resume Previous (${pendingResumeDraft.validFlavorIds.length})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraftAndStartFresh}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span>
+                {pendingResumeDraft.builderId === activeBuilder.id
+                  ? isAr
+                    ? 'بدء علبة جديدة'
+                    : 'Start Fresh'
+                  : isAr
+                    ? `بدء ${tLoc(activeBuilder.shortName || activeBuilder.name, 'ar')}`
+                    : `Start ${tLoc(activeBuilder.shortName || activeBuilder.name, 'en')}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* BOX BUILDER SWITCHER STRIP */}
       {!hideSwitcher && visibleBuilders.length > 1 && (
@@ -1902,6 +2123,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* STICKY VISUAL BOX COMPOSITION BAR (100% FILLED & COLOR-CODED)     */}
       {/* ================================================================= */}
       <div
+        ref={previewContainerRef}
         onMouseLeave={scheduleHoverClose}
         className={`${
           mobileStep === totalMobileSteps ? 'block' : 'hidden'
@@ -1915,7 +2137,13 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (selectedProducts.length > 0) setPreviewPinned((v) => !v);
+                if (selectedProducts.length === 0) return;
+                if (previewVisible) {
+                  setPreviewPinned(false);
+                  setPreviewHovering(false);
+                } else {
+                  setPreviewPinned(true);
+                }
               }}
               className="inline-flex items-center gap-2 text-start cursor-pointer"
             >
@@ -1941,13 +2169,29 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                     : tLoc(activeBuilder.shortName || activeBuilder.name, lang)}
               </span>
               {selectedProducts.length > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[10px] sm:text-[11px] font-bold text-[var(--ink-primary)]">
-                  <Eye className="w-3 h-3 text-[var(--accent)]" />
-                  <span className="hidden md:inline">
-                    {isAr ? 'معاينة العلبة' : 'Box Preview'}
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold transition ${
+                    previewVisible
+                      ? 'bg-[#180E09] text-[#FAF4EC] shadow-xs'
+                      : 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {previewVisible ? (
+                    <X className="w-3 h-3 text-[#E5C282]" />
+                  ) : (
+                    <Eye className="w-3 h-3 text-[var(--accent)]" />
+                  )}
+                  <span>
+                    {previewVisible
+                      ? isAr
+                        ? 'إغلاق'
+                        : 'Close'
+                      : isAr
+                        ? 'معاينة العلبة'
+                        : 'Box Preview'}
                   </span>
                   {previewVisible ? (
-                    <ChevronUp className="w-3 h-3" />
+                    <ChevronUp className="w-3 h-3 text-[#E5C282]" />
                   ) : (
                     <ChevronDown className="w-3 h-3" />
                   )}
@@ -2095,8 +2339,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                       setPreviewPinned(false);
                       setPreviewHovering(false);
                       setActiveFlavorId(null);
+                      removeSimplifiedDraft(activeBuilder.id);
                     }}
-                    className="inline-flex items-center gap-1 text-[11px] text-rose-600 font-bold hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-[11px] text-rose-600 font-bold transition cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>{isAr ? 'مسح الكل' : 'Clear All'}</span>
@@ -2107,10 +2352,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                       setPreviewPinned(false);
                       setPreviewHovering(false);
                     }}
-                    aria-label="Close preview"
-                    className="p-1 rounded-full hover:bg-[var(--bg-soft)] text-[var(--ink-muted)] cursor-pointer"
+                    aria-label={isAr ? 'إغلاق المعاينة' : 'Close preview'}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#180E09] hover:bg-[#2C1A11] text-[#FAF4EC] text-xs font-extrabold shadow-xs active:scale-95 transition cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5 text-[#E5C282]" />
+                    <span>{isAr ? 'إغلاق' : 'Close'}</span>
                   </button>
                 </div>
               </div>
@@ -2230,6 +2476,21 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Touch-Friendly Bottom Close Bar (Mobile & Tablet) */}
+              <div className="pt-1 border-t border-[var(--border-subtle)] lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewPinned(false);
+                    setPreviewHovering(false);
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#180E09] hover:bg-[#2C1A11] text-[#FAF4EC] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition cursor-pointer"
+                >
+                  <ChevronUp className="w-4 h-4 text-[#E5C282]" />
+                  <span>{isAr ? 'إغلاق المعاينة' : 'Close Preview'}</span>
+                </button>
               </div>
             </div>
           )}

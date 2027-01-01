@@ -65,7 +65,7 @@ const BuildBoxRoute: React.FC<{ onBoxAdded: () => void }> = ({ onBoxAdded }) => 
       initialWeightKg={initialWeightKg && Number.isFinite(initialWeightKg) ? initialWeightKg : undefined}
       onBuilderChange={(builderIdOrSlug) => {
         const next = new URLSearchParams(searchParams);
-        if (!builderIdOrSlug || builderIdOrSlug === 'builder-chocolate') {
+        if (!builderIdOrSlug) {
           next.delete('builder');
         } else {
           next.set('builder', builderIdOrSlug);
@@ -165,7 +165,14 @@ const AppShell: React.FC = () => {
   // Scroll to top & update browser tab title per route
   useEffect(() => {
     if (isStandalonePackRoute) return;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const isDirectBuilderLanding =
+      location.pathname === '/build-box' &&
+      (location.search.includes('builder=') || location.search.includes('collection='));
+    if (isDirectBuilderLanding) {
+      window.scrollTo({ top: 0 });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     const titles: Record<string, { en: string; ar: string }> = {
       '/': {
         en: 'Peyrano Chocolate Factory — Beirut Boutique (Est. 1996)',
@@ -210,7 +217,7 @@ const AppShell: React.FC = () => {
 
   const goToBoxBuilder = (subId?: string, weightKg?: number, builderId?: string) => {
     const params = new URLSearchParams();
-    if (builderId && builderId !== 'builder-chocolate') params.set('builder', builderId);
+    if (builderId) params.set('builder', builderId);
     if (subId) params.set('collection', subId);
     if (weightKg && Number.isFinite(weightKg)) params.set('weight', String(weightKg));
     const qs = params.toString();
