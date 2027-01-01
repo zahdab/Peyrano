@@ -17,7 +17,7 @@ import {
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
-  Wand2,
+  Trash2,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -716,9 +716,13 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     return picked.slice(0, maxFlavors);
   }, [allBoxProducts, maxFlavors]);
 
-  const handleApplyChefsMix = () => {
+  const handleClearSelectedFlavors = () => {
+    setSelectedFlavorIds([]);
+    setPreviewPinned(false);
+    setPreviewHovering(false);
+    setActiveFlavorId(null);
     setPendingResumeDraft(null);
-    setSelectedFlavorIds(curatedMshakkalProducts.map((p) => p.id));
+    removeSimplifiedDraft(activeBuilder.id);
   };
 
   const handleSelectSub = (subId: string) => {
@@ -2215,15 +2219,21 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
 
             {!catalogOnly && (
               <>
-                <button
-                  type="button"
-                  onClick={handleApplyChefsMix}
-                  title={isAr ? 'اختيار تشكيلة الشيف تلقائياً' : "Auto-pick Chef's Favorite Mix"}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] cursor-pointer transition"
-                >
-                  <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>{isAr ? 'تشكيلة الشيف' : "Chef's Mix"}</span>
-                </button>
+                {validSelectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearSelectedFlavors}
+                    title={
+                      isAr
+                        ? 'إفراغ جميع النكهات المختارة والبدء من جديد'
+                        : 'Clear all selected flavors and start over'
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-rose-500/10 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-500/35 text-xs font-extrabold cursor-pointer active:scale-[0.98] transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isAr ? 'مسح الكل' : 'Clear All'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2334,16 +2344,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedFlavorIds([]);
-                      setPreviewPinned(false);
-                      setPreviewHovering(false);
-                      setActiveFlavorId(null);
-                      removeSimplifiedDraft(activeBuilder.id);
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-[11px] text-rose-600 font-bold transition cursor-pointer"
+                    onClick={handleClearSelectedFlavors}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-600 text-[11px] text-rose-600 hover:text-white border border-rose-500/30 font-bold transition cursor-pointer"
                   >
-                    <RotateCcw className="w-3 h-3" />
+                    <Trash2 className="w-3 h-3" />
                     <span>{isAr ? 'مسح الكل' : 'Clear All'}</span>
                   </button>
                   <button
@@ -2527,16 +2531,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            {!catalogOnly && (
-              <button
-                type="button"
-                onClick={handleApplyChefsMix}
-                className="sm:hidden inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-bold shrink-0 cursor-pointer"
-              >
-                <Wand2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>{isAr ? 'تشكيلة الشيف' : "Chef's Mix"}</span>
-              </button>
-            )}
             <div className="relative flex-1 sm:w-64">
               <Search className="w-4 h-4 text-[var(--ink-muted)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
