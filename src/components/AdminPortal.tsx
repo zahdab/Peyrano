@@ -71,7 +71,9 @@ import type {
   Subcategory,
 } from '../types';
 import {
+  BOX_SIZE_SLOTS,
   getBoxBuilders,
+  getBoxSizeImageUrl,
   resolveSubcategoryBoxBuilderId,
 } from '../utils/boxBuilders';
 import {
@@ -573,6 +575,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | ProductStatus>('all');
   const [showLegacyDbCategories, setShowLegacyDbCategories] = useState(false);
   const [expandedCategoryKeys, setExpandedCategoryKeys] = useState<Record<string, boolean>>({});
+  const [showBuilderSizeImages, setShowBuilderSizeImages] = useState(false);
   const [pendingProductAction, setPendingProductAction] = useState<
     | { kind: 'delete'; product: Product }
     | { kind: 'inactivate'; product: Product; fromModal?: boolean }
@@ -788,6 +791,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         builder.fixedPricePerKg > 0
           ? Math.round(builder.fixedPricePerKg * 100) / 100
           : undefined,
+      boxSizeImages: (() => {
+        if (!builder.boxSizeImages) return undefined;
+        const cleaned: Record<string, string> = {};
+        for (const k of ['0.5', '1', '1.5', '2'] as const) {
+          const v = builder.boxSizeImages[k]?.trim();
+          if (v) cleaned[k] = v;
+        }
+        return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+      })(),
     };
     const exists = configuredBoxBuilders.some((b) => b.id === normalized.id);
     const next = exists
@@ -3692,9 +3704,117 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             </div>
           )}
 
-          {/* SUB-TAB: PACKAGING */}
+          {/* SUB-TAB: PACKAGING & BOX SIZE PHOTOS */}
           {catalogSubTab === 'packaging' && (
-        <div className="space-y-4">
+        <div className="space-y-8">
+          {/* 0.5 / 1 / 1.5 / 2 KG BOX SIZE PHOTOS MANAGER */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xl font-bold inline-flex items-center gap-2">
+                  <Gift className="w-5 h-5 text-[var(--accent)]" />
+                  <span>
+                    {isAr
+                      ? 'صور أحجام العلب (0.5 · 1 · 1.5 · 2 كغ)'
+                      : 'Box Size Photos (0.5 · 1 · 1.5 · 2 kg)'}
+                  </span>
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  {isAr
+                    ? 'ارفع الصور الحقيقية لعلب النصف كيلو والكيلو والكيلو ونصف والكيلوين — تظهر مباشرة للعملاء في الخطوة الأولى من تصميم العلبة (ويمكنك تخصيص صور مختلفة لكل قسم علب من تعديل القسم).'
+                    : 'Upload real photos of your 0.5 kg, 1 kg, 1.5 kg, and 2 kg boxes — shown directly to customers in Step 1 of every Box Builder (and optionally overridable per box category).'}
+                </p>
+              </div>
+              {data.settings.boxSizeImages &&
+                Object.values(data.settings.boxSizeImages).some((v) => Boolean(v?.trim())) && (
+                  <button
+                    type="button"
+                    onClick={() => updateSettings({ boxSizeImages: undefined })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] cursor-pointer transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'استعادة الصور الافتراضية' : 'Reset Defaults'}</span>
+                  </button>
+                )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {BOX_SIZE_SLOTS.map((slot) => {
+                const customUrl = data.settings.boxSizeImages?.[slot.key]?.trim() || '';
+                const effectiveUrl = getBoxSizeImageUrl(slot.kg, data.settings);
+                return (
+                  <div
+                    key={slot.key}
+                    className="atelier-card rounded-2xl p-3.5 space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="relative aspect-[16/10] rounded-xl overflow-hidden bg-[#1D120D] border border-[var(--border-subtle)]">
+                        <SmartImage
+                          src={effectiveUrl}
+                          alt={isAr ? slot.labelAr : slot.labelEn}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                        <span className="absolute bottom-2 start-2.5 font-display text-lg font-bold text-white drop-shadow">
+                          {formatWeight(slot.grams, adminLang)}
+                        </span>
+                        {customUrl && (
+                          <span className="absolute top-2 end-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold shadow">
+                            {isAr ? 'مخصّصة' : 'Custom'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[var(--ink-primary)]">
+                            {isAr ? slot.labelAr : slot.labelEn}
+                          </h3>
+                          <p className="text-[11px] text-[var(--ink-muted)]">
+                            {isAr
+                              ? `حتى ${slot.maxFlavors} نكهات`
+                              : `Up to ${slot.maxFlavors} flavors`}
+                          </p>
+                        </div>
+                        {customUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...(data.settings.boxSizeImages || {}) };
+                              delete next[slot.key];
+                              updateSettings({
+                                boxSizeImages: Object.keys(next).length > 0 ? next : undefined,
+                              });
+                            }}
+                            title={isAr ? 'استعادة الافتراضي لهذا الحجم' : 'Reset this size photo'}
+                            className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-rose-100 text-[var(--ink-muted)] hover:text-rose-700 cursor-pointer transition"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <ImageUploaderField
+                      label={isAr ? `صورة علبة ${slot.kg} كغ` : `${slot.kg} kg Box Photo`}
+                      value={customUrl}
+                      onChange={(url) =>
+                        updateSettings({
+                          boxSizeImages: {
+                            ...(data.settings.boxSizeImages || {}),
+                            [slot.key]: url.trim() || undefined,
+                          },
+                        })
+                      }
+                      lang={adminLang}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-4 pt-4 border-t border-[var(--border-subtle)]">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold">
               {isAr ? 'خيارات العلب وصواني التقديم' : 'Presentation Boxes & Trays'}
@@ -3761,6 +3881,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 </div>
               </div>
             ))}
+          </div>
           </div>
         </div>
           )}
@@ -6147,10 +6268,69 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               lang={adminLang}
             />
 
+            {/* Optional Per-Category Box Size Photos Override (0.5 / 1 / 1.5 / 2 kg) */}
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3.5 space-y-3">
+              <button
+                type="button"
+                onClick={() => setShowBuilderSizeImages((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-xs font-extrabold text-[var(--ink-primary)] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Gift className="w-4 h-4 text-[var(--accent)]" />
+                  <span>
+                    {isAr
+                      ? 'صور أحجام العلب الخاصة بهذا القسم (اختياري: 0.5 / 1 / 1.5 / 2 كغ)'
+                      : 'Custom Box Size Photos for This Category (Optional: 0.5 / 1 / 1.5 / 2 kg)'}
+                  </span>
+                </span>
+                {showBuilderSizeImages ? (
+                  <ChevronUp className="w-4 h-4 text-[var(--ink-muted)]" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[var(--ink-muted)]" />
+                )}
+              </button>
+
+              {showBuilderSizeImages && (
+                <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)] animate-card-in">
+                  <p className="text-[11px] text-[var(--ink-muted)]">
+                    {isAr
+                      ? 'اترك أي حجم فارغاً لاستخدام الصورة الافتراضية من تبويب «العلب والتغليف».'
+                      : 'Leave any size blank to inherit the default box size photo from Catalog → Packaging.'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {BOX_SIZE_SLOTS.map((slot) => (
+                      <div
+                        key={slot.key}
+                        className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2"
+                      >
+                        <ImageUploaderField
+                          label={isAr ? slot.labelAr : slot.labelEn}
+                          value={editingBoxBuilder.boxSizeImages?.[slot.key] || ''}
+                          onChange={(url) =>
+                            setEditingBoxBuilder({
+                              ...editingBoxBuilder,
+                              boxSizeImages: {
+                                ...(editingBoxBuilder.boxSizeImages || {}),
+                                [slot.key]: url.trim() || undefined,
+                              },
+                            })
+                          }
+                          lang={adminLang}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditingBoxBuilder(null)}
+                onClick={() => {
+                  setEditingBoxBuilder(null);
+                  setShowBuilderSizeImages(false);
+                }}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--bg-soft)] cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
@@ -6160,6 +6340,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 onClick={() => {
                   saveBoxBuilder(editingBoxBuilder);
                   setEditingBoxBuilder(null);
+                  setShowBuilderSizeImages(false);
                 }}
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-[#241610] text-white cursor-pointer"
               >

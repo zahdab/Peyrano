@@ -26,8 +26,10 @@ import type { BoxBuilderConfig, ChocolateTypeId, CustomBoxFlavorSelection, Produ
 import { matchesBilingualSearch } from '../utils/arabicSearch';
 import { buildWhatsappUrl, formatUsd, formatWeight, tLoc } from '../utils/calculations';
 import {
+  BOX_SIZE_SLOTS,
   computeSpecialtySimplifiedBoxPriceUsd,
   getBoxBuilders,
+  getBoxSizeImageUrl,
   getBuilderMinPricePerKg,
   getBuilderQualityTiers,
   resolveBoxQualityTier,
@@ -56,48 +58,6 @@ interface SimplifiedBoxBuilderProps {
 }
 
 const ALLOWED_BOX_WEIGHTS = [0.5, 1, 1.5, 2] as const;
-
-const BOX_SIZE_CARDS: Array<{
-  kg: (typeof ALLOWED_BOX_WEIGHTS)[number];
-  grams: number;
-  maxFlavors: number;
-  labelEn: string;
-  labelAr: string;
-  imageUrl: string;
-}> = [
-  {
-    kg: 0.5,
-    grams: 500,
-    maxFlavors: 7,
-    labelEn: 'Half Kilo Box',
-    labelAr: 'علبة نصف كيلو',
-    imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
-  },
-  {
-    kg: 1,
-    grams: 1000,
-    maxFlavors: 12,
-    labelEn: 'Classic 1 kg Box',
-    labelAr: 'علبة كيلو كلاسيكية',
-    imageUrl: '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
-  },
-  {
-    kg: 1.5,
-    grams: 1500,
-    maxFlavors: 15,
-    labelEn: 'Sharing 1.5 kg Box',
-    labelAr: 'علبة كيلو ونصف',
-    imageUrl: '/media/ch_aef72a.webp',
-  },
-  {
-    kg: 2,
-    grams: 2000,
-    maxFlavors: 18,
-    labelEn: 'Grand 2 kg Box',
-    labelAr: 'علبة كيلوين فاخرة',
-    imageUrl: '/media/R6II4649_9cedd4.webp',
-  },
-];
 
 const FLAVOR_BATCH_SIZE = 16;
 const SIMPLIFIED_DRAFT_PREFIX = 'peyrano_simplified_box_draft_v2_';
@@ -1364,8 +1324,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-          {BOX_SIZE_CARDS.map((box) => {
+          {BOX_SIZE_SLOTS.map((box) => {
             const active = targetKg === box.kg;
+            const boxImgUrl = getBoxSizeImageUrl(box.kg, data.settings, activeBuilder);
             return (
               <button
                 key={box.kg}
@@ -1384,7 +1345,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
               >
                 <div className="relative h-20 sm:h-24 w-full overflow-hidden bg-[#1D120D]">
                   <SmartImage
-                    src={box.imageUrl}
+                    src={boxImgUrl}
                     alt={isAr ? box.labelAr : box.labelEn}
                     loading="eager"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"

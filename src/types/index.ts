@@ -37,6 +37,13 @@ export interface Category {
   sortOrder: number;
 }
 
+export interface BoxSizeImages {
+  '0.5'?: string;
+  '1'?: string;
+  '1.5'?: string;
+  '2'?: string;
+}
+
 export interface BoxQualityTier {
   id: string;
   name: LocalizedText;
@@ -62,6 +69,8 @@ export interface BoxBuilderConfig {
   qualityTiers?: BoxQualityTier[];
   /** Optional flat $/kg override for specialty builders without quality tiers. If omitted/0, averages selected flavors' $/kg. */
   fixedPricePerKg?: number;
+  /** Optional custom 0.5 / 1 / 1.5 / 2 kg box size photos specific to this category (falls back to StoreSettings.boxSizeImages). */
+  boxSizeImages?: BoxSizeImages;
   sortOrder: number;
   active: boolean;
 }
@@ -118,6 +127,8 @@ export interface StoreSettings {
   catalogOnlyMode?: boolean;
   boxBuilderMode?: BoxBuilderMode;
   boxBuilders?: BoxBuilderConfig[];
+  /** Default photos shown for the 0.5 kg, 1 kg, 1.5 kg, and 2 kg box sizes in Step 1 of the Box Builder. */
+  boxSizeImages?: BoxSizeImages;
   chocolateTypePrices?: ChocolateTypePricing;
   deliveryWeightThresholdKg: number;
   bulkDepositThresholdKg: number;

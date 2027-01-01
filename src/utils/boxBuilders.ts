@@ -1,10 +1,63 @@
 import type {
   BoxBuilderConfig,
   BoxQualityTier,
+  BoxSizeImages,
   Product,
   StoreSettings,
   Subcategory,
 } from '../types';
+
+export const BOX_SIZE_SLOTS = [
+  {
+    key: '0.5' as const,
+    kg: 0.5 as const,
+    grams: 500,
+    maxFlavors: 7,
+    labelEn: 'Half Kilo Box',
+    labelAr: 'علبة نصف كيلو',
+    defaultImageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
+  },
+  {
+    key: '1' as const,
+    kg: 1 as const,
+    grams: 1000,
+    maxFlavors: 12,
+    labelEn: 'Classic 1 kg Box',
+    labelAr: 'علبة كيلو كلاسيكية',
+    defaultImageUrl: '/media/ChatGPT_Image_Apr_25_2026_06_43_23_AM_8d1b9e.webp',
+  },
+  {
+    key: '1.5' as const,
+    kg: 1.5 as const,
+    grams: 1500,
+    maxFlavors: 15,
+    labelEn: 'Sharing 1.5 kg Box',
+    labelAr: 'علبة كيلو ونصف',
+    defaultImageUrl: '/media/ch_aef72a.webp',
+  },
+  {
+    key: '2' as const,
+    kg: 2 as const,
+    grams: 2000,
+    maxFlavors: 18,
+    labelEn: 'Grand 2 kg Box',
+    labelAr: 'علبة كيلوين فاخرة',
+    defaultImageUrl: '/media/R6II4649_9cedd4.webp',
+  },
+] as const;
+
+export function getBoxSizeImageUrl(
+  kg: 0.5 | 1 | 1.5 | 2,
+  settings?: Pick<StoreSettings, 'boxSizeImages'>,
+  builder?: Pick<BoxBuilderConfig, 'boxSizeImages'>,
+): string {
+  const key = String(kg) as keyof BoxSizeImages;
+  const builderOverride = builder?.boxSizeImages?.[key]?.trim();
+  if (builderOverride) return builderOverride;
+  const globalOverride = settings?.boxSizeImages?.[key]?.trim();
+  if (globalOverride) return globalOverride;
+  return BOX_SIZE_SLOTS.find((s) => s.kg === kg)?.defaultImageUrl || '';
+}
 
 export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
   {
