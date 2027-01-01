@@ -806,7 +806,7 @@ export const PublicPackingFormPage: React.FC = () => {
                         <p className="text-sm sm:text-base font-black text-[#170D08]">
                           {isAr
                             ? `★ مشكّل (تشكيلة بيرانو الجاهزة) — ${formatWeight(item.targetWeightGrams, 'ar')}`
-                            : `★ MSHAKKAL (House Assorted Mix) — ${formatWeight(item.targetWeightGrams, 'en')}`}
+                            : `★ MIXED BOX (House Assorted Mix) — ${formatWeight(item.targetWeightGrams, 'en')}`}
                         </p>
                         <p className="text-xs text-stone-600">
                           {isAr

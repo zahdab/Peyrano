@@ -349,7 +349,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                               {item.isMshakkal
                                 ? isAr
                                   ? `مشكّل (تشكيلة بيرانو) · ${item.flavors.length} نكهات`
-                                  : `Mshakkal (House Mix) · ${item.flavors.length} flavors`
+                                  : `Mixed Box · ${item.flavors.length} flavors`
                                 : isAr
                                   ? `تشكيلة متوازنة · ${item.flavors.length} نكهات`
                                   : `Assorted · ${item.flavors.length} flavors`}
@@ -396,7 +396,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                             {item.isMshakkal
                               ? isAr
                                 ? `★ مشكّل — عبّئ تشكيلة بيرانو المعتمدة لوزن ${formatWeight(item.targetWeightGrams, 'ar')}`
-                                : `★ MSHAKKAL — Pack house assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                                : `★ MIXED BOX — Pack house assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
                               : simplified
                                 ? isAr
                                   ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`

@@ -666,8 +666,8 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         <span className="px-2 py-0.5 bg-white text-black rounded">
                           {item.isMshakkal
                             ? isAr
-                              ? 'مشكّل (MSHAKKAL)'
-                              : 'MSHAKKAL (مشكّل)'
+                              ? 'مشكّل (MIXED BOX)'
+                              : 'MIXED BOX (مشكّل)'
                             : simplified
                               ? `${item.flavors.length} ${isAr ? 'نكهات' : 'FLAVORS'}`
                               : `${boxPieces} ${isAr ? 'قطعة' : 'PCS'}`}
@@ -701,7 +701,7 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                             {item.isMshakkal
                               ? isAr
                                 ? `★ مشكّل — تشكيلة بيرانو المنوّعة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
-                                : `★ MSHAKKAL — House assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                                : `★ MIXED BOX — House assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
                               : isAr
                                 ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
                                 : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}

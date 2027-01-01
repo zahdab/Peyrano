@@ -323,7 +323,7 @@ export const AccountPage: React.FC = () => {
                       )}
                       {item.isMshakkal && (
                         <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-[10px] font-black">
-                          {isAr ? 'مشكّل' : 'Mshakkal'}
+                          {isAr ? 'مشكّل' : 'Mixed Box'}
                         </span>
                       )}
                       {item.boxQualityTierLabel && (

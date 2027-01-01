@@ -283,7 +283,7 @@ async function dispatchOrderEmails(
       if (item.type === 'custom_box') {
         const builderLabel = item.boxBuilderName?.en || 'Assorted Box';
         const qualityTag = item.boxQualityTierLabel?.en ? ` · ${item.boxQualityTierLabel.en}` : '';
-        const mshakkalTag = item.isMshakkal ? ' · MSHAKKAL (House Mix)' : '';
+        const mshakkalTag = item.isMshakkal ? ' · MIXED BOX (House Mix)' : '';
         if (isSimplifiedBoxItem(item)) {
           const boxChoc =
             item.boxChocolateTypeLabel?.en ||

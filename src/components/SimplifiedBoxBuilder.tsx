@@ -1461,7 +1461,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-black leading-tight">
-                        {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                        {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mixed Box'}
                       </p>
                       <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
                         {isAr
@@ -1705,7 +1705,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-black leading-tight">
-                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mixed Box'}
                   </p>
                   <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
                     {isAr
@@ -1908,7 +1908,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-black leading-tight">
-                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mixed Box'}
                   </p>
                   <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
                     {isAr
@@ -1965,13 +1965,13 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 <div className="inline-flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#E5C282] shrink-0" />
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#E5C282]">
-                    {isAr ? 'الخيار الأسرع · مشكّل جاهز' : 'Fastest Choice · Curated Mshakkal'}
+                    {isAr ? 'الخيار الأسرع · مشكّل جاهز' : 'Fastest Choice · Curated Mixed Box'}
                   </span>
                 </div>
                 <h3 className="font-display text-xl font-semibold leading-tight">
                   {isAr
                     ? `اطلب علبة ${formatWeight(targetGrams, 'ar')} مشكّل (${activeTierSummaryLabel})`
-                    : `Order ${formatWeight(targetGrams, 'en')} Mshakkal (${activeTierSummaryLabel})`}
+                    : `Order ${formatWeight(targetGrams, 'en')} Mixed Box (${activeTierSummaryLabel})`}
                 </h3>
                 <p className="text-xs text-[#EEDEC8]/80 leading-relaxed">
                   {isAr
@@ -1988,7 +1988,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
               <span>
-                {isAr ? 'أضف مشكّل للسلة فوراً' : 'Add Mshakkal to Cart'}
+                {isAr ? 'أضف مشكّل للسلة فوراً' : 'Add Mixed Box to Cart'}
                 {showPrices ? ` · ${formatUsd(mshakkalTotalUsd)}` : ''}
               </span>
             </button>

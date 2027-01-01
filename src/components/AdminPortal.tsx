@@ -1729,7 +1729,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       .filter((i) => i.type === 'custom_box' && isSimplifiedBoxItem(i))
                       .map((i) => {
                         if (i.type !== 'custom_box') return '';
-                        const mshakkalSuffix = i.isMshakkal ? (isAr ? ' (مشكّل)' : ' (Mshakkal)') : '';
+                        const mshakkalSuffix = i.isMshakkal ? (isAr ? ' (مشكّل)' : ' (Mixed Box)') : '';
                         if (i.boxChocolateTypeLabel) {
                           return `${tLoc(i.boxChocolateTypeLabel, adminLang)}${mshakkalSuffix}`;
                         }
@@ -1740,7 +1740,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         const parts = [
                           i.boxBuilderName ? tLoc(i.boxBuilderName, adminLang) : '',
                           i.boxQualityTierLabel ? tLoc(i.boxQualityTierLabel, adminLang) : '',
-                          i.isMshakkal ? (isAr ? 'مشكّل' : 'Mshakkal') : '',
+                          i.isMshakkal ? (isAr ? 'مشكّل' : 'Mixed Box') : '',
                         ].filter(Boolean);
                         return parts.join(' · ');
                       })
