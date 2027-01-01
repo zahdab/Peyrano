@@ -298,31 +298,34 @@ export const Storefront: React.FC<StorefrontProps> = ({
         !builder.usesChocolateTypeTier &&
         Array.isArray(builder.qualityTiers) &&
         builder.qualityTiers.length > 0;
+      const tierRates = (builder.qualityTiers || [])
+        .map((t) => Number(t.pricePerKg || 0))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const tierRange =
+        tierRates.length > 0
+          ? Math.min(...tierRates) === Math.max(...tierRates)
+            ? `$${Math.min(...tierRates)}/kg`
+            : `$${Math.min(...tierRates)}–$${Math.max(...tierRates)}/kg`
+          : '';
       const badge = isPrimary
-        ? isAr
-          ? 'الأكثر طلباً'
-          : 'Most Popular'
-        : builder.id === 'builder-heritage'
+        ? showPrices
           ? isAr
-            ? 'فاخر وعادي'
-            : 'Premium & Normal'
-          : builder.id === 'builder-dates'
-            ? isAr
-              ? 'محشو ومغطّس'
-              : 'Stuffed & Dipped'
-            : builder.id === 'builder-mlabbas'
+            ? 'الأكثر طلباً · $15–$30/kg'
+            : 'Most Popular · $15–$30/kg'
+          : isAr
+            ? 'الأكثر طلباً'
+            : 'Most Popular'
+        : showPrices && tierRange
+          ? tierRange
+          : showPrices && builder.fixedPricePerKg
+            ? `$${builder.fixedPricePerKg}/kg`
+            : hasTiers
               ? isAr
-                ? '3 أنواع'
-                : '3 Types'
-              : builder.fixedPricePerKg
-                ? `$${builder.fixedPricePerKg}/kg`
-                : hasTiers
-                  ? isAr
-                    ? `${builder.qualityTiers!.length} فئات`
-                    : `${builder.qualityTiers!.length} Tiers`
-                  : isAr
-                    ? `${itemCount} صنف`
-                    : `${itemCount} Varieties`;
+                ? `${builder.qualityTiers!.length} فئات`
+                : `${builder.qualityTiers!.length} Tiers`
+              : isAr
+                ? `${itemCount} صنف`
+                : `${itemCount} Varieties`;
 
       return {
         id: builder.id,

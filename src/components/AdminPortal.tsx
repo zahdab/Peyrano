@@ -2104,16 +2104,38 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
           {catalogSubTab === 'products' && (
           <>
-          {/* COLLAPSIBLE MASTER CHOCOLATE-TYPE PRICING BAR ($/KG) */}
+          {/* COLLAPSIBLE MASTER PRICING BAR ($/KG FOR ALL BOX BUILDERS) */}
           <div className="atelier-card rounded-2xl p-3.5 sm:p-4 border border-[var(--accent)]/35 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="font-extrabold text-[var(--ink-primary)]">
-                  {isAr ? 'أسعار الشوكولا ($/كغ):' : 'Chocolate Rates ($/kg):'}
+                  {isAr ? 'أسعار العلب ($/كغ):' : 'Box Rates ($/kg):'}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-[var(--bg-soft)] font-bold" dir="ltr">
-                  Belgian ${chocPrices.belgian_milk} · Peyrano ${chocPrices.peyrano_milk} · Yummy ${chocPrices.special_milk}
+                  Chocolate: Belgian ${chocPrices.belgian_milk} · Peyrano ${chocPrices.peyrano_milk} · Yummy ${chocPrices.special_milk}
                 </span>
+                {configuredBoxBuilders
+                  .filter((b) => !b.usesChocolateTypeTier && b.active !== false)
+                  .map((b) => {
+                    const rateSummary =
+                      b.qualityTiers && b.qualityTiers.length > 0
+                        ? b.qualityTiers.map((t) => `$${t.pricePerKg}`).join(' / ')
+                        : b.fixedPricePerKg
+                          ? `$${b.fixedPricePerKg}/kg`
+                          : 'Auto';
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setEditingBoxBuilder(b)}
+                        title={isAr ? 'اضغط لتعديل السعر' : 'Click to edit rate'}
+                        className="px-2.5 py-1 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] font-bold transition cursor-pointer"
+                        dir="ltr"
+                      >
+                        {b.shortName?.en || b.name.en}: <span className="text-[var(--accent)]">{rateSummary}</span>
+                      </button>
+                    );
+                  })}
               </div>
 
               <button

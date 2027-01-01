@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Wand2,
   X,
@@ -288,6 +289,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const [selectedFlavorIds, setSelectedFlavorIds] = useState<string[]>(() =>
     Array.isArray(initialDraft.selectedFlavorIds) ? initialDraft.selectedFlavorIds : [],
   );
+  const [desktopCustomizeOpen, setDesktopCustomizeOpen] = useState<boolean>(
+    () => Array.isArray(initialDraft.selectedFlavorIds) && initialDraft.selectedFlavorIds.length > 0,
+  );
   const [selectedSub, setSelectedSub] = useState<string>(initialSubcategoryId || 'all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState<number>(FLAVOR_BATCH_SIZE);
@@ -329,7 +333,9 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         ? d.qualityTierId
         : targetTiers[0]?.id || 'premium',
     );
-    setSelectedFlavorIds(Array.isArray(d.selectedFlavorIds) ? d.selectedFlavorIds : []);
+    const nextFlavors = Array.isArray(d.selectedFlavorIds) ? d.selectedFlavorIds : [];
+    setSelectedFlavorIds(nextFlavors);
+    setDesktopCustomizeOpen(nextFlavors.length > 0);
     if (d.packagingId) setPackagingId(d.packagingId);
     setIsGift(Boolean(d.isGift));
     setGiftMessage(d.giftMessage || '');
@@ -623,6 +629,33 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     }
     return getBuilderMinPricePerKg(activeBuilder, allBoxProducts);
   }, [usesChocolateTypeTier, chocPrices, activeBuilder, allBoxProducts]);
+  const maxKgRate = useMemo(() => {
+    if (usesChocolateTypeTier) {
+      return Math.max(
+        chocPrices.special_milk,
+        chocPrices.special_dark,
+        chocPrices.special_white,
+        chocPrices.peyrano_milk,
+        chocPrices.belgian_milk,
+      );
+    }
+    if (qualityTiers.length > 0) {
+      return Math.max(...qualityTiers.map((t) => Number(t.pricePerKg)));
+    }
+    if (activeBuilder.fixedPricePerKg && activeBuilder.fixedPricePerKg > 0) {
+      return activeBuilder.fixedPricePerKg;
+    }
+    const rates = allBoxProducts
+      .map((p) => Number(p.pricePerKg || 0))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    return rates.length > 0 ? Math.max(...rates) : minKgRate;
+  }, [usesChocolateTypeTier, chocPrices, qualityTiers, activeBuilder, allBoxProducts, minKgRate]);
+  const perKgRateLabel =
+    minKgRate > 0
+      ? minKgRate === maxKgRate
+        ? `$${minKgRate}/kg`
+        : `$${minKgRate}–$${maxKgRate}/kg`
+      : '';
   const minBoxStartPrice = (grams: number) => Math.round((grams / 1000) * minKgRate * 100) / 100;
 
   const canCheckout = validSelectedIds.length > 0;
@@ -1089,10 +1122,20 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
               </p>
             </div>
           </div>
-          <span className="px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-extrabold">
-            {formatWeight(targetGrams, lang)} ·{' '}
-            {isAr ? `حتى ${maxFlavors} نكهات` : `Up to ${maxFlavors} flavors`}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {showPrices && perKgRateLabel && (
+              <span
+                className="px-3 py-1 rounded-full bg-[#180E09] text-[#E5C282] text-xs font-extrabold"
+                dir="ltr"
+              >
+                {perKgRateLabel}
+              </span>
+            )}
+            <span className="px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--ink-primary)] text-xs font-extrabold">
+              {formatWeight(targetGrams, lang)} ·{' '}
+              {isAr ? `حتى ${maxFlavors} نكهات` : `Up to ${maxFlavors} flavors`}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
@@ -1142,7 +1185,11 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                   </div>
                   {showPrices && (
                     <p className="text-[11px] text-[var(--ink-muted)] font-semibold pt-0.5" dir="ltr">
-                      {isAr ? `ابتداءً من ${formatUsd(minBoxStartPrice(box.grams))}` : `From ${formatUsd(minBoxStartPrice(box.grams))}`}
+                      {!hasStep2 && activeBuilder.fixedPricePerKg
+                        ? `${formatUsd(minBoxStartPrice(box.grams))} · $${activeBuilder.fixedPricePerKg}/kg`
+                        : isAr
+                          ? `ابتداءً من ${formatUsd(minBoxStartPrice(box.grams))}`
+                          : `From ${formatUsd(minBoxStartPrice(box.grams))}`}
                     </p>
                   )}
                 </div>
@@ -1668,14 +1715,14 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* DESKTOP: FAST MSHAKKAL (HOUSE MIX) VS HAND-PICK FLAVORS BANNER    */}
+      {/* DESKTOP: EQUAL 50/50 CHOICE — MSHAKKAL VS CUSTOMIZE YOUR OWN BOX  */}
       {/* ================================================================= */}
       {!catalogOnly && curatedMshakkalProducts.length > 0 && (
-        <section className="hidden md:grid grid-cols-12 gap-3.5 items-stretch">
-          {/* Option A: Instant 1-Click Mshakkal House Mix */}
-          <div className="col-span-7 rounded-3xl p-4 sm:p-5 bg-[#180E09] text-[#FAF4EC] border-2 border-[#D9AA5C]/70 shadow-lg flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="flex -space-x-2.5 rtl:space-x-reverse shrink-0">
+        <section className="hidden md:grid grid-cols-2 gap-4 items-stretch">
+          {/* Option A: Instant 1-Click Curated Mshakkal */}
+          <div className="rounded-3xl p-5 bg-[#180E09] text-[#FAF4EC] border-2 border-[#D9AA5C]/75 shadow-lg flex flex-col justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="flex -space-x-2.5 rtl:space-x-reverse shrink-0 pt-0.5">
                 {curatedMshakkalProducts.slice(0, 4).map((p) => (
                   <span
                     key={p.id}
@@ -1689,19 +1736,19 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                   </span>
                 ))}
               </div>
-              <div className="min-w-0 space-y-0.5">
+              <div className="min-w-0 space-y-1">
                 <div className="inline-flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#E5C282] shrink-0" />
                   <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#E5C282]">
                     {isAr ? 'الخيار الأسرع · مشكّل جاهز' : 'Fastest Choice · Curated Mshakkal'}
                   </span>
                 </div>
-                <h3 className="font-display text-lg font-semibold leading-tight">
+                <h3 className="font-display text-xl font-semibold leading-tight">
                   {isAr
                     ? `اطلب علبة ${formatWeight(targetGrams, 'ar')} مشكّل (${activeTierSummaryLabel})`
                     : `Order ${formatWeight(targetGrams, 'en')} Mshakkal (${activeTierSummaryLabel})`}
                 </h3>
-                <p className="text-xs text-[#EEDEC8]/80">
+                <p className="text-xs text-[#EEDEC8]/80 leading-relaxed">
                   {isAr
                     ? `ننسّق لك تشكيلة بيرانو المتوازنة من ${curatedMshakkalProducts.length} نكهة فاخرة — إضافة مباشرة للسلة.`
                     : `Skip picking — we pack our bestselling balanced mix of ${curatedMshakkalProducts.length} flavors straight to your cart.`}
@@ -1712,34 +1759,105 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             <button
               type="button"
               onClick={handleQuickAddMshakkal}
-              className="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] hover:brightness-105 text-[#170D08] text-xs sm:text-sm font-black shadow-md cursor-pointer transition active:scale-[0.98]"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] hover:brightness-105 text-[#170D08] text-sm font-black shadow-md cursor-pointer transition active:scale-[0.985]"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
               <span>
-                {isAr ? 'أضف مشكّل للسلة' : 'Add Mshakkal'}
+                {isAr ? 'أضف مشكّل للسلة فوراً' : 'Add Mshakkal to Cart'}
                 {showPrices ? ` · ${formatUsd(mshakkalTotalUsd)}` : ''}
               </span>
             </button>
           </div>
 
-          {/* Option B: Hand-Pick Flavors Indicator */}
-          <div className="col-span-5 atelier-card rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[var(--accent)]">
-                {isAr ? 'أو صمّم على ذوقك' : 'Or Customize Every Taste'}
-              </span>
-              <h3 className="font-display text-lg font-semibold text-[var(--ink-primary)] leading-tight">
-                {isAr ? 'اختر النكهات بنفسي أدناه' : 'Pick Your Own Flavors Below'}
-              </h3>
-              <p className="text-xs text-[var(--ink-muted)]">
-                {isAr
-                  ? `اضغط على حتى ${maxFlavors} نكهة لتكوين علبتك الخاصة`
-                  : `Tap up to ${maxFlavors} flavors below to build your exact mix`}
-              </p>
+          {/* Option B: Equal-Weight Prominent Customize Every Flavor Choice */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => {
+              setDesktopCustomizeOpen(true);
+              window.setTimeout(() => {
+                step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 60);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setDesktopCustomizeOpen(true);
+                window.setTimeout(() => {
+                  step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }
+            }}
+            className={`rounded-3xl p-5 border-2 shadow-lg flex flex-col justify-between gap-4 transition cursor-pointer ${
+              desktopCustomizeOpen
+                ? 'bg-[var(--bg-elevated)] border-[#C89B4F] ring-2 ring-[#C89B4F]/35'
+                : 'bg-[var(--bg-elevated)] border-[#241610]/75 dark:border-[#D9AA5C]/55 hover:border-[#C89B4F]'
+            }`}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#180E09] text-[#E5C282] border border-[#D9AA5C]/60 flex items-center justify-center shrink-0 shadow-sm">
+                <SlidersHorizontal className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[var(--accent)]">
+                    {isAr ? 'تصميم مخصّص بالكامل' : 'Full Custom Assortment'}
+                  </span>
+                </div>
+                <h3 className="font-display text-xl font-semibold text-[var(--ink-primary)] leading-tight">
+                  {isAr
+                    ? `صمّم علبتك واختَر نكهاتك (حتى ${maxFlavors})`
+                    : `Customize Your Box (Up to ${maxFlavors} Flavors)`}
+                </h3>
+                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  {isAr
+                    ? `تصفّح جميع أصناف ${tLoc(activeBuilder.shortName || activeBuilder.name, 'ar')} واختر النكهات التي تحبها قطعة بقطعة مع معاينة العلبة بالألوان.`
+                    : `Browse all ${allBoxProducts.length} varieties and hand-pick your exact favorites with our live color-coded box preview.`}
+                </p>
+              </div>
             </div>
-            <span className="w-10 h-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-              <ChevronDown className="w-5 h-5" />
-            </span>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextOpen = !desktopCustomizeOpen;
+                  setDesktopCustomizeOpen(nextOpen);
+                  if (nextOpen) {
+                    window.setTimeout(() => {
+                      step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 60);
+                  }
+                }}
+                className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-black shadow-md cursor-pointer transition active:scale-[0.985] ${
+                  desktopCustomizeOpen
+                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    : 'bg-[#180E09] hover:bg-[#2C1A12] text-[#FAF4EC] border border-[#D9AA5C]/45'
+                }`}
+              >
+                {desktopCustomizeOpen ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>
+                      {isAr
+                        ? `قائمة النكهات مفتوحة أدناه (${validSelectedIds.length}/${maxFlavors})`
+                        : `Customizing Flavors Below (${validSelectedIds.length}/${maxFlavors})`}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <SlidersHorizontal className="w-4 h-4 text-[#E5C282]" />
+                    <span>
+                      {isAr
+                        ? `اختر النكهات بنفسي (حتى ${maxFlavors})`
+                        : `Customize My Flavors (Up to ${maxFlavors})`}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-[#E5C282]" />
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -1786,8 +1904,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       <div
         onMouseLeave={scheduleHoverClose}
         className={`${
-          mobileStep === totalMobileSteps ? 'block' : 'hidden md:block'
-        } sticky top-[56px] sm:top-[64px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg px-3.5 sm:px-5 py-2.5 sm:py-3 space-y-2`}
+          mobileStep === totalMobileSteps ? 'block' : 'hidden'
+        } ${
+          desktopCustomizeOpen || catalogOnly ? 'md:block' : 'md:hidden'
+        } animate-card-in sticky top-[56px] sm:top-[64px] z-30 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] shadow-lg px-3.5 sm:px-5 py-2.5 sm:py-3 space-y-2`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Left: Flavor Count + Box Config + Preview Toggle */}
@@ -2121,8 +2241,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       {/* ================================================================= */}
       <section
         className={`${
-          mobileStep === totalMobileSteps ? 'block' : 'hidden md:block'
-        } space-y-3.5`}
+          mobileStep === totalMobileSteps ? 'block' : 'hidden'
+        } ${
+          desktopCustomizeOpen || catalogOnly ? 'md:block' : 'md:hidden'
+        } animate-card-in space-y-3.5`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">

@@ -44,18 +44,22 @@ export const OrderHubSwitcher: React.FC<OrderHubSwitcherProps> = ({
   const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
   const isMobileScreen = variant === 'mobile_screen';
 
-  const getBuilderTag = (builder: BoxBuilderConfig): string | null => {
+  const getBuilderTag = (builder: BoxBuilderConfig): { label: string; isLtr?: boolean } | null => {
     if (builder.usesChocolateTypeTier) {
-      return isAr ? 'بلجيكي · بيرانو · يامي' : 'Belgian · Peyrano · Yummy';
+      return { label: '$15–$30/kg', isLtr: true };
     }
     if (builder.qualityTiers && builder.qualityTiers.length > 0) {
-      if (builder.id === 'builder-heritage') return isAr ? 'فاخر / عادي' : 'Premium / Normal';
-      if (builder.id === 'builder-dates') return isAr ? 'محشو / مغطّس' : 'Stuffed / Dipped';
-      if (builder.id === 'builder-mlabbas') return isAr ? '3 أنواع' : '3 Types';
-      return isAr ? `${builder.qualityTiers.length} فئات` : `${builder.qualityTiers.length} Tiers`;
+      const rates = builder.qualityTiers
+        .map((t) => Number(t.pricePerKg || 0))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (rates.length > 0) {
+        const lo = Math.min(...rates);
+        const hi = Math.max(...rates);
+        return { label: lo === hi ? `$${lo}/kg` : `$${lo}–$${hi}/kg`, isLtr: true };
+      }
     }
     if (builder.fixedPricePerKg) {
-      return `$${builder.fixedPricePerKg}/kg`;
+      return { label: `$${builder.fixedPricePerKg}/kg`, isLtr: true };
     }
     return null;
   };
@@ -68,8 +72,8 @@ export const OrderHubSwitcher: React.FC<OrderHubSwitcherProps> = ({
       matchKeys: [builder.id, builder.slug],
       title: tLoc(builder.shortName || builder.name, lang),
       imageUrl: builder.imageUrl,
-      badge: tag,
-      badgeDir: tag?.startsWith('$') ? 'ltr' : undefined,
+      badge: tag?.label || null,
+      badgeDir: tag?.isLtr ? 'ltr' : undefined,
       countText: isAr ? `${itemCount} صنف · صمّم علبتك` : `${itemCount} items · Custom box`,
       featured: isFirst,
     };
