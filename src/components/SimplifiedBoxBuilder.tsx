@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
-  Gift,
   LayoutGrid,
   MessageCircle,
   Package,
@@ -330,12 +329,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
   const [previewHovering, setPreviewHovering] = useState(false);
   const [activeFlavorId, setActiveFlavorId] = useState<string | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
-  const [packagingId, setPackagingId] = useState<string>(
-    () => data.packagingOptions[0]?.id || 'pkg-standard',
-  );
-  const [isGift, setIsGift] = useState<boolean>(false);
-  const [giftMessage, setGiftMessage] = useState<string>('');
-  const [packagingSheetMode, setPackagingSheetMode] = useState<null | 'checkout' | 'another'>(null);
   const [justAddedToast, setJustAddedToast] = useState(false);
   const [trimNotice, setTrimNotice] = useState('');
 
@@ -352,9 +345,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     setQualityTierId(targetTiers[0]?.id || 'premium');
     setSelectedFlavorIds([]);
     setDesktopCustomizeOpen(false);
-    setPackagingId(data.packagingOptions[0]?.id || 'pkg-standard');
-    setIsGift(false);
-    setGiftMessage('');
     setPreviewPinned(false);
     setPreviewHovering(false);
     setActiveFlavorId(null);
@@ -399,9 +389,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         : draftTiers[0]?.id || 'premium',
     );
     setSelectedFlavorIds(validFlavorIds.slice(0, restoredMax));
-    if (draft.packagingId) setPackagingId(draft.packagingId);
-    setIsGift(Boolean(draft.isGift));
-    setGiftMessage(draft.giftMessage || '');
     setDesktopCustomizeOpen(true);
     setMobileStep(draftTotalSteps);
     setPendingResumeDraft(null);
@@ -447,16 +434,16 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         chocolateType,
         qualityTierId,
         selectedFlavorIds,
-        packagingId,
-        isGift,
-        giftMessage,
+        packagingId: data.packagingOptions[0]?.id || 'pkg-standard',
+        isGift: false,
+        giftMessage: '',
         updatedAt: Date.now(),
       };
       localStorage.setItem(getSimplifiedDraftKey(activeBuilder.id), JSON.stringify(draft));
     } catch {
       // ignore storage quota errors
     }
-  }, [activeBuilder.id, targetKg, chocolateType, qualityTierId, selectedFlavorIds, packagingId, isGift, giftMessage]);
+  }, [activeBuilder.id, targetKg, chocolateType, qualityTierId, selectedFlavorIds, data.packagingOptions]);
 
   useEffect(() => {
     if (!justAddedToast) return;
@@ -469,15 +456,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     const t = window.setTimeout(() => setTrimNotice(''), 4500);
     return () => window.clearTimeout(t);
   }, [trimNotice]);
-
-  useEffect(() => {
-    if (!packagingSheetMode) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPackagingSheetMode(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [packagingSheetMode]);
 
   const boxesInCartCount = useMemo(
     () => cart.filter((item) => item.type === 'custom_box').length,
@@ -690,8 +668,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     onSubcategoryChange?.(subId);
   };
 
-  const selectedPackaging =
-    data.packagingOptions.find((p) => p.id === packagingId) || data.packagingOptions[0];
+  const defaultStandardPackaging = data.packagingOptions[0];
   const boxContentsPriceUsd = usesChocolateTypeTier
     ? computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings)
     : computeSpecialtySimplifiedBoxPriceUsd(
@@ -701,7 +678,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
         allBoxProducts,
         activeQualityTier?.id,
       );
-  const packagingSurchargeUsd = selectedPackaging?.surchargeUsd ?? 0;
+  const packagingSurchargeUsd = defaultStandardPackaging?.surchargeUsd ?? 0;
   const totalBoxUsd = Math.round((boxContentsPriceUsd + packagingSurchargeUsd) * 100) / 100;
   const minKgRate = useMemo(() => {
     if (usesChocolateTypeTier) {
@@ -808,7 +785,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     };
   }, [previewVisible]);
 
-  const defaultStandardPackaging = data.packagingOptions[0];
   const mshakkalContentsUsd = usesChocolateTypeTier
     ? computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings)
     : computeSpecialtySimplifiedBoxPriceUsd(
@@ -890,22 +866,18 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       targetWeightGrams: targetGrams,
       actualWeightGrams: targetGrams,
       flavors,
-      packagingId: selectedPackaging?.id || 'pkg-standard',
-      packagingNameSnapshot: selectedPackaging?.name,
+      packagingId: defaultStandardPackaging?.id || 'pkg-standard',
+      packagingNameSnapshot: defaultStandardPackaging?.name,
       packagingSurchargeUsd,
-      isGift,
-      giftMessage: isGift ? giftMessage.trim() : undefined,
+      isGift: false,
       computedSubtotalUsd: totalBoxUsd,
     };
   };
 
-  const handleConfirmBox = (mode: 'checkout' | 'another') => {
+  const handleConfirmBox = (mode: 'checkout' | 'another' = 'checkout') => {
     if (!canCheckout) return;
     addCustomBoxToCart(buildOrderItem());
     setSelectedFlavorIds([]);
-    setIsGift(false);
-    setGiftMessage('');
-    setPackagingSheetMode(null);
     setPreviewPinned(false);
     setPreviewHovering(false);
     setActiveFlavorId(null);
@@ -2199,7 +2171,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                 <button
                   type="button"
                   disabled={!canCheckout}
-                  onClick={() => setPackagingSheetMode('checkout')}
+                  onClick={() => handleConfirmBox('checkout')}
                   className={`inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition ${
                     canCheckout
                       ? 'bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] shadow-md hover:brightness-105 cursor-pointer active:scale-[0.98]'
@@ -2207,7 +2179,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
                   }`}
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  <span>{isAr ? 'إضافة العلبة' : 'Add Box'}</span>
+                  <span>{isAr ? 'أضف للسلة' : 'Add to Cart'}</span>
                 </button>
               </>
             )}
@@ -2544,10 +2516,10 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setPackagingSheetMode('checkout')}
+              onClick={() => handleConfirmBox('checkout')}
               className="px-3.5 py-1.5 rounded-full bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
             >
-              {isAr ? 'متابعة للتغليف ←' : 'Continue to Packaging →'}
+              {isAr ? 'أضف العلبة للسلة ←' : 'Add Box to Cart →'}
             </button>
           </div>
         )}
@@ -2737,169 +2709,6 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           </>
         )}
       </div>
-
-      {/* ================================================================= */}
-      {/* STEP 4: PACKAGING & GIFT SHEET MODAL                               */}
-      {/* ================================================================= */}
-      {packagingSheetMode && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setPackagingSheetMode(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl max-h-[90vh] rounded-t-3xl sm:rounded-3xl bg-[var(--bg-surface)] text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-2xl flex flex-col overflow-hidden animate-card-in"
-          >
-            {/* Header */}
-            <div className="px-5 py-4 bg-[#180E09] text-[#FAF4EC] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E5C282]">
-                  {isAr ? 'الخطوة الأخيرة · التغليف والإهداء' : 'Final Step · Box & Gift Note'}
-                </p>
-                <h3 className="font-display text-lg sm:text-xl font-semibold">
-                  {formatWeight(targetGrams, lang)} ·{' '}
-                  {usesChocolateTypeTier
-                    ? tLoc(activeChocOpt.name, lang)
-                    : activeQualityTier
-                      ? `${tLoc(activeBuilder.shortName || activeBuilder.name, lang)} · ${tLoc(activeQualityTier.name, lang)}`
-                      : tLoc(activeBuilder.name, lang)}
-                </h3>
-                <p className="text-xs text-[#EEDEC8]/80">
-                  {isAr
-                    ? `${validSelectedIds.length} نكهة مختارة بتشكيلة متوازنة`
-                    : `${validSelectedIds.length} flavors selected · balanced assortment`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPackagingSheetMode(null)}
-                aria-label="Close"
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Packaging Options */}
-              <div className="space-y-2.5">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>{isAr ? 'اختر علبة التقديم' : 'Presentation Packaging'}</span>
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {data.packagingOptions.map((pkg) => {
-                    const selected = pkg.id === packagingId;
-                    return (
-                      <button
-                        key={pkg.id}
-                        type="button"
-                        onClick={() => setPackagingId(pkg.id)}
-                        className={`flex items-center gap-3 p-2.5 rounded-2xl border-2 text-start transition cursor-pointer ${
-                          selected
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)]/50'
-                        }`}
-                      >
-                        <div className="w-12 h-12 rounded-xl overflow-hidden bg-white shrink-0 border border-black/10">
-                          <SmartImage
-                            src={pkg.imageUrl}
-                            alt={tLoc(pkg.name, lang)}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-[var(--ink-primary)] truncate">
-                            {tLoc(pkg.name, lang)}
-                          </p>
-                          <p className="text-[11px] font-extrabold text-[var(--accent)]" dir="ltr">
-                            {pkg.surchargeUsd > 0
-                              ? showPrices
-                                ? `+${formatUsd(pkg.surchargeUsd)}`
-                                : isAr
-                                  ? 'إضافي'
-                                  : 'Upgrade'
-                              : isAr
-                                ? 'مجاني'
-                                : 'Complimentary'}
-                          </p>
-                        </div>
-                        {selected && <Check className="w-4 h-4 text-[var(--accent)] shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Gift Option */}
-              <div className="rounded-2xl p-3.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2.5">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--ink-primary)]">
-                    <Gift className="w-4 h-4 text-[var(--accent)]" />
-                    <span>
-                      {isAr
-                        ? 'هذه العلبة هدية (بطاقة مجانية بدون فاتورة أسعار)'
-                        : 'This is a gift (complimentary card, no price receipt)'}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={isGift}
-                    onChange={(e) => setIsGift(e.target.checked)}
-                    className="w-4 h-4 accent-[#C89B4F]"
-                  />
-                </label>
-
-                {isGift && (
-                  <textarea
-                    rows={2}
-                    value={giftMessage}
-                    onChange={(e) => setGiftMessage(e.target.value)}
-                    placeholder={
-                      isAr
-                        ? 'اكتب رسالتك على بطاقة الهدية...'
-                        : 'Write your gift card message...'
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent)]"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Footer Actions */}
-            <div className="p-4 bg-[var(--bg-elevated)] border-t border-[var(--border-subtle)] space-y-2.5">
-              {showPrices && (
-                <div className="flex items-center justify-between text-sm font-extrabold">
-                  <span className="text-[var(--ink-muted)]">
-                    {isAr ? 'إجمالي العلبة' : 'Box Total'}
-                  </span>
-                  <span className="text-lg text-[var(--ink-primary)]" dir="ltr">
-                    {formatUsd(totalBoxUsd)}
-                  </span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleConfirmBox('another')}
-                  className="py-3 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-xs sm:text-sm font-bold text-[var(--ink-primary)] cursor-pointer transition"
-                >
-                  {isAr ? '+ أضف واملأ علبة أخرى' : '+ Add & Build Another Box'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleConfirmBox('checkout')}
-                  className="py-3 px-4 rounded-xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-xs sm:text-sm font-extrabold shadow-md hover:brightness-105 cursor-pointer transition"
-                >
-                  {isAr ? 'أضف إلى السلة ←' : 'Add to Cart →'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
