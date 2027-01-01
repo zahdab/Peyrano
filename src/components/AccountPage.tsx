@@ -321,6 +321,11 @@ export const AccountPage: React.FC = () => {
                           {boxChocName}
                         </span>
                       )}
+                      {item.isMshakkal && (
+                        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-[10px] font-black">
+                          {isAr ? 'مشكّل' : 'Mshakkal'}
+                        </span>
+                      )}
                       {item.boxQualityTierLabel && (
                         <span className="px-2 py-0.5 rounded-full bg-[#180E09] text-[#E5C282] text-[10px] font-extrabold">
                           {tLoc(item.boxQualityTierLabel, lang)}

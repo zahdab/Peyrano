@@ -1729,16 +1729,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       .filter((i) => i.type === 'custom_box' && isSimplifiedBoxItem(i))
                       .map((i) => {
                         if (i.type !== 'custom_box') return '';
+                        const mshakkalSuffix = i.isMshakkal ? (isAr ? ' (مشكّل)' : ' (Mshakkal)') : '';
                         if (i.boxChocolateTypeLabel) {
-                          return tLoc(i.boxChocolateTypeLabel, adminLang);
+                          return `${tLoc(i.boxChocolateTypeLabel, adminLang)}${mshakkalSuffix}`;
                         }
                         if (i.boxChocolateType) {
                           const opt = getChocolateTypeOption(i.boxChocolateType);
-                          if (opt) return tLoc(opt.shortName, adminLang);
+                          if (opt) return `${tLoc(opt.shortName, adminLang)}${mshakkalSuffix}`;
                         }
                         const parts = [
                           i.boxBuilderName ? tLoc(i.boxBuilderName, adminLang) : '',
                           i.boxQualityTierLabel ? tLoc(i.boxQualityTierLabel, adminLang) : '',
+                          i.isMshakkal ? (isAr ? 'مشكّل' : 'Mshakkal') : '',
                         ].filter(Boolean);
                         return parts.join(' · ');
                       })

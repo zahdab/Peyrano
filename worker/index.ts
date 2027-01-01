@@ -283,13 +283,14 @@ async function dispatchOrderEmails(
       if (item.type === 'custom_box') {
         const builderLabel = item.boxBuilderName?.en || 'Assorted Box';
         const qualityTag = item.boxQualityTierLabel?.en ? ` · ${item.boxQualityTierLabel.en}` : '';
+        const mshakkalTag = item.isMshakkal ? ' · MSHAKKAL (House Mix)' : '';
         if (isSimplifiedBoxItem(item)) {
           const boxChoc =
             item.boxChocolateTypeLabel?.en ||
             getChocolateTypeOption(item.boxChocolateType)?.name.en ||
             '';
           const flv = item.flavors.map((f) => `<li>${f.nameSnapshot.en}</li>`).join('');
-          return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams / 1000} kg${boxChoc ? ` · ${boxChoc}` : ''}${qualityTag} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
+          return `<div style="margin-bottom:10px"><strong>${builderLabel} (${item.targetWeightGrams / 1000} kg${boxChoc ? ` · ${boxChoc}` : ''}${qualityTag}${mshakkalTag} · ${item.flavors.length} flavors)</strong><ul>${flv}</ul>${
             item.isGift ? `<em>Gift Note: ${item.giftMessage || 'Omit prices'}</em>` : ''
           }</div>`;
         }
@@ -1357,6 +1358,7 @@ export default {
                 boxBuilderId: activeBuilder?.id,
                 boxBuilderName: activeBuilder?.name,
                 builderMode: 'simplified_flavors',
+                isMshakkal: Boolean(raw.isMshakkal),
                 boxChocolateType: chocOpt?.id,
                 boxChocolateTypeLabel: chocOpt?.name,
                 boxQualityTierId: selectedQualityTier?.id,

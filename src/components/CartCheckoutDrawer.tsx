@@ -261,7 +261,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           const boxChoc = isAr
             ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
             : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
-          const tierTag = [boxChoc, qualityLabel].filter(Boolean).join(' · ');
+          const tierTag = [boxChoc, qualityLabel, item.isMshakkal ? (isAr ? 'مشكّل' : 'Mshakkal') : '']
+            .filter(Boolean)
+            .join(' · ');
           const chocSuffix = tierTag ? ` (${tierTag})` : '';
           lines.push(
             isAr
@@ -352,7 +354,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           const boxChoc = isAr
             ? item.boxChocolateTypeLabel?.ar || getChocolateTypeOption(item.boxChocolateType)?.name.ar || ''
             : item.boxChocolateTypeLabel?.en || getChocolateTypeOption(item.boxChocolateType)?.name.en || '';
-          const tierTag = [boxChoc, qualityLabel].filter(Boolean).join(' · ');
+          const tierTag = [boxChoc, qualityLabel, item.isMshakkal ? (isAr ? 'مشكّل' : 'Mshakkal') : '']
+            .filter(Boolean)
+            .join(' · ');
           const chocSuffix = tierTag ? ` (${tierTag})` : '';
           lines.push(
             isAr
@@ -662,6 +666,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                                     />
                                   )}
                                   <span>{boxChocName}</span>
+                                </span>
+                              )}
+                              {item.isMshakkal && (
+                                <span className="mt-1 ms-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08]">
+                                  <span>{lang === 'ar' ? 'مشكّل · تشكيلة بيرانو' : "Mshakkal · House Mix"}</span>
                                 </span>
                               )}
                               {item.boxQualityTierLabel && (

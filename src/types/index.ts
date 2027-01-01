@@ -198,6 +198,7 @@ export interface CustomBoxOrderItem {
   boxBuilderId?: string;
   boxBuilderName?: LocalizedText;
   builderMode?: BoxBuilderMode;
+  isMshakkal?: boolean;
   boxChocolateType?: ChocolateTypeId;
   boxChocolateTypeLabel?: LocalizedText;
   boxQualityTierId?: string;

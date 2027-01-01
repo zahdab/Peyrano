@@ -229,12 +229,16 @@ export const PublicPackingFormPage: React.FC = () => {
         if (!simplified) {
           totalPieces += computeBoxTotalPieces(item.flavors, lookupProducts);
         }
-        item.flavors.forEach((f, fIdx) => {
-          allKeys.push(getPackingFlavorKey(item.boxId, bIdx, f.productId, f.chocolateType, fIdx));
-          if (!simplified && resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
-            modifiedCount += 1;
-          }
-        });
+        if (item.isMshakkal) {
+          allKeys.push(`mshakkal::${item.boxId || bIdx}`);
+        } else {
+          item.flavors.forEach((f, fIdx) => {
+            allKeys.push(getPackingFlavorKey(item.boxId, bIdx, f.productId, f.chocolateType, fIdx));
+            if (!simplified && resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
+              modifiedCount += 1;
+            }
+          });
+        }
       } else {
         const uIdx = unitCounter++;
         totalBars += item.quantity;
@@ -657,9 +661,15 @@ export const PublicPackingFormPage: React.FC = () => {
               : '';
           const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
           const boxPieces = computeBoxTotalPieces(item.flavors, lookupProducts);
-          const boxChecked = item.flavors.filter((f, fIdx) =>
-            checkedSet.has(getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx)),
-          ).length;
+          const mshakkalKey = `mshakkal::${item.boxId || boxIdx}`;
+          const boxTotalChecks = item.isMshakkal ? 1 : item.flavors.length;
+          const boxChecked = item.isMshakkal
+            ? checkedSet.has(mshakkalKey)
+              ? 1
+              : 0
+            : item.flavors.filter((f, fIdx) =>
+                checkedSet.has(getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx)),
+              ).length;
 
           return (
             <section
@@ -700,12 +710,12 @@ export const PublicPackingFormPage: React.FC = () => {
                 </div>
                 <span
                   className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                    boxChecked === item.flavors.length
+                    boxChecked === boxTotalChecks
                       ? 'bg-emerald-500 text-white'
                       : 'bg-white/15 text-[#E5C282]'
                   }`}
                 >
-                  {boxChecked}/{item.flavors.length}
+                  {boxChecked}/{boxTotalChecks}
                 </span>
               </div>
 
@@ -762,7 +772,80 @@ export const PublicPackingFormPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Chocolate Piece Rows */}
+              {/* Chocolate Piece Rows (or 1-Tap Mshakkal House-Mix Row) */}
+              {item.isMshakkal ? (() => {
+                const isChecked = checkedSet.has(mshakkalKey);
+                return (
+                  <div className="p-4 space-y-3">
+                    <div
+                      onClick={() => toggleItem(mshakkalKey)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleItem(mshakkalKey);
+                        }
+                      }}
+                      className={`p-4 rounded-2xl border-2 flex items-center gap-3.5 transition select-none cursor-pointer ${
+                        isChecked
+                          ? 'bg-emerald-50 border-emerald-500'
+                          : 'bg-[#FAF6F0] border-[#D9AA5C] hover:bg-[#F5ECD9]'
+                      }`}
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                          isChecked
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'border-[#C89B4F] bg-white'
+                        }`}
+                      >
+                        {isChecked && <Check className="w-5 h-5 stroke-[3]" />}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-sm sm:text-base font-black text-[#170D08]">
+                          {isAr
+                            ? `★ مشكّل (تشكيلة بيرانو الجاهزة) — ${formatWeight(item.targetWeightGrams, 'ar')}`
+                            : `★ MSHAKKAL (House Assorted Mix) — ${formatWeight(item.targetWeightGrams, 'en')}`}
+                        </p>
+                        <p className="text-xs text-stone-600">
+                          {isAr
+                            ? 'عبّئ تشكيلة بيرانو المتوازنة المعتمدة لهذه الفئة واضغط للتأكيد.'
+                            : 'Pack Peyrano’s standard balanced house mix for this tier, then tap to check off.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {item.flavors.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold text-stone-500">
+                          {isAr ? 'تشكيلة مقترحة للمرجع:' : 'Suggested mix reference:'}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.flavors.map((f, fIdx) => (
+                            <span
+                              key={`${f.productId}-${fIdx}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 text-[11px] font-semibold text-stone-700"
+                            >
+                              {f.imageUrl && (
+                                <span className="w-4 h-4 rounded-full overflow-hidden bg-white shrink-0">
+                                  <img
+                                    src={f.imageUrl}
+                                    alt={tLoc(f.nameSnapshot, lang)}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </span>
+                              )}
+                              <span>{tLoc(f.nameSnapshot, lang)}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })() : (
               <div className="divide-y divide-stone-100">
                 {item.flavors.map((f, fIdx) => {
                   const key = getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx);
@@ -897,6 +980,7 @@ export const PublicPackingFormPage: React.FC = () => {
                   );
                 })}
               </div>
+              )}
             </section>
           );
         })}

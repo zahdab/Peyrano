@@ -520,23 +520,64 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
     });
   };
 
-  const handleApplyChefsMix = () => {
+  const curatedMshakkalProducts = useMemo(() => {
     const inStock = allBoxProducts.filter((p) => p.inStock && p.status !== 'out_of_stock');
-    const preferredOrder = ['sub-belgian', 'sub-peyrano', 'sub-special', 'sub-transparent', 'sub-verdi', 'sub-ashta'];
-    const picked: string[] = [];
-    for (const subId of preferredOrder) {
-      const subProds = inStock.filter((p) => p.subcategoryId === subId);
-      for (const p of subProds) {
-        if (picked.length >= maxFlavors) break;
-        if (!picked.includes(p.id)) picked.push(p.id);
-        if (picked.length >= Math.min(maxFlavors, 2 * (preferredOrder.indexOf(subId) + 1))) break;
-      }
-    }
+    if (inStock.length === 0) return [];
+    const preferredOrder = [
+      'sub-belgian',
+      'sub-peyrano',
+      'sub-special',
+      'sub-transparent',
+      'sub-sorina',
+      'sub-malban',
+      'sub-dates',
+      'sub-candies',
+      'sub-verdi',
+      'sub-ashta',
+      'sub-tart',
+      'sub-oreo',
+      'sub-lotus',
+      'sub-adicto',
+      'sub-cornflakes',
+      'sub-balls',
+    ];
+    const picked: Product[] = [];
+    const seen = new Set<string>();
+    const addProd = (p: Product) => {
+      if (picked.length >= maxFlavors || seen.has(p.id)) return;
+      seen.add(p.id);
+      picked.push(p);
+    };
+    // Spread round-robin across available collections so Mshakkal is a genuine house assortment
+    const grouped = new Map<string, Product[]>();
     for (const p of inStock) {
-      if (picked.length >= maxFlavors) break;
-      if (!picked.includes(p.id)) picked.push(p.id);
+      const arr = grouped.get(p.subcategoryId) || [];
+      arr.push(p);
+      grouped.set(p.subcategoryId, arr);
     }
-    setSelectedFlavorIds(picked.slice(0, maxFlavors));
+    const orderedSubIds = [
+      ...preferredOrder.filter((id) => grouped.has(id)),
+      ...Array.from(grouped.keys()).filter((id) => !preferredOrder.includes(id)),
+    ];
+    let round = 0;
+    while (picked.length < maxFlavors) {
+      let addedThisRound = false;
+      for (const subId of orderedSubIds) {
+        const list = grouped.get(subId) || [];
+        if (round < list.length) {
+          addProd(list[round]);
+          addedThisRound = true;
+        }
+        if (picked.length >= maxFlavors) break;
+      }
+      if (!addedThisRound) break;
+      round += 1;
+    }
+    return picked.slice(0, maxFlavors);
+  }, [allBoxProducts, maxFlavors]);
+
+  const handleApplyChefsMix = () => {
+    setSelectedFlavorIds(curatedMshakkalProducts.map((p) => p.id));
   };
 
   const handleSelectSub = (subId: string) => {
@@ -608,6 +649,59 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
     };
   }, []);
+
+  const defaultStandardPackaging = data.packagingOptions[0];
+  const mshakkalContentsUsd = usesChocolateTypeTier
+    ? computeSimplifiedBoxPriceUsd(targetGrams, chocolateType, data.settings)
+    : computeSpecialtySimplifiedBoxPriceUsd(
+        targetGrams,
+        curatedMshakkalProducts,
+        activeBuilder,
+        allBoxProducts,
+        activeQualityTier?.id,
+      );
+  const mshakkalTotalUsd =
+    Math.round((mshakkalContentsUsd + (defaultStandardPackaging?.surchargeUsd ?? 0)) * 100) / 100;
+
+  const handleQuickAddMshakkal = () => {
+    if (catalogOnly || curatedMshakkalProducts.length === 0) return;
+    const flavors: CustomBoxFlavorSelection[] = curatedMshakkalProducts.map((prod) => ({
+      productId: prod.id,
+      nameSnapshot: prod.name,
+      chocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
+      chocolateTypeLabel: usesChocolateTypeTier ? activeChocOpt.name : undefined,
+      defaultChocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
+      isChocolateCustomized: false,
+      pieces: 0,
+      pieceWeightGrams: prod.pieceWeightGrams ?? 18,
+      grams: 0,
+      unitPricePer100g: usesChocolateTypeTier ? 0 : Math.round(((prod.pricePerKg ?? 0) / 10) * 100) / 100,
+      imageUrl: prod.imageUrl,
+    }));
+
+    addCustomBoxToCart({
+      type: 'custom_box',
+      boxId: `box-${Date.now().toString(36)}`,
+      boxBuilderId: activeBuilder.id,
+      boxBuilderName: activeBuilder.name,
+      builderMode: 'simplified_flavors',
+      isMshakkal: true,
+      boxChocolateType: usesChocolateTypeTier ? activeChocOpt.id : undefined,
+      boxChocolateTypeLabel: usesChocolateTypeTier ? activeChocOpt.name : undefined,
+      boxQualityTierId: activeQualityTier?.id,
+      boxQualityTierLabel: activeQualityTier?.name,
+      maxFlavorCount: maxFlavors,
+      targetWeightGrams: targetGrams,
+      actualWeightGrams: targetGrams,
+      flavors,
+      packagingId: defaultStandardPackaging?.id || 'pkg-standard',
+      packagingNameSnapshot: defaultStandardPackaging?.name,
+      packagingSurchargeUsd: defaultStandardPackaging?.surchargeUsd ?? 0,
+      isGift: false,
+      computedSubtotalUsd: mshakkalTotalUsd,
+    });
+    onBoxAdded();
+  };
 
   const buildOrderItem = () => {
     const flavors: CustomBoxFlavorSelection[] = selectedProducts.map((prod) => ({
@@ -1022,24 +1116,72 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           })}
         </div>
 
-        {/* Mobile Wizard Step 1 Continue Button */}
-        <div className="md:hidden pt-1">
-          <button
-            type="button"
-            onClick={() => goToMobileStep(2)}
-            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
-          >
-            <span>
-              {hasStep2
-                ? isAr
-                  ? `التالي: ${step2HeadingText}`
-                  : `Next: ${step2HeadingText}`
-                : isAr
-                  ? `التالي: اختر النكهات (حتى ${maxFlavors})`
-                  : `Next: Pick Flavors (Up to ${maxFlavors})`}
-            </span>
-            <NextIcon className="w-4 h-4 shrink-0" />
-          </button>
+        {/* Mobile Wizard Step 1 Continue / Mshakkal Choice */}
+        <div className="md:hidden pt-1 space-y-2">
+          {hasStep2 ? (
+            <button
+              type="button"
+              onClick={() => goToMobileStep(2)}
+              className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+            >
+              <span>
+                {isAr ? `التالي: ${step2HeadingText}` : `Next: ${step2HeadingText}`}
+              </span>
+              <NextIcon className="w-4 h-4 shrink-0" />
+            </button>
+          ) : (
+            <>
+              {!catalogOnly && curatedMshakkalProducts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleQuickAddMshakkal}
+                  className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] shadow-md flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.98]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 text-start">
+                    <div className="flex -space-x-2 rtl:space-x-reverse shrink-0">
+                      {curatedMshakkalProducts.slice(0, 3).map((p) => (
+                        <span
+                          key={p.id}
+                          className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#170D08]/70 bg-white block"
+                        >
+                          <SmartImage
+                            src={p.imageUrl}
+                            alt={tLoc(p.name, lang)}
+                            className="w-full h-full object-cover"
+                          />
+                        </span>
+                      ))}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-black leading-tight">
+                        {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                      </p>
+                      <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
+                        {isAr
+                          ? `إضافة فورية للسلة · ${curatedMshakkalProducts.length} نكهات مختارة`
+                          : `Instant add to cart · ${curatedMshakkalProducts.length} curated tastes`}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-[#170D08] text-[#E5C282] text-xs font-black shrink-0" dir="ltr">
+                    {showPrices ? formatUsd(mshakkalTotalUsd) : isAr ? '+ أضف' : '+ Add'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => goToMobileStep(2)}
+                className="w-full py-3 px-4 rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              >
+                <span>
+                  {isAr
+                    ? `أو اختر النكهات بنفسي (حتى ${maxFlavors})`
+                    : `Or Pick My Own Flavors (Up to ${maxFlavors})`}
+                </span>
+                <NextIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              </button>
+            </>
+          )}
         </div>
       </section>
 
@@ -1184,28 +1326,67 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
             );
           })}
         </div>
-        {/* Mobile Wizard Step 2 Nav (Chocolate Type) */}
-        <div className="md:hidden pt-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => goToMobileStep(1)}
-            className="px-4 py-3.5 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <PrevIcon className="w-4 h-4" />
-            <span>{isAr ? 'الحجم' : 'Size'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => goToMobileStep(3)}
-            className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
-          >
-            <span>
-              {isAr
-                ? `التالي: اختر النكهات (حتى ${maxFlavors})`
-                : `Next: Pick Flavors (Up to ${maxFlavors})`}
-            </span>
-            <NextIcon className="w-4 h-4 shrink-0" />
-          </button>
+        {/* Mobile Wizard Step 2: Mshakkal (Instant Add) vs Pick My Own Flavors */}
+        <div className="md:hidden pt-1 space-y-2">
+          {!catalogOnly && curatedMshakkalProducts.length > 0 && (
+            <button
+              type="button"
+              onClick={handleQuickAddMshakkal}
+              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] shadow-md flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 text-start">
+                <div className="flex -space-x-2 rtl:space-x-reverse shrink-0">
+                  {curatedMshakkalProducts.slice(0, 3).map((p) => (
+                    <span
+                      key={p.id}
+                      className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#170D08]/70 bg-white block"
+                    >
+                      <SmartImage
+                        src={p.imageUrl}
+                        alt={tLoc(p.name, lang)}
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                  ))}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-black leading-tight">
+                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                  </p>
+                  <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
+                    {isAr
+                      ? `إضافة فورية للسلة · ${curatedMshakkalProducts.length} نكهات مختارة`
+                      : `Instant add to cart · ${curatedMshakkalProducts.length} curated tastes`}
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-[#170D08] text-[#E5C282] text-xs font-black shrink-0" dir="ltr">
+                {showPrices ? formatUsd(mshakkalTotalUsd) : isAr ? '+ أضف' : '+ Add'}
+              </span>
+            </button>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => goToMobileStep(1)}
+              className="px-4 py-3 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <PrevIcon className="w-4 h-4" />
+              <span>{isAr ? 'الحجم' : 'Size'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => goToMobileStep(3)}
+              className="flex-1 py-3 px-4 rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+            >
+              <span>
+                {isAr
+                  ? `اختر النكهات بنفسي (حتى ${maxFlavors})`
+                  : `Pick My Own Flavors (Up to ${maxFlavors})`}
+              </span>
+              <NextIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            </button>
+          </div>
         </div>
       </section>
       )}
@@ -1319,30 +1500,146 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
           })}
         </div>
 
-        {/* Mobile Wizard Step 2 Nav (Quality / Type Tiers) */}
-        <div className="md:hidden pt-1 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => goToMobileStep(1)}
-            className="px-4 py-3.5 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <PrevIcon className="w-4 h-4" />
-            <span>{isAr ? 'الحجم' : 'Size'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => goToMobileStep(3)}
-            className="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] text-sm font-extrabold shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
-          >
-            <span>
-              {isAr
-                ? `التالي: اختر النكهات (حتى ${maxFlavors})`
-                : `Next: Pick Flavors (Up to ${maxFlavors})`}
-            </span>
-            <NextIcon className="w-4 h-4 shrink-0" />
-          </button>
+        {/* Mobile Wizard Step 2: Mshakkal (Instant Add) vs Pick My Own Flavors */}
+        <div className="md:hidden pt-1 space-y-2">
+          {!catalogOnly && curatedMshakkalProducts.length > 0 && (
+            <button
+              type="button"
+              onClick={handleQuickAddMshakkal}
+              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] text-[#170D08] shadow-md flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 text-start">
+                <div className="flex -space-x-2 rtl:space-x-reverse shrink-0">
+                  {curatedMshakkalProducts.slice(0, 3).map((p) => (
+                    <span
+                      key={p.id}
+                      className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#170D08]/70 bg-white block"
+                    >
+                      <SmartImage
+                        src={p.imageUrl}
+                        alt={tLoc(p.name, lang)}
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                  ))}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-black leading-tight">
+                    {isAr ? 'اطلب مشكّل (تشكيلة بيرانو)' : 'Order Mshakkal (House Mix)'}
+                  </p>
+                  <p className="text-[11px] font-bold opacity-80 leading-tight mt-0.5">
+                    {isAr
+                      ? `إضافة فورية للسلة · ${curatedMshakkalProducts.length} نكهات مختارة`
+                      : `Instant add to cart · ${curatedMshakkalProducts.length} curated tastes`}
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-[#170D08] text-[#E5C282] text-xs font-black shrink-0" dir="ltr">
+                {showPrices ? formatUsd(mshakkalTotalUsd) : isAr ? '+ أضف' : '+ Add'}
+              </span>
+            </button>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => goToMobileStep(1)}
+              className="px-4 py-3 rounded-2xl bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-xs font-extrabold text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <PrevIcon className="w-4 h-4" />
+              <span>{isAr ? 'الحجم' : 'Size'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => goToMobileStep(3)}
+              className="flex-1 py-3 px-4 rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+            >
+              <span>
+                {isAr
+                  ? `اختر النكهات بنفسي (حتى ${maxFlavors})`
+                  : `Pick My Own Flavors (Up to ${maxFlavors})`}
+              </span>
+              <NextIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            </button>
+          </div>
         </div>
       </section>
+      )}
+
+      {/* ================================================================= */}
+      {/* DESKTOP: FAST MSHAKKAL (HOUSE MIX) VS HAND-PICK FLAVORS BANNER    */}
+      {/* ================================================================= */}
+      {!catalogOnly && curatedMshakkalProducts.length > 0 && (
+        <section className="hidden md:grid grid-cols-12 gap-3.5 items-stretch">
+          {/* Option A: Instant 1-Click Mshakkal House Mix */}
+          <div className="col-span-7 rounded-3xl p-4 sm:p-5 bg-[#180E09] text-[#FAF4EC] border-2 border-[#D9AA5C]/70 shadow-lg flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex -space-x-2.5 rtl:space-x-reverse shrink-0">
+                {curatedMshakkalProducts.slice(0, 4).map((p) => (
+                  <span
+                    key={p.id}
+                    className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#D9AA5C] bg-white shadow block"
+                  >
+                    <SmartImage
+                      src={p.imageUrl}
+                      alt={tLoc(p.name, lang)}
+                      className="w-full h-full object-cover"
+                    />
+                  </span>
+                ))}
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#E5C282] shrink-0" />
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#E5C282]">
+                    {isAr ? 'الخيار الأسرع · مشكّل جاهز' : 'Fastest Choice · Curated Mshakkal'}
+                  </span>
+                </div>
+                <h3 className="font-display text-lg font-semibold leading-tight">
+                  {isAr
+                    ? `اطلب علبة ${formatWeight(targetGrams, 'ar')} مشكّل (${activeTierSummaryLabel})`
+                    : `Order ${formatWeight(targetGrams, 'en')} Mshakkal (${activeTierSummaryLabel})`}
+                </h3>
+                <p className="text-xs text-[#EEDEC8]/80">
+                  {isAr
+                    ? `ننسّق لك تشكيلة بيرانو المتوازنة من ${curatedMshakkalProducts.length} نكهة فاخرة — إضافة مباشرة للسلة.`
+                    : `Skip picking — we pack our bestselling balanced mix of ${curatedMshakkalProducts.length} flavors straight to your cart.`}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleQuickAddMshakkal}
+              className="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-r from-[#C89B4F] to-[#E5C282] hover:brightness-105 text-[#170D08] text-xs sm:text-sm font-black shadow-md cursor-pointer transition active:scale-[0.98]"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>
+                {isAr ? 'أضف مشكّل للسلة' : 'Add Mshakkal'}
+                {showPrices ? ` · ${formatUsd(mshakkalTotalUsd)}` : ''}
+              </span>
+            </button>
+          </div>
+
+          {/* Option B: Hand-Pick Flavors Indicator */}
+          <div className="col-span-5 atelier-card rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[var(--accent)]">
+                {isAr ? 'أو صمّم على ذوقك' : 'Or Customize Every Taste'}
+              </span>
+              <h3 className="font-display text-lg font-semibold text-[var(--ink-primary)] leading-tight">
+                {isAr ? 'اختر النكهات بنفسي أدناه' : 'Pick Your Own Flavors Below'}
+              </h3>
+              <p className="text-xs text-[var(--ink-muted)]">
+                {isAr
+                  ? `اضغط على حتى ${maxFlavors} نكهة لتكوين علبتك الخاصة`
+                  : `Tap up to ${maxFlavors} flavors below to build your exact mix`}
+              </p>
+            </div>
+            <span className="w-10 h-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+              <ChevronDown className="w-5 h-5" />
+            </span>
+          </div>
+        </section>
       )}
 
       {/* Mobile Compact Selection Recap Pill on Final Flavor Step */}

@@ -664,9 +664,13 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                       </div>
                       <div className="flex items-center gap-2 text-xs font-extrabold">
                         <span className="px-2 py-0.5 bg-white text-black rounded">
-                          {simplified
-                            ? `${item.flavors.length} ${isAr ? 'نكهات' : 'FLAVORS'}`
-                            : `${boxPieces} ${isAr ? 'قطعة' : 'PCS'}`}
+                          {item.isMshakkal
+                            ? isAr
+                              ? 'مشكّل (MSHAKKAL)'
+                              : 'MSHAKKAL (مشكّل)'
+                            : simplified
+                              ? `${item.flavors.length} ${isAr ? 'نكهات' : 'FLAVORS'}`
+                              : `${boxPieces} ${isAr ? 'قطعة' : 'PCS'}`}
                         </span>
                         <span>
                           {simplified
@@ -694,9 +698,13 @@ export const AdminPackingSlipModal: React.FC<AdminPackingSlipModalProps> = ({
                         </span>
                         {simplified && (
                           <span className="text-[11px] font-bold">
-                            {isAr
-                              ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
-                              : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
+                            {item.isMshakkal
+                              ? isAr
+                                ? `★ مشكّل — تشكيلة بيرانو المنوّعة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
+                                : `★ MSHAKKAL — House assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                              : isAr
+                                ? `تعبئة متوازنة حتى ${formatWeight(item.targetWeightGrams, 'ar')}`
+                                : `Balanced mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`}
                           </span>
                         )}
                       </div>

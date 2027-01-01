@@ -346,9 +346,13 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                           </span>
                           {simplified ? (
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
-                              {isAr
-                                ? `تشكيلة متوازنة · ${item.flavors.length} نكهات`
-                                : `Assorted · ${item.flavors.length} flavors`}
+                              {item.isMshakkal
+                                ? isAr
+                                  ? `مشكّل (تشكيلة بيرانو) · ${item.flavors.length} نكهات`
+                                  : `Mshakkal (House Mix) · ${item.flavors.length} flavors`
+                                : isAr
+                                  ? `تشكيلة متوازنة · ${item.flavors.length} نكهات`
+                                  : `Assorted · ${item.flavors.length} flavors`}
                             </span>
                           ) : (
                             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[var(--ink-primary)] text-[var(--bg-surface)]">
@@ -389,13 +393,17 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                             </span>
                           </span>
                           <span className="text-[11px] font-bold text-[#E5C282]">
-                            {simplified
+                            {item.isMshakkal
                               ? isAr
-                                ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
-                                : `Pack balanced assortment to fill ${formatWeight(item.targetWeightGrams, 'en')}`
-                              : item.boxBuilderName
-                                ? tLoc(item.boxBuilderName, lang)
-                                : ''}
+                                ? `★ مشكّل — عبّئ تشكيلة بيرانو المعتمدة لوزن ${formatWeight(item.targetWeightGrams, 'ar')}`
+                                : `★ MSHAKKAL — Pack house assorted mix to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                              : simplified
+                                ? isAr
+                                  ? `وزّع النكهات بالتساوي لتعبئة ${formatWeight(item.targetWeightGrams, 'ar')}`
+                                  : `Pack balanced assortment to fill ${formatWeight(item.targetWeightGrams, 'en')}`
+                                : item.boxBuilderName
+                                  ? tLoc(item.boxBuilderName, lang)
+                                  : ''}
                           </span>
                         </div>
                       )}
