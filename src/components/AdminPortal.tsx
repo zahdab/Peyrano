@@ -61,6 +61,7 @@ import type {
   ChocolateTypeId,
   FestiveThemeId,
   Language,
+  LocalizedText,
   Order,
   OrderStatus,
   PackagingOption,
@@ -106,7 +107,7 @@ import { BrandEmblem } from './BrandEmblem';
 import { SmartImage } from './SmartImage';
 
 type AdminTab = 'orders' | 'catalog' | 'inquiries' | 'analytics' | 'settings';
-type CatalogSubTab = 'products' | 'builders' | 'categories' | 'packaging';
+type CatalogSubTab = 'products' | 'categories' | 'packaging';
 type SettingsSubTab = 'general' | 'themes' | 'delivery' | 'alerts';
 type OrderQueueTab = 'needs_action' | 'in_progress' | 'ready' | 'completed' | 'all';
 type PaymentFilter = 'all' | 'whish_paid' | 'whish_pending' | 'cod' | 'hidden_quote';
@@ -567,8 +568,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   }, [pendingAction]);
 
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogStorefrontFilter, setCatalogStorefrontFilter] = useState<string>('all');
   const [catalogSubFilter, setCatalogSubFilter] = useState('all');
   const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | ProductStatus>('all');
+  const [showLegacyDbCategories, setShowLegacyDbCategories] = useState(false);
   const [pendingProductAction, setPendingProductAction] = useState<
     | { kind: 'delete'; product: Product }
     | { kind: 'inactivate'; product: Product; fromModal?: boolean }
@@ -586,6 +589,154 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     () => getBoxBuilders(data.settings),
     [data.settings],
   );
+
+  // Unified 1-to-1 mirror of the Storefront's 8 Flagship Categories (Box Builders + Ready-to-Order Plates & Bars)
+  const storefrontCategories = useMemo(() => {
+    type AdminStorefrontCategory =
+      | {
+          key: string;
+          kind: 'box_builder';
+          builder: BoxBuilderConfig;
+          name: LocalizedText;
+          shortName: LocalizedText;
+          imageUrl: string;
+          subcategories: Subcategory[];
+          subIds: Set<string>;
+          products: Product[];
+          activeCount: number;
+          outOfStockCount: number;
+          inactiveCount: number;
+          isActive: boolean;
+          routePath: string;
+        }
+      | {
+          key: string;
+          kind: 'unit_category';
+          subcategory: Subcategory;
+          name: LocalizedText;
+          shortName: LocalizedText;
+          imageUrl: string;
+          subcategories: Subcategory[];
+          subIds: Set<string>;
+          products: Product[];
+          activeCount: number;
+          outOfStockCount: number;
+          inactiveCount: number;
+          isActive: boolean;
+          routePath: string;
+        };
+
+    const buildBoxEntry = (builder: BoxBuilderConfig): AdminStorefrontCategory => {
+      const subs = data.subcategories
+        .filter(
+          (s) =>
+            s.defaultSellingMode === 'box_filling' &&
+            resolveSubcategoryBoxBuilderId(s, configuredBoxBuilders) === builder.id,
+        )
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const subIds = new Set(subs.map((s) => s.id));
+      const prods = data.products.filter((p) => subIds.has(p.subcategoryId));
+      let activeCount = 0;
+      let outOfStockCount = 0;
+      let inactiveCount = 0;
+      for (const p of prods) {
+        const st = getProductStatus(p);
+        if (st === 'inactive') inactiveCount += 1;
+        else if (st === 'out_of_stock') outOfStockCount += 1;
+        else activeCount += 1;
+      }
+      return {
+        key: builder.id,
+        kind: 'box_builder',
+        builder,
+        name: builder.name,
+        shortName: builder.shortName || builder.name,
+        imageUrl: builder.imageUrl,
+        subcategories: subs,
+        subIds,
+        products: prods,
+        activeCount,
+        outOfStockCount,
+        inactiveCount,
+        isActive: builder.active !== false,
+        routePath: `/build-box?builder=${builder.slug || builder.id}`,
+      };
+    };
+
+    const unitEntries: AdminStorefrontCategory[] = data.subcategories
+      .filter((s) => s.defaultSellingMode === 'unit_bar')
+      .sort((a, b) => {
+        if (a.id === 'sub-plates' && b.id !== 'sub-plates') return -1;
+        if (b.id === 'sub-plates' && a.id !== 'sub-plates') return 1;
+        if (a.id === 'sub-bars' && b.id !== 'sub-bars') return -1;
+        if (b.id === 'sub-bars' && a.id !== 'sub-bars') return 1;
+        return a.sortOrder - b.sortOrder;
+      })
+      .map((sub) => {
+        const prods = data.products.filter((p) => p.subcategoryId === sub.id);
+        let activeCount = 0;
+        let outOfStockCount = 0;
+        let inactiveCount = 0;
+        for (const p of prods) {
+          const st = getProductStatus(p);
+          if (st === 'inactive') inactiveCount += 1;
+          else if (st === 'out_of_stock') outOfStockCount += 1;
+          else activeCount += 1;
+        }
+        const unitSlug =
+          sub.id === 'sub-plates' ? 'plates' : sub.id === 'sub-bars' ? 'bars' : sub.id;
+        return {
+          key: `unit:${sub.id}`,
+          kind: 'unit_category',
+          subcategory: sub,
+          name: sub.name,
+          shortName: sub.name,
+          imageUrl: sub.imageUrl || prods[0]?.imageUrl || '',
+          subcategories: [sub],
+          subIds: new Set([sub.id]),
+          products: prods,
+          activeCount,
+          outOfStockCount,
+          inactiveCount,
+          isActive: prods.length === 0 || activeCount + outOfStockCount > 0,
+          routePath: `/build-box?builder=${unitSlug}`,
+        };
+      });
+
+    const boxEntries = configuredBoxBuilders.map(buildBoxEntry);
+    // Exact storefront order: Primary Chocolate Box -> Chocolate Plates & Bars -> Specialty Boxes
+    return [
+      ...(boxEntries[0] ? [boxEntries[0]] : []),
+      ...unitEntries,
+      ...boxEntries.slice(1),
+    ];
+  }, [configuredBoxBuilders, data.subcategories, data.products]);
+
+  const storefrontCategoryBySubId = useMemo(() => {
+    const map = new Map<string, (typeof storefrontCategories)[number]>();
+    for (const cat of storefrontCategories) {
+      for (const s of cat.subcategories) {
+        map.set(s.id, cat);
+      }
+    }
+    return map;
+  }, [storefrontCategories]);
+
+  const activeStorefrontCategory = useMemo(
+    () =>
+      catalogStorefrontFilter === 'all'
+        ? undefined
+        : storefrontCategories.find((c) => c.key === catalogStorefrontFilter),
+    [storefrontCategories, catalogStorefrontFilter],
+  );
+
+  const jumpToCategoryProducts = (storefrontKey: string, subId = 'all') => {
+    setCatalogStorefrontFilter(storefrontKey);
+    setCatalogSubFilter(subId);
+    setCatalogStatusFilter('all');
+    setCatalogQuery('');
+    setCatalogSubTab('products');
+  };
 
   const saveBoxBuilder = (builder: BoxBuilderConfig) => {
     const cleanSlug =
@@ -745,22 +896,31 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
     });
   }, [activeOrders, orderQueue, paymentFilter, orderSearch]);
 
+  const catalogScopedProducts = useMemo(() => {
+    return data.products.filter((p) => {
+      if (activeStorefrontCategory && !activeStorefrontCategory.subIds.has(p.subcategoryId)) {
+        return false;
+      }
+      if (catalogSubFilter !== 'all' && p.subcategoryId !== catalogSubFilter) return false;
+      return true;
+    });
+  }, [data.products, activeStorefrontCategory, catalogSubFilter]);
+
   const catalogStatusCounts = useMemo(() => {
     let active = 0;
     let outOfStock = 0;
     let inactive = 0;
-    for (const p of data.products) {
+    for (const p of catalogScopedProducts) {
       const st = getProductStatus(p);
       if (st === 'inactive') inactive += 1;
       else if (st === 'out_of_stock') outOfStock += 1;
       else active += 1;
     }
     return { active, outOfStock, inactive };
-  }, [data.products]);
+  }, [catalogScopedProducts]);
 
   const filteredCatalog = useMemo(() => {
-    return data.products.filter((p) => {
-      if (catalogSubFilter !== 'all' && p.subcategoryId !== catalogSubFilter) return false;
+    return catalogScopedProducts.filter((p) => {
       const st = getProductStatus(p);
       if (catalogStatusFilter !== 'all' && st !== catalogStatusFilter) return false;
       return matchesBilingualSearch(catalogQuery, [
@@ -771,11 +931,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
         p.skuCode,
       ]);
     });
-  }, [data.products, catalogQuery, catalogSubFilter, catalogStatusFilter]);
+  }, [catalogScopedProducts, catalogQuery, catalogStatusFilter]);
 
   useEffect(() => {
     setCatalogVisibleCount(CATALOG_PAGE_SIZE);
-  }, [catalogQuery, catalogSubFilter, catalogStatusFilter, catalogSubTab]);
+  }, [catalogQuery, catalogStorefrontFilter, catalogSubFilter, catalogStatusFilter, catalogSubTab]);
 
   const displayedCatalog = useMemo(
     () => filteredCatalog.slice(0, catalogVisibleCount),
@@ -882,18 +1042,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   ];
 
   const createNewProduct = () => {
-    const firstSub = data.subcategories[0];
+    const targetSub =
+      (catalogSubFilter !== 'all'
+        ? data.subcategories.find((s) => s.id === catalogSubFilter)
+        : undefined) ||
+      activeStorefrontCategory?.subcategories[0] ||
+      data.subcategories[0];
+    const mode: SellingMode = targetSub?.defaultSellingMode || 'box_filling';
     setEditingProduct({
       id: `prod-${Date.now().toString(36)}`,
-      categoryId: firstSub?.categoryId || 'cat-chocolates',
-      subcategoryId: firstSub?.id || 'sub-peyrano',
+      categoryId: targetSub?.categoryId || 'cat-chocolates',
+      subcategoryId: targetSub?.id || 'sub-peyrano',
       name: { en: '', ar: '' },
       description: { en: '', ar: '' },
-      sellingMode: 'box_filling',
-      pricePerKg: 28,
+      sellingMode: mode,
+      pricePerKg: 25,
       pieceWeightGrams: 18,
-      pricePerUnit: 10,
-      unitWeightGrams: 250,
+      pricePerUnit: mode === 'unit_bar' ? 15 : 10,
+      unitWeightGrams: mode === 'unit_bar' ? 500 : 250,
       inStock: true,
       status: 'active',
       imageUrl: '',
@@ -2076,8 +2242,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               {(
                 [
                   { id: 'products', ar: `المنتجات (${data.products.length})`, en: `Products (${data.products.length})`, icon: Layers },
-                  { id: 'builders', ar: `مصمّمو العلب (${configuredBoxBuilders.length})`, en: `Box Builders (${configuredBoxBuilders.length})`, icon: Gift },
-                  { id: 'categories', ar: `التصنيفات (${data.subcategories.length})`, en: `Collections (${data.subcategories.length})`, icon: FolderTree },
+                  {
+                    id: 'categories',
+                    ar: `أقسام المتجر (${storefrontCategories.length})`,
+                    en: `Storefront Categories (${storefrontCategories.length})`,
+                    icon: Store,
+                  },
                   { id: 'packaging', ar: `العلب والتغليف (${data.packagingOptions.length})`, en: `Packaging (${data.packagingOptions.length})`, icon: Package },
                 ] as Array<{ id: CatalogSubTab; ar: string; en: string; icon: React.ElementType }>
               ).map((st) => {
@@ -2230,8 +2400,134 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             )}
           </div>
 
-          <div className="atelier-card rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="atelier-card rounded-2xl p-4 space-y-3.5">
+            {/* Storefront Category Visual Filter Strip (1-to-1 Mirror of Homepage & Order Hub) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>
+                    {isAr ? 'تصفية حسب أقسام المتجر:' : 'Filter by Storefront Category:'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCatalogSubTab('categories')}
+                  className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  {isAr ? 'إدارة الأقسام والأسعار ←' : 'Manage Categories & Pricing →'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogStorefrontFilter('all');
+                    setCatalogSubFilter('all');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer border ${
+                    catalogStorefrontFilter === 'all'
+                      ? 'bg-[#180E09] text-[#FAF4EC] border-[#C89B4F] shadow-xs'
+                      : 'bg-[var(--bg-soft)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <span>{isAr ? 'جميع الأقسام' : 'All Categories'}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      catalogStorefrontFilter === 'all'
+                        ? 'bg-[#C89B4F] text-[#170D08]'
+                        : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {data.products.length}
+                  </span>
+                </button>
+
+                {storefrontCategories.map((cat) => {
+                  const selected = catalogStorefrontFilter === cat.key;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => {
+                        setCatalogStorefrontFilter(cat.key);
+                        setCatalogSubFilter('all');
+                      }}
+                      className={`inline-flex items-center gap-1.5 ps-1.5 pe-2.5 py-1 rounded-full text-xs font-bold transition cursor-pointer border ${
+                        selected
+                          ? 'bg-[#180E09] text-[#FAF4EC] border-[#C89B4F] shadow-xs'
+                          : !cat.isActive
+                            ? 'bg-red-50/50 text-red-700 border-red-200 hover:border-red-400'
+                            : 'bg-[var(--bg-soft)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full overflow-hidden bg-white shrink-0 border border-black/10">
+                        <SmartImage
+                          src={cat.imageUrl}
+                          alt={tLoc(cat.shortName, adminLang)}
+                          className="w-full h-full object-cover"
+                        />
+                      </span>
+                      <span className="truncate max-w-[165px]">
+                        {tLoc(cat.shortName, adminLang)}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          selected
+                            ? 'bg-[#C89B4F] text-[#170D08]'
+                            : 'bg-[var(--bg-elevated)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {cat.products.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Cascading Sub-Collection Pills when a multi-collection Storefront Category is active */}
+              {activeStorefrontCategory && activeStorefrontCategory.subcategories.length > 1 && (
+                <div className="pt-2 flex flex-wrap items-center gap-1.5 border-t border-dashed border-[var(--border-subtle)]">
+                  <span className="text-[11px] font-bold text-[var(--ink-muted)] me-1">
+                    {isAr ? 'التشكيلات الفرعية:' : 'Sub-Collections:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSubFilter('all')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                      catalogSubFilter === 'all'
+                        ? 'bg-[var(--accent)] text-[#170D08] shadow-2xs'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    {isAr
+                      ? `كل ${tLoc(activeStorefrontCategory.shortName, 'ar')} (${activeStorefrontCategory.products.length})`
+                      : `All ${tLoc(activeStorefrontCategory.shortName, 'en')} (${activeStorefrontCategory.products.length})`}
+                  </button>
+                  {activeStorefrontCategory.subcategories.map((sub) => {
+                    const count = data.products.filter((p) => p.subcategoryId === sub.id).length;
+                    const active = catalogSubFilter === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setCatalogSubFilter(sub.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-[var(--accent)] text-[#170D08] shadow-2xs'
+                            : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                        }`}
+                      >
+                        {tLoc(sub.name, adminLang)} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[var(--border-subtle)]">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
                   <Search className="w-4 h-4 text-[var(--ink-muted)] absolute top-1/2 -translate-y-1/2 start-3.5" />
@@ -2246,15 +2542,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
                 <select
                   value={catalogSubFilter}
-                  onChange={(e) => setCatalogSubFilter(e.target.value)}
+                  onChange={(e) => {
+                    const nextSubId = e.target.value;
+                    setCatalogSubFilter(nextSubId);
+                    if (nextSubId !== 'all') {
+                      const parentCat = storefrontCategoryBySubId.get(nextSubId);
+                      if (parentCat) setCatalogStorefrontFilter(parentCat.key);
+                    }
+                  }}
+                  aria-label={isAr ? 'تصفية بالتشكيلة الفرعية' : 'Filter by sub-collection'}
                   className="px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold"
                 >
-                  <option value="all">{isAr ? 'جميع التشكيلات' : 'All Collections'}</option>
-                  {data.subcategories.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {tLoc(sub.name, adminLang)}
-                    </option>
-                  ))}
+                  <option value="all">
+                    {activeStorefrontCategory
+                      ? isAr
+                        ? `جميع تشكيلات ${tLoc(activeStorefrontCategory.shortName, 'ar')}`
+                        : `All in ${tLoc(activeStorefrontCategory.shortName, 'en')}`
+                      : isAr
+                        ? 'جميع التشكيلات الفرعية'
+                        : 'All Sub-Collections'}
+                  </option>
+                  {(activeStorefrontCategory ? [activeStorefrontCategory] : storefrontCategories).map(
+                    (cat) => (
+                      <optgroup key={cat.key} label={tLoc(cat.shortName, adminLang)}>
+                        {cat.subcategories.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {tLoc(sub.name, adminLang)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ),
+                  )}
                 </select>
               </div>
 
@@ -2272,7 +2590,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
               {(
                 [
-                  { id: 'all', ar: `الكل (${data.products.length})`, en: `All (${data.products.length})` },
+                  {
+                    id: 'all',
+                    ar: `الكل (${catalogScopedProducts.length})`,
+                    en: `All (${catalogScopedProducts.length})`,
+                  },
                   { id: 'active', ar: `فعّال (${catalogStatusCounts.active})`, en: `Active (${catalogStatusCounts.active})` },
                   {
                     id: 'out_of_stock',
@@ -2303,6 +2625,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
 
             {/* Bulk Deactivate / Activate Bar whenever ANY catalog filter is active */}
             {(catalogQuery.trim() !== '' ||
+              catalogStorefrontFilter !== 'all' ||
               catalogSubFilter !== 'all' ||
               catalogStatusFilter !== 'all') &&
               filteredCatalog.length > 0 && (() => {
@@ -2317,7 +2640,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                     ? data.subcategories.find((s) => s.id === catalogSubFilter)
                     : undefined;
                 const summaryParts: string[] = [];
-                if (activeSub) summaryParts.push(tLoc(activeSub.name, adminLang));
+                if (activeStorefrontCategory) {
+                  summaryParts.push(tLoc(activeStorefrontCategory.shortName, adminLang));
+                }
+                if (activeSub && activeSub.id !== activeStorefrontCategory?.subcategories[0]?.id || (activeSub && (activeStorefrontCategory?.subcategories.length ?? 0) > 1)) {
+                  summaryParts.push(tLoc(activeSub.name, adminLang));
+                }
                 if (catalogQuery.trim()) summaryParts.push(`"${catalogQuery.trim()}"`);
                 if (catalogStatusFilter !== 'all') {
                   summaryParts.push(
@@ -2428,6 +2756,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               const defaultChocId = isChocTyped ? getDefaultChocolateType(prod) : undefined;
               const defaultChocOpt = getChocolateTypeOption(defaultChocId);
               const effectiveKg = getEffectivePricePerKg(prod, data.settings);
+              const prodStorefrontCat = storefrontCategoryBySubId.get(prod.subcategoryId);
+              const prodSub = data.subcategories.find((s) => s.id === prod.subcategoryId);
+              const showSubCrumb =
+                prodStorefrontCat &&
+                prodSub &&
+                prodStorefrontCat.subcategories.length > 1;
               return (
                 <div
                   key={prod.id}
@@ -2451,6 +2785,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       <h3 className="text-xs sm:text-sm font-bold truncate">
                         {tLoc(prod.name, adminLang)}
                       </h3>
+                      {prodStorefrontCat && (
+                        <p className="text-[10px] font-bold text-[var(--accent)] truncate">
+                          {tLoc(prodStorefrontCat.shortName, adminLang)}
+                          {showSubCrumb ? ` › ${tLoc(prodSub.name, adminLang)}` : ''}
+                        </p>
+                      )}
                       <p className="text-[11px] text-[var(--ink-muted)] truncate flex items-center gap-1.5" dir="ltr">
                         {prod.sellingMode === 'unit_bar' ? (
                           <span>{`${formatUsd(prod.pricePerUnit ?? 0)} / pc (${prod.unitWeightGrams ?? 0}g)`}</span>
@@ -2617,91 +2957,110 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
           </>
           )}
 
-          {/* SUB-TAB: BOX BUILDERS */}
-          {catalogSubTab === 'builders' && (
-            <div className="space-y-4">
+          {/* SUB-TAB: UNIFIED STOREFRONT CATEGORIES & NESTED SUB-COLLECTIONS */}
+          {catalogSubTab === 'categories' && (
+            <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold">
-                    {isAr
-                      ? `مصمّمو العلب المنفصلون (${configuredBoxBuilders.length})`
-                      : `Dedicated Box Builders (${configuredBoxBuilders.length})`}
+                  <h2 className="text-xl font-bold inline-flex items-center gap-2">
+                    <Store className="w-5 h-5 text-[var(--accent)]" />
+                    <span>
+                      {isAr
+                        ? `أقسام المتجر (${storefrontCategories.length})`
+                        : `Storefront Categories (${storefrontCategories.length})`}
+                    </span>
                   </h2>
                   <p className="text-xs text-[var(--ink-muted)] mt-0.5">
                     {isAr
-                      ? 'افصل علب الشوكولا عن الملبن والنوغا والتمور وفيردي وغيرها، وحدد أي تشكيلات تنتمي لكل مصمّم علب من تبويب التصنيفات.'
-                      : 'Separate chocolate boxes from Malban, Dates, Verdi, and Crunch assortments. Assign collections to any builder below or from the Collections tab.'}
+                      ? 'تطابق هذه الأقسام الـ 8 تماماً ما يراه العملاء في الصفحة الرئيسية وصفحة الطلب — يمكنك تعديل الأسعار والتشكيلات الفرعية والأصناف من مكان واحد.'
+                      : 'Matches the exact categories customers see on your Homepage & Order Hub. Manage pricing tiers, visibility, sub-collections, and items in one place.'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditingBoxBuilder({
-                      id: `builder-${Date.now().toString(36)}`,
-                      slug: '',
-                      name: { en: '', ar: '' },
-                      shortName: { en: '', ar: '' },
-                      description: { en: '', ar: '' },
-                      imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
-                      usesChocolateTypeTier: false,
-                      fixedPricePerKg: undefined,
-                      sortOrder: configuredBoxBuilders.length + 1,
-                      active: true,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{isAr ? 'مصمّم علب جديد' : 'Add Box Builder'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingSubcategory({
+                        id: `sub-${Date.now().toString(36)}`,
+                        categoryId: data.categories[0]?.id || 'cat-chocolates',
+                        name: { en: '', ar: '' },
+                        description: { en: '', ar: '' },
+                        defaultSellingMode: 'box_filling',
+                        boxBuilderId: configuredBoxBuilders[0]?.id || 'builder-chocolate',
+                        imageUrl: '',
+                        sortOrder: data.subcategories.length + 1,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink-primary)] cursor-pointer transition"
+                  >
+                    <FolderTree className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>{isAr ? '+ تشكيلة فرعية' : '+ Sub-Collection'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingBoxBuilder({
+                        id: `builder-${Date.now().toString(36)}`,
+                        slug: '',
+                        name: { en: '', ar: '' },
+                        shortName: { en: '', ar: '' },
+                        description: { en: '', ar: '' },
+                        imageUrl: '/media/ChatGPT_Image_Jan_22_2026_05_26_05_AM_1776b6.webp',
+                        usesChocolateTypeTier: false,
+                        fixedPricePerKg: undefined,
+                        sortOrder: configuredBoxBuilders.length + 1,
+                        active: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] hover:bg-[var(--accent)] text-white text-xs font-bold cursor-pointer transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'قسم علب جديد' : 'Add Box Category'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {configuredBoxBuilders.map((builder) => {
-                  const assignedSubs = data.subcategories.filter(
-                    (s) =>
-                      s.defaultSellingMode === 'box_filling' &&
-                      resolveSubcategoryBoxBuilderId(s, configuredBoxBuilders) === builder.id,
-                  );
-                  const assignedSubIds = new Set(assignedSubs.map((s) => s.id));
-                  const activeItemsCount = data.products.filter(
-                    (p) =>
-                      p.sellingMode === 'box_filling' &&
-                      p.status !== 'inactive' &&
-                      assignedSubIds.has(p.subcategoryId),
-                  ).length;
-                  const isActiveBuilder = builder.active !== false;
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+                {storefrontCategories.map((cat) => {
+                  const totalCount = cat.products.length;
+                  const visibleCount = cat.activeCount + cat.outOfStockCount;
+                  const allInactive = totalCount > 0 && visibleCount === 0;
+                  const isBox = cat.kind === 'box_builder';
+                  const builder = isBox ? cat.builder : undefined;
+                  const unitSub = !isBox ? cat.subcategory : undefined;
 
                   return (
                     <div
-                      key={builder.id}
-                      className={`atelier-card rounded-2xl p-4 space-y-3 border-s-4 ${
-                        isActiveBuilder
+                      key={cat.key}
+                      className={`atelier-card rounded-2xl p-4 space-y-3.5 border-s-4 ${
+                        cat.isActive && !allInactive
                           ? 'border-s-emerald-500'
-                          : 'border-s-red-500 bg-red-50/20 opacity-85'
+                          : 'border-s-red-500 bg-red-50/20 opacity-90'
                       }`}
                     >
+                      {/* Category Header */}
                       <div className="flex items-start gap-3.5">
                         <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
                           <SmartImage
-                            src={builder.imageUrl}
-                            alt={tLoc(builder.name, adminLang)}
-                            className={`w-full h-full object-cover ${!isActiveBuilder ? 'grayscale-[55%]' : ''}`}
+                            src={cat.imageUrl}
+                            alt={tLoc(cat.name, adminLang)}
+                            className={`w-full h-full object-cover ${!cat.isActive || allInactive ? 'grayscale-[55%]' : ''}`}
                           />
                         </div>
+
                         <div className="flex-1 min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <h3 className="text-sm sm:text-base font-extrabold truncate">
-                              {tLoc(builder.name, adminLang)}
+                              {tLoc(cat.name, adminLang)}
                             </h3>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                                isActiveBuilder
+                                cat.isActive && !allInactive
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-red-100 text-red-800'
                               }`}
                             >
-                              {isActiveBuilder
+                              {cat.isActive && !allInactive
                                 ? isAr
                                   ? 'فعّال'
                                   : 'Active'
@@ -2709,62 +3068,102 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                   ? 'غير فعّال'
                                   : 'Inactive'}
                             </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)]">
+                              {isBox
+                                ? isAr
+                                  ? 'مصمّم علب'
+                                  : 'Custom Box'
+                                : isAr
+                                  ? 'جاهز · بالقطعة'
+                                  : 'Ready · By Piece'}
+                            </span>
                           </div>
+
                           <p className="text-xs text-[var(--ink-muted)] truncate">
-                            {isAr ? builder.name.en : builder.name.ar}
+                            {isAr ? cat.name.en : cat.name.ar}
                           </p>
+
+                          {/* Pricing & Counts Row */}
                           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            {builder.usesChocolateTypeTier ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
-                                {isAr
-                                  ? 'يشمل اختيار نوع الشوكولا (بلجيكي / بيرانو / يامي)'
-                                  : 'Uses Chocolate Tiers (Belgian / Peyrano / Yummy)'}
-                              </span>
-                            ) : builder.qualityTiers && builder.qualityTiers.length > 0 ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
-                                {builder.qualityTiers
-                                  .map((qt) => `${tLoc(qt.name, adminLang)} ($${qt.pricePerKg}/kg)`)
-                                  .join(' · ')}
-                              </span>
+                            {isBox && builder ? (
+                              builder.usesChocolateTypeTier ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                                  {isAr
+                                    ? `بلجيكي $${chocPrices.belgian_milk} · بيرانو $${chocPrices.peyrano_milk} · يامي $${chocPrices.special_milk}/كغ`
+                                    : `Belgian $${chocPrices.belgian_milk} · Peyrano $${chocPrices.peyrano_milk} · Yummy $${chocPrices.special_milk}/kg`}
+                                </span>
+                              ) : builder.qualityTiers && builder.qualityTiers.length > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#180E09] text-[#E5C282]">
+                                  {builder.qualityTiers
+                                    .map((qt) => `${tLoc(qt.name, adminLang)} ($${qt.pricePerKg}/kg)`)
+                                    .join(' · ')}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)]">
+                                  {builder.fixedPricePerKg
+                                    ? isAr
+                                      ? `سعر ثابت: $${builder.fixedPricePerKg}/كغ`
+                                      : `Fixed Rate: $${builder.fixedPricePerKg}/kg`
+                                    : isAr
+                                      ? 'تسعير حسب الأصناف ($/كغ)'
+                                      : 'Auto-priced ($/kg)'}
+                                </span>
+                              )
                             ) : (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-soft)] text-[var(--ink-primary)]">
-                                {builder.fixedPricePerKg
-                                  ? isAr
-                                    ? `تسعير ثابت: $${builder.fixedPricePerKg}/كغ`
-                                    : `Fixed Rate: $${builder.fixedPricePerKg}/kg`
-                                  : isAr
-                                    ? 'تسعير تلقائي حسب أصناف التشكيلة ($/كغ)'
-                                    : 'Auto-priced by selected items ($/kg)'}
+                                {isAr ? 'تسعير فردي لكل قطعة' : 'Individual item pricing'}
                               </span>
                             )}
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--ink-secondary)]">
+
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                allInactive
+                                  ? 'bg-red-100 text-red-800'
+                                  : visibleCount < totalCount
+                                    ? 'bg-orange-100 text-orange-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
                               {isAr
-                                ? `${assignedSubs.length} تشكيلات · ${activeItemsCount} صنف`
-                                : `${assignedSubs.length} collections · ${activeItemsCount} active items`}
+                                ? `${visibleCount} / ${totalCount} صنف فعّال`
+                                : `${visibleCount} / ${totalCount} active items`}
                             </span>
                           </div>
                         </div>
 
+                        {/* Edit / Delete Icons */}
                         <div className="flex flex-col gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => setEditingBoxBuilder(builder)}
-                            aria-label="Edit box builder"
+                            onClick={() => {
+                              if (builder) setEditingBoxBuilder(builder);
+                              else if (unitSub) setEditingSubcategory(unitSub);
+                            }}
+                            aria-label="Edit storefront category"
+                            title={isAr ? 'تعديل القسم والأسعار' : 'Edit category & pricing'}
                             className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
-                          {configuredBoxBuilders.length > 1 && (
+                          {((builder && configuredBoxBuilders.length > 1) || unitSub) && (
                             <button
                               type="button"
                               onClick={() =>
-                                setPendingEntityDelete({
-                                  kind: 'box_builder',
-                                  id: builder.id,
-                                  name: tLoc(builder.name, adminLang),
-                                })
+                                setPendingEntityDelete(
+                                  builder
+                                    ? {
+                                        kind: 'box_builder',
+                                        id: builder.id,
+                                        name: tLoc(builder.name, adminLang),
+                                      }
+                                    : {
+                                        kind: 'subcategory',
+                                        id: unitSub!.id,
+                                        name: tLoc(unitSub!.name, adminLang),
+                                      },
+                                )
                               }
-                              aria-label="Delete box builder"
+                              aria-label="Delete storefront category"
                               className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2773,353 +3172,395 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         </div>
                       </div>
 
-                      {/* Assigned Collections Chips */}
-                      <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
-                            {isAr ? 'التشكيلات المربوطة بهذا المصمّم:' : 'Assigned Collections:'}
-                          </span>
+                      {/* Quick Action Bar: Jump to Products + Toggle Category Active */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setCatalogSubTab('categories')}
-                            className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                            onClick={() => jumpToCategoryProducts(cat.key)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#180E09] hover:bg-[#2C1A11] text-[#FAF4EC] text-xs font-extrabold shadow-2xs transition cursor-pointer"
                           >
-                            {isAr ? 'تعديل الربط ←' : 'Reassign in Collections →'}
+                            <Layers className="w-3.5 h-3.5 text-[#E5C282]" />
+                            <span>
+                              {isAr
+                                ? `إدارة الأصناف (${totalCount})`
+                                : `Manage Items (${totalCount})`}
+                            </span>
+                            {isAr ? (
+                              <ArrowLeft className="w-3.5 h-3.5 text-[#E5C282]" />
+                            ) : (
+                              <ArrowRight className="w-3.5 h-3.5 text-[#E5C282]" />
+                            )}
                           </button>
+
+                          {builder && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingSubcategory({
+                                  id: `sub-${Date.now().toString(36)}`,
+                                  categoryId: data.categories[0]?.id || 'cat-chocolates',
+                                  name: { en: '', ar: '' },
+                                  description: { en: '', ar: '' },
+                                  defaultSellingMode: 'box_filling',
+                                  boxBuilderId: builder.id,
+                                  imageUrl: '',
+                                  sortOrder: data.subcategories.length + 1,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] cursor-pointer transition"
+                            >
+                              <Plus className="w-3 h-3 text-[var(--accent)]" />
+                              <span>{isAr ? 'تشكيلة فرعية' : 'Add Sub-Collection'}</span>
+                            </button>
+                          )}
                         </div>
-                        {assignedSubs.length === 0 ? (
-                          <p className="text-[11px] text-[var(--ink-muted)] italic">
-                            {isAr
-                              ? 'لا توجد تشكيلات مربوطة حالياً — اذهب إلى تبويب التصنيفات لربط تشكيلة.'
-                              : 'No collections assigned yet — assign one from the Collections tab.'}
-                          </p>
+
+                        {builder ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleBoxBuilderActive(builder.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                              cat.isActive
+                                ? 'bg-red-600 hover:bg-red-700 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }`}
+                          >
+                            {cat.isActive ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {cat.isActive
+                                ? isAr
+                                  ? 'إخفاء القسم'
+                                  : 'Set Inactive'
+                                : isAr
+                                  ? 'تفعيل القسم'
+                                  : 'Set Active'}
+                            </span>
+                          </button>
                         ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {assignedSubs.map((sub) => (
-                              <span
-                                key={sub.id}
-                                className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--bg-soft)] border border-[var(--border-subtle)] text-[var(--ink-primary)]"
-                              >
-                                {tLoc(sub.name, adminLang)}
+                          unitSub &&
+                          totalCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextStatus: 'active' | 'inactive' =
+                                  visibleCount > 0 ? 'inactive' : 'active';
+                                if (nextStatus === 'inactive') {
+                                  setPendingSubcategoryToggle({
+                                    sub: unitSub,
+                                    nextStatus,
+                                    totalCount,
+                                  });
+                                } else {
+                                  setSubcategoryProductsStatus(unitSub.id, 'active');
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                                visibleCount > 0
+                                  ? 'bg-red-600 hover:bg-red-700 text-white'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              }`}
+                            >
+                              {visibleCount > 0 ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {visibleCount > 0
+                                  ? isAr
+                                    ? 'جعل الكل غير فعّال'
+                                    : 'Set All Inactive'
+                                  : isAr
+                                    ? 'جعل الكل فعّال'
+                                    : 'Set All Active'}
                               </span>
-                            ))}
-                          </div>
+                            </button>
+                          )
                         )}
                       </div>
 
-                      {/* Footer Active Toggle */}
-                      <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[var(--ink-muted)] font-mono" dir="ltr">
-                          /build-box?builder={builder.slug || builder.id}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleBoxBuilderActive(builder.id)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
-                            isActiveBuilder
-                              ? 'bg-red-600 hover:bg-red-700 text-white'
-                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          }`}
-                        >
-                          {isActiveBuilder ? (
-                            <EyeOff className="w-3.5 h-3.5" />
+                      {/* Nested Sub-Collections inside Box Builder Categories */}
+                      {isBox && (
+                        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+                              <FolderTree className="w-3.5 h-3.5 text-[var(--accent)]" />
+                              <span>
+                                {isAr
+                                  ? `التشكيلات الفرعية داخل هذا القسم (${cat.subcategories.length})`
+                                  : `Sub-Collections Inside This Category (${cat.subcategories.length})`}
+                              </span>
+                            </span>
+                            <span className="text-[10px] text-[var(--ink-muted)] font-mono" dir="ltr">
+                              {cat.routePath}
+                            </span>
+                          </div>
+
+                          {cat.subcategories.length === 0 ? (
+                            <p className="text-xs text-[var(--ink-muted)] italic py-1">
+                              {isAr
+                                ? 'لا توجد تشكيلات فرعية بعد — اضغط "+ تشكيلة فرعية" لإضافة واحدة.'
+                                : 'No sub-collections assigned yet — click "+ Add Sub-Collection" above.'}
+                            </p>
                           ) : (
-                            <Eye className="w-3.5 h-3.5" />
+                            <div className="space-y-2">
+                              {cat.subcategories.map((sub) => {
+                                const subProds = data.products.filter(
+                                  (p) => p.subcategoryId === sub.id,
+                                );
+                                const subActive = subProds.filter(
+                                  (p) => getProductStatus(p) !== 'inactive',
+                                ).length;
+                                const subTotal = subProds.length;
+                                const subAnyActive = subActive > 0;
+                                const subAllInactive = subTotal > 0 && subActive === 0;
+
+                                return (
+                                  <div
+                                    key={sub.id}
+                                    className={`rounded-xl p-2.5 bg-[var(--bg-surface)] border flex flex-wrap items-center justify-between gap-2 ${
+                                      subAllInactive
+                                        ? 'border-red-300 bg-red-50/30 opacity-85'
+                                        : 'border-[var(--border-subtle)]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                      <div className="w-9 h-9 rounded-lg overflow-hidden bg-white shrink-0 border border-black/10">
+                                        <SmartImage
+                                          src={sub.imageUrl}
+                                          alt={tLoc(sub.name, adminLang)}
+                                          className={`w-full h-full object-cover ${subAllInactive ? 'grayscale-[60%]' : ''}`}
+                                        />
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => jumpToCategoryProducts(cat.key, sub.id)}
+                                          className="text-xs font-extrabold text-[var(--ink-primary)] hover:text-[var(--accent)] truncate block text-start cursor-pointer"
+                                        >
+                                          {tLoc(sub.name, adminLang)}
+                                        </button>
+                                        <span
+                                          className={`text-[10px] font-bold ${
+                                            subAllInactive
+                                              ? 'text-red-700'
+                                              : subActive < subTotal
+                                                ? 'text-orange-700'
+                                                : 'text-emerald-700'
+                                          }`}
+                                        >
+                                          {isAr
+                                            ? `${subActive}/${subTotal} فعّال`
+                                            : `${subActive}/${subTotal} active`}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                      {/* Move Sub-Collection to another Storefront Box Category */}
+                                      <select
+                                        aria-label={`Move ${sub.name.en} to box category`}
+                                        value={
+                                          resolveSubcategoryBoxBuilderId(
+                                            sub,
+                                            configuredBoxBuilders,
+                                          ) || configuredBoxBuilders[0]?.id
+                                        }
+                                        onChange={(e) =>
+                                          upsertSubcategory({
+                                            ...sub,
+                                            boxBuilderId: e.target.value,
+                                          })
+                                        }
+                                        className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--ink-secondary)] max-w-[130px] truncate cursor-pointer"
+                                      >
+                                        {configuredBoxBuilders.map((b) => (
+                                          <option key={b.id} value={b.id}>
+                                            {tLoc(b.shortName || b.name, adminLang)}
+                                          </option>
+                                        ))}
+                                      </select>
+
+                                      {subTotal > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextStatus: 'active' | 'inactive' = subAnyActive
+                                              ? 'inactive'
+                                              : 'active';
+                                            if (nextStatus === 'inactive') {
+                                              setPendingSubcategoryToggle({
+                                                sub,
+                                                nextStatus,
+                                                totalCount: subTotal,
+                                              });
+                                            } else {
+                                              setSubcategoryProductsStatus(sub.id, 'active');
+                                            }
+                                          }}
+                                          title={
+                                            subAnyActive
+                                              ? isAr
+                                                ? 'إخفاء كل أصناف هذه التشكيلة'
+                                                : 'Set all items in this sub-collection inactive'
+                                              : isAr
+                                                ? 'تفعيل كل أصناف هذه التشكيلة'
+                                                : 'Set all items in this sub-collection active'
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-white cursor-pointer transition ${
+                                            subAnyActive
+                                              ? 'bg-red-600 hover:bg-red-700'
+                                              : 'bg-emerald-600 hover:bg-emerald-700'
+                                          }`}
+                                        >
+                                          {subAnyActive ? (
+                                            <EyeOff className="w-3 h-3" />
+                                          ) : (
+                                            <Eye className="w-3 h-3" />
+                                          )}
+                                          <span>
+                                            {subAnyActive
+                                              ? isAr
+                                                ? 'إيقاف'
+                                                : 'Hide'
+                                              : isAr
+                                                ? 'تفعيل'
+                                                : 'Show'}
+                                          </span>
+                                        </button>
+                                      )}
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingSubcategory(sub)}
+                                        aria-label="Edit sub-collection"
+                                        className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPendingEntityDelete({
+                                            kind: 'subcategory',
+                                            id: sub.id,
+                                            name: tLoc(sub.name, adminLang),
+                                          })
+                                        }
+                                        aria-label="Delete sub-collection"
+                                        className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           )}
-                          <span>
-                            {isActiveBuilder
-                              ? isAr
-                                ? 'غير فعّال'
-                                : 'Set Inactive'
-                              : isAr
-                                ? 'فعّال'
-                                : 'Set Active'}
-                          </span>
-                        </button>
-                      </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
-            </div>
-          )}
 
-          {/* SUB-TAB: CATEGORIES & COLLECTIONS */}
-          {catalogSubTab === 'categories' && (
-        <div className="space-y-8">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">{isAr ? 'التصنيفات الرئيسية' : 'Main Categories'}</h2>
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingCategory({
-                    id: `cat-${Date.now().toString(36)}`,
-                    name: { en: '', ar: '' },
-                    imageUrl: '',
-                    sortOrder: data.categories.length + 1,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'تصنيف جديد' : 'Add Category'}</span>
-              </button>
-            </div>
+              {/* Collapsed Legacy DB Categories Drawer (Optional Advanced Reference) */}
+              <div className="atelier-card rounded-2xl p-3.5 border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => setShowLegacyDbCategories((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Database className="w-3.5 h-3.5" />
+                    <span>
+                      {isAr
+                        ? `متقدم: تصنيفات قاعدة البيانات الأساسية (${data.categories.length})`
+                        : `Advanced: Underlying Database Category Groups (${data.categories.length})`}
+                    </span>
+                  </span>
+                  {showLegacyDbCategories ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </button>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {data.categories.map((cat) => (
-                <div key={cat.id} className="atelier-card rounded-2xl overflow-hidden flex flex-col">
-                  <div className="aspect-[16/10] bg-white">
-                    <SmartImage src={cat.imageUrl} alt={tLoc(cat.name, adminLang)} className="w-full h-full object-cover" />
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-sm">{tLoc(cat.name, adminLang)}</h3>
-                      <p className="text-xs text-[var(--ink-muted)]">
-                        {isAr ? cat.name.en : cat.name.ar}
+                {showLegacyDbCategories && (
+                  <div className="pt-3 mt-3 border-t border-[var(--border-subtle)] space-y-3 animate-card-in">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-[var(--ink-muted)]">
+                        {isAr
+                          ? 'تُستخدم داخلياً لقاعدة البيانات فقط؛ التنظيم الظاهر للعملاء يُدار بالكامل من أقسام المتجر أعلاه.'
+                          : 'Used internally for database grouping only — customer-facing storefront organization is controlled entirely by Storefront Categories above.'}
                       </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingCategory(cat)}
-                        className="flex-1 py-2 rounded-xl bg-[var(--bg-soft)] text-xs font-bold hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
-                      >
-                        {isAr ? 'تعديل' : 'Edit'}
-                      </button>
                       <button
                         type="button"
                         onClick={() =>
-                          setPendingEntityDelete({
-                            kind: 'category',
-                            id: cat.id,
-                            name: tLoc(cat.name, adminLang),
+                          setEditingCategory({
+                            id: `cat-${Date.now().toString(36)}`,
+                            name: { en: '', ar: '' },
+                            imageUrl: '',
+                            sortOrder: data.categories.length + 1,
                           })
                         }
-                        aria-label="Delete category"
-                        className="p-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bg-soft)] text-[11px] font-bold cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Plus className="w-3 h-3" />
+                        <span>{isAr ? 'إضافة مجموعة' : 'Add Group'}</span>
                       </button>
                     </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
 
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold">
-                {isAr
-                  ? `التشكيلات الفرعية (${data.subcategories.length})`
-                  : `Collections (${data.subcategories.length})`}
-              </h2>
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingSubcategory({
-                    id: `sub-${Date.now().toString(36)}`,
-                    categoryId: data.categories[0]?.id || 'cat-chocolates',
-                    name: { en: '', ar: '' },
-                    description: { en: '', ar: '' },
-                    defaultSellingMode: 'box_filling',
-                    boxBuilderId: configuredBoxBuilders[0]?.id || 'builder-chocolate',
-                    imageUrl: '',
-                    sortOrder: data.subcategories.length + 1,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#241610] text-white text-xs font-bold cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'تشكيلة جديدة' : 'Add Collection'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {data.subcategories.map((sub) => {
-                const subProducts = data.products.filter((p) => p.subcategoryId === sub.id);
-                const activeCount = subProducts.filter((p) => getProductStatus(p) !== 'inactive').length;
-                const totalCount = subProducts.length;
-                const isAnyActive = activeCount > 0;
-                const allInactive = totalCount > 0 && activeCount === 0;
-                const isPartial = activeCount > 0 && activeCount < totalCount;
-                return (
-                  <div
-                    key={sub.id}
-                    className={`atelier-card rounded-2xl p-3.5 flex flex-col gap-3 border-s-4 ${
-                      allInactive
-                        ? 'border-s-red-500 bg-red-50/20 opacity-85'
-                        : isPartial
-                          ? 'border-s-orange-500'
-                          : 'border-s-emerald-500'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
-                        <SmartImage
-                          src={sub.imageUrl}
-                          alt={tLoc(sub.name, adminLang)}
-                          className={`w-full h-full object-cover ${allInactive ? 'grayscale-[55%]' : ''}`}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-bold truncate">{tLoc(sub.name, adminLang)}</h3>
-                        <p className="text-xs text-[var(--ink-muted)] truncate">
-                          {isAr ? sub.name.en : sub.name.ar}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--bg-soft)] text-[var(--accent)]">
-                            {sub.defaultSellingMode === 'unit_bar'
-                              ? isAr
-                                ? 'بالقطعة'
-                                : 'By Piece'
-                              : isAr
-                                ? 'تشكيلة علب'
-                                : 'Box Flavors'}
-                          </span>
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              allInactive
-                                ? 'bg-red-100 text-red-800'
-                                : isPartial
-                                  ? 'bg-orange-100 text-orange-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {isAr
-                              ? `${activeCount} / ${totalCount} فعّال`
-                              : `${activeCount} / ${totalCount} active`}
-                          </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {data.categories.map((cat) => (
+                        <div
+                          key={cat.id}
+                          className="rounded-xl p-3 bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{tLoc(cat.name, adminLang)}</p>
+                            <p className="text-[10px] text-[var(--ink-muted)] truncate">
+                              {isAr ? cat.name.en : cat.name.ar}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditingCategory(cat)}
+                              aria-label="Edit legacy group"
+                              className="p-1.5 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingEntityDelete({
+                                  kind: 'category',
+                                  id: cat.id,
+                                  name: tLoc(cat.name, adminLang),
+                                })
+                              }
+                              aria-label="Delete legacy group"
+                              className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex flex-col gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingSubcategory(sub)}
-                          aria-label="Edit collection"
-                          className="p-2 rounded-lg bg-[var(--bg-soft)] hover:bg-[var(--accent)] hover:text-white transition cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingEntityDelete({
-                              kind: 'subcategory',
-                              id: sub.id,
-                              name: tLoc(sub.name, adminLang),
-                            })
-                          }
-                          aria-label="Delete collection"
-                          className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white transition cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      ))}
                     </div>
-
-                    {/* Assigned Box Builder Selector (for box_filling collections) */}
-                    {sub.defaultSellingMode === 'box_filling' && (
-                      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`builder-select-${sub.id}`}
-                          className="text-[11px] font-bold text-[var(--ink-secondary)] shrink-0 inline-flex items-center gap-1"
-                        >
-                          <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
-                          <span>{isAr ? 'مصمّم العلب:' : 'Box Builder:'}</span>
-                        </label>
-                        <select
-                          id={`builder-select-${sub.id}`}
-                          value={
-                            resolveSubcategoryBoxBuilderId(sub, configuredBoxBuilders) ||
-                            configuredBoxBuilders[0]?.id ||
-                            'builder-chocolate'
-                          }
-                          onChange={(e) =>
-                            upsertSubcategory({
-                              ...sub,
-                              boxBuilderId: e.target.value,
-                            })
-                          }
-                          className="flex-1 min-w-0 max-w-[210px] px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)] cursor-pointer"
-                        >
-                          {configuredBoxBuilders.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {tLoc(b.shortName || b.name, adminLang)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {/* Bulk Active / Inactive Toggle for All Chocolates in This Subcategory */}
-                    {totalCount > 0 && (
-                      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[var(--ink-secondary)]">
-                          {allInactive
-                            ? isAr
-                              ? 'جميع الأصناف مخفية عن الموقع'
-                              : 'All items deactivated & hidden'
-                            : isPartial
-                              ? isAr
-                                ? 'مفعّلة جزئياً'
-                                : 'Partially active'
-                              : isAr
-                                ? 'جميع الأصناف ظاهرة وفعّالة'
-                                : 'All items active on site'}
-                        </span>
-
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={isAnyActive}
-                          aria-label={`Toggle all items in ${sub.name.en}`}
-                          onClick={() => {
-                            const nextStatus: 'active' | 'inactive' = isAnyActive
-                              ? 'inactive'
-                              : 'active';
-                            if (nextStatus === 'inactive') {
-                              setPendingSubcategoryToggle({
-                                sub,
-                                nextStatus,
-                                totalCount,
-                              });
-                            } else {
-                              setSubcategoryProductsStatus(sub.id, 'active');
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
-                            isAnyActive
-                              ? 'bg-red-600 hover:bg-red-700 text-white shadow-2xs'
-                              : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-                          }`}
-                        >
-                          {isAnyActive ? (
-                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                          <span>
-                            {isAnyActive
-                              ? isAr
-                                ? 'جعل الكل غير فعّال'
-                                : 'Set All Inactive'
-                              : isAr
-                                ? 'جعل الكل فعّال'
-                                : 'Set All Active'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
                   </div>
-                );
-              })}
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
           {/* SUB-TAB: PACKAGING */}
           {catalogSubTab === 'packaging' && (
@@ -4399,7 +4840,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-[var(--ink-muted)]">
-                  {isAr ? 'التشكيلة' : 'Collection'}
+                  {isAr ? 'قسم المتجر والتشكيلة' : 'Storefront Category & Collection'}
                 </label>
                 <select
                   value={editingProduct.subcategoryId}
@@ -4409,14 +4850,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       ...editingProduct,
                       subcategoryId: e.target.value,
                       categoryId: sub?.categoryId || editingProduct.categoryId,
+                      sellingMode: sub?.defaultSellingMode || editingProduct.sellingMode,
                     });
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
                 >
-                  {data.subcategories.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      {tLoc(sub.name, adminLang)}
-                    </option>
+                  {storefrontCategories.map((cat) => (
+                    <optgroup key={cat.key} label={tLoc(cat.shortName, adminLang)}>
+                      {cat.subcategories.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {tLoc(sub.name, adminLang)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </div>
@@ -4820,54 +5266,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 placeholder="Collection Name (EN)"
                 className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
               />
-              <select
-                value={editingSubcategory.categoryId}
-                onChange={(e) =>
-                  setEditingSubcategory({ ...editingSubcategory, categoryId: e.target.value })
-                }
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              >
-                {data.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {tLoc(c.name, adminLang)}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={editingSubcategory.defaultSellingMode}
-                onChange={(e) =>
-                  setEditingSubcategory({
-                    ...editingSubcategory,
-                    defaultSellingMode: e.target.value as SellingMode,
-                  })
-                }
-                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
-              >
-                <option value="box_filling">{isAr ? 'بالوزن (تعبئة العلبة)' : 'By Weight (Box Filling)'}</option>
-                <option value="unit_bar">{isAr ? 'بالقطعة' : 'By Piece'}</option>
-              </select>
-              {editingSubcategory.defaultSellingMode === 'box_filling' && (
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                  {isAr ? 'نوع البيع في المتجر' : 'Storefront Selling Mode'}
+                </label>
                 <select
-                  value={
-                    editingSubcategory.boxBuilderId ||
-                    resolveSubcategoryBoxBuilderId(editingSubcategory, configuredBoxBuilders) ||
-                    configuredBoxBuilders[0]?.id ||
-                    'builder-chocolate'
-                  }
+                  value={editingSubcategory.defaultSellingMode}
                   onChange={(e) =>
                     setEditingSubcategory({
                       ...editingSubcategory,
-                      boxBuilderId: e.target.value,
+                      defaultSellingMode: e.target.value as SellingMode,
                     })
                   }
-                  className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-semibold"
                 >
-                  {configuredBoxBuilders.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {isAr ? `مصمّم العلب: ${tLoc(b.name, 'ar')}` : `Box Builder: ${tLoc(b.name, 'en')}`}
-                    </option>
-                  ))}
+                  <option value="box_filling">{isAr ? 'تعبئة علب بالوزن (ينتمي لقسم علب)' : 'Custom Box Filling (Belongs to a Box Category)'}</option>
+                  <option value="unit_bar">{isAr ? 'بيع جاهز بالقطعة (قسم مستقل: صواني / ألواح)' : 'Ready-to-Order By Piece (Standalone Category: Plates / Bars)'}</option>
                 </select>
+              </div>
+              {editingSubcategory.defaultSellingMode === 'box_filling' && (
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="text-[11px] font-bold text-[var(--ink-muted)]">
+                    {isAr ? 'قسم المتجر (مصمّم العلب)' : 'Storefront Box Category'}
+                  </label>
+                  <select
+                    value={
+                      editingSubcategory.boxBuilderId ||
+                      resolveSubcategoryBoxBuilderId(editingSubcategory, configuredBoxBuilders) ||
+                      configuredBoxBuilders[0]?.id ||
+                      'builder-chocolate'
+                    }
+                    onChange={(e) =>
+                      setEditingSubcategory({
+                        ...editingSubcategory,
+                        boxBuilderId: e.target.value,
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-bold"
+                  >
+                    {configuredBoxBuilders.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {tLoc(b.name, adminLang)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
             <ImageUploaderField
