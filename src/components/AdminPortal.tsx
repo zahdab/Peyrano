@@ -572,6 +572,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
   const [catalogSubFilter, setCatalogSubFilter] = useState('all');
   const [catalogStatusFilter, setCatalogStatusFilter] = useState<'all' | ProductStatus>('all');
   const [showLegacyDbCategories, setShowLegacyDbCategories] = useState(false);
+  const [expandedCategoryKeys, setExpandedCategoryKeys] = useState<Record<string, boolean>>({});
   const [pendingProductAction, setPendingProductAction] = useState<
     | { kind: 'delete'; product: Product }
     | { kind: 'inactivate'; product: Product; fromModal?: boolean }
@@ -3020,27 +3021,35 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-                {storefrontCategories.map((cat) => {
+              {(() => {
+                const boxStorefrontCats = storefrontCategories.filter((c) => c.kind === 'box_builder');
+                const unitStorefrontCats = storefrontCategories.filter((c) => c.kind === 'unit_category');
+                const anyBoxExpanded = boxStorefrontCats.some((c) => expandedCategoryKeys[c.key]);
+
+                const renderStorefrontCategoryCard = (
+                  cat: (typeof storefrontCategories)[number],
+                  extraClass = '',
+                ) => {
                   const totalCount = cat.products.length;
                   const visibleCount = cat.activeCount + cat.outOfStockCount;
                   const allInactive = totalCount > 0 && visibleCount === 0;
                   const isBox = cat.kind === 'box_builder';
                   const builder = isBox ? cat.builder : undefined;
                   const unitSub = !isBox ? cat.subcategory : undefined;
+                  const isExpanded = Boolean(expandedCategoryKeys[cat.key]);
 
                   return (
                     <div
                       key={cat.key}
-                      className={`atelier-card rounded-2xl p-4 space-y-3.5 border-s-4 ${
+                      className={`atelier-card rounded-2xl p-4 space-y-3 border-s-4 ${
                         cat.isActive && !allInactive
                           ? 'border-s-emerald-500'
                           : 'border-s-red-500 bg-red-50/20 opacity-90'
-                      }`}
+                      } ${extraClass}`}
                     >
                       {/* Category Header */}
-                      <div className="flex items-start gap-3.5">
-                        <div className="w-16 h-16 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
+                      <div className="flex items-start gap-3">
+                        <div className="w-14 h-14 rounded-xl overflow-hidden bg-white shrink-0 border border-[var(--border-subtle)]">
                           <SmartImage
                             src={cat.imageUrl}
                             alt={tLoc(cat.name, adminLang)}
@@ -3079,7 +3088,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                             </span>
                           </div>
 
-                          <p className="text-xs text-[var(--ink-muted)] truncate">
+                          <p className="text-[11px] text-[var(--ink-muted)] truncate">
                             {isAr ? cat.name.en : cat.name.ar}
                           </p>
 
@@ -3284,31 +3293,98 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                         )}
                       </div>
 
-                      {/* Nested Sub-Collections inside Box Builder Categories */}
+                      {/* Compact Sub-Collection Chips + Collapsible Detailed Manager (Zero Vertical Bloat) */}
                       {isBox && (
                         <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold text-[var(--ink-muted)] inline-flex items-center gap-1.5">
                               <FolderTree className="w-3.5 h-3.5 text-[var(--accent)]" />
                               <span>
                                 {isAr
-                                  ? `التشكيلات الفرعية داخل هذا القسم (${cat.subcategories.length})`
-                                  : `Sub-Collections Inside This Category (${cat.subcategories.length})`}
+                                  ? `التشكيلات الفرعية (${cat.subcategories.length})`
+                                  : `Sub-Collections (${cat.subcategories.length})`}
                               </span>
                             </span>
-                            <span className="text-[10px] text-[var(--ink-muted)] font-mono" dir="ltr">
-                              {cat.routePath}
-                            </span>
+
+                            {cat.subcategories.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedCategoryKeys((prev) => ({
+                                    ...prev,
+                                    [cat.key]: !prev[cat.key],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-soft)] hover:bg-[var(--accent-soft)] border border-[var(--border-subtle)] text-[11px] font-bold text-[var(--ink-primary)] transition cursor-pointer"
+                              >
+                                <span>
+                                  {isExpanded
+                                    ? isAr
+                                      ? 'إخفاء التفاصيل'
+                                      : 'Hide Details'
+                                    : isAr
+                                      ? 'إدارة ونقل التشكيلات'
+                                      : 'Manage & Move'}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5 text-[var(--accent)]" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-[var(--accent)]" />
+                                )}
+                              </button>
+                            )}
                           </div>
 
                           {cat.subcategories.length === 0 ? (
-                            <p className="text-xs text-[var(--ink-muted)] italic py-1">
+                            <p className="text-xs text-[var(--ink-muted)] italic py-0.5">
                               {isAr
                                 ? 'لا توجد تشكيلات فرعية بعد — اضغط "+ تشكيلة فرعية" لإضافة واحدة.'
                                 : 'No sub-collections assigned yet — click "+ Add Sub-Collection" above.'}
                             </p>
+                          ) : !isExpanded ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {cat.subcategories.map((sub) => {
+                                const subProds = data.products.filter(
+                                  (p) => p.subcategoryId === sub.id,
+                                );
+                                const subActive = subProds.filter(
+                                  (p) => getProductStatus(p) !== 'inactive',
+                                ).length;
+                                const subTotal = subProds.length;
+                                const subAllInactive = subTotal > 0 && subActive === 0;
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => jumpToCategoryProducts(cat.key, sub.id)}
+                                    title={isAr ? 'اضغط لعرض أصناف التشكيلة' : 'Click to view items'}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                                      subAllInactive
+                                        ? 'bg-red-50 text-red-700 border-red-200 hover:border-red-400'
+                                        : 'bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-subtle)] hover:border-[var(--accent)]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                        subAllInactive
+                                          ? 'bg-red-500'
+                                          : subActive < subTotal
+                                            ? 'bg-orange-500'
+                                            : 'bg-emerald-500'
+                                      }`}
+                                    />
+                                    <span className="truncate max-w-[155px]">
+                                      {tLoc(sub.name, adminLang)}
+                                    </span>
+                                    <span className="text-[10px] text-[var(--ink-muted)] font-extrabold">
+                                      {subActive}/{subTotal}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           ) : (
-                            <div className="space-y-2">
+                            <div className="space-y-1.5 animate-card-in">
                               {cat.subcategories.map((sub) => {
                                 const subProds = data.products.filter(
                                   (p) => p.subcategoryId === sub.id,
@@ -3323,16 +3399,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                 return (
                                   <div
                                     key={sub.id}
-                                    className={`rounded-xl p-2.5 bg-[var(--bg-surface)] border flex flex-wrap items-center justify-between gap-2 ${
+                                    className={`rounded-xl p-2 bg-[var(--bg-surface)] border flex flex-wrap items-center justify-between gap-2 ${
                                       subAllInactive
                                         ? 'border-red-300 bg-red-50/30 opacity-85'
                                         : 'border-[var(--border-subtle)]'
                                     }`}
                                   >
-                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                      <div className="w-9 h-9 rounded-lg overflow-hidden bg-white shrink-0 border border-black/10">
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                      <div className="w-8 h-8 rounded-lg overflow-hidden bg-white shrink-0 border border-black/10">
                                         <SmartImage
-                                          src={sub.imageUrl}
+                                          src={sub.imageUrl || subProds[0]?.imageUrl || cat.imageUrl}
                                           alt={tLoc(sub.name, adminLang)}
                                           className={`w-full h-full object-cover ${subAllInactive ? 'grayscale-[60%]' : ''}`}
                                         />
@@ -3362,7 +3438,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                      {/* Move Sub-Collection to another Storefront Box Category */}
                                       <select
                                         aria-label={`Move ${sub.name.en} to box category`}
                                         value={
@@ -3403,15 +3478,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                               setSubcategoryProductsStatus(sub.id, 'active');
                                             }
                                           }}
-                                          title={
-                                            subAnyActive
-                                              ? isAr
-                                                ? 'إخفاء كل أصناف هذه التشكيلة'
-                                                : 'Set all items in this sub-collection inactive'
-                                              : isAr
-                                                ? 'تفعيل كل أصناف هذه التشكيلة'
-                                                : 'Set all items in this sub-collection active'
-                                          }
                                           className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-white cursor-pointer transition ${
                                             subAnyActive
                                               ? 'bg-red-600 hover:bg-red-700'
@@ -3467,8 +3533,72 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                       )}
                     </div>
                   );
-                })}
-              </div>
+                };
+
+                return (
+                  <div className="space-y-5">
+                    {/* Row 1: Ready-to-Order Unit Categories Side-by-Side (Plates & Bars — Matched Height) */}
+                    {unitStorefrontCats.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>
+                            {isAr
+                              ? `أقسام جاهزة للطلب بالقطعة (${unitStorefrontCats.length})`
+                              : `Ready-to-Order By Piece (${unitStorefrontCats.length})`}
+                          </span>
+                        </h3>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          {unitStorefrontCats.map((cat) => renderStorefrontCategoryCard(cat))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Row 2: Custom Box Categories in Tight 2-Column Masonry (Zero Empty Voids) */}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+                          <Gift className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>
+                            {isAr
+                              ? `أقسام العلب المخصّصة (${boxStorefrontCats.length})`
+                              : `Custom Box Builder Categories (${boxStorefrontCats.length})`}
+                          </span>
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (anyBoxExpanded) {
+                              setExpandedCategoryKeys({});
+                            } else {
+                              const next: Record<string, boolean> = {};
+                              boxStorefrontCats.forEach((c) => {
+                                next[c.key] = true;
+                              });
+                              setExpandedCategoryKeys(next);
+                            }
+                          }}
+                          className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+                        >
+                          {anyBoxExpanded
+                            ? isAr
+                              ? 'طيّ جميع التشكيلات'
+                              : 'Collapse All Details'
+                            : isAr
+                              ? 'توسيع جميع التشكيلات'
+                              : 'Expand All Details'}
+                        </button>
+                      </div>
+
+                      <div className="columns-1 xl:columns-2 gap-4">
+                        {boxStorefrontCats.map((cat) =>
+                          renderStorefrontCategoryCard(cat, 'break-inside-avoid mb-4'),
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Collapsed Legacy DB Categories Drawer (Optional Advanced Reference) */}
               <div className="atelier-card rounded-2xl p-3.5 border border-[var(--border-subtle)]">
