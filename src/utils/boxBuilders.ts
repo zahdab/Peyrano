@@ -80,16 +80,16 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     name: { en: 'Malban, Nouga & Man & Salwa Box', ar: 'علبة الملبن والنوغا والمنّ والسلوى' },
     shortName: { en: 'Malban, Nouga & Salwa', ar: 'ملبن ونوغا ومنّ وسلوى' },
     description: {
-      en: 'Traditional Lebanese malban, pistachio nougat & Man & Salwa — choose Premium or Normal quality.',
-      ar: 'ملبن ونوغا ومنّ وسلوى ومرصبان لبناني أصيل — اختر الجودة الفاخرة أو العادية.',
+      en: 'Traditional Lebanese malban, pistachio nougat & Man & Salwa — choose Speciale or Regular.',
+      ar: 'ملبن ونوغا ومنّ وسلوى ومرصبان لبناني أصيل — اختر سبيسيال أو عادي.',
     },
     imageUrl: '/media/malban_c12b5d.webp',
     usesChocolateTypeTier: false,
-    tierStepTitle: { en: 'Choose Box Quality Grade', ar: 'اختر درجة الجودة للعلبة' },
+    tierStepTitle: { en: 'Choose Speciale or Regular', ar: 'اختر سبيسيال أو عادي' },
     qualityTiers: [
       {
         id: 'premium',
-        name: { en: 'Premium Quality', ar: 'جودة فاخرة (بريميوم)' },
+        name: { en: 'Speciale', ar: 'سبيسيال' },
         description: {
           en: 'Extra whole green pistachios, luxury roasted nuts & super-grade cuts',
           ar: 'فستق حلبي ومكسرات فاخرة إضافية بجودة سوبر وإكسترا',
@@ -99,7 +99,7 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
       },
       {
         id: 'normal',
-        name: { en: 'Normal Quality', ar: 'جودة عادية (كلاسيك)' },
+        name: { en: 'Regular', ar: 'عادي' },
         description: {
           en: 'Classic everyday Lebanese malban, nouga & man & salwa assortment',
           ar: 'تشكيلة الملبن والنوغا والمنّ والسلوى الكلاسيكية اليومية',

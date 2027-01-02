@@ -6108,7 +6108,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                 qualityTiers: [
                                   {
                                     id: 'premium',
-                                    name: { en: 'Premium Quality', ar: 'جودة فاخرة (بريميوم)' },
+                                    name: { en: 'Speciale', ar: 'سبيسيال' },
                                     description: {
                                       en: 'Extra whole pistachios & luxury nuts',
                                       ar: 'فستق حلبي ومكسرات فاخرة إضافية',
@@ -6118,7 +6118,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ adminEmail, onLogout }
                                   },
                                   {
                                     id: 'normal',
-                                    name: { en: 'Normal Quality', ar: 'جودة عادية (كلاسيك)' },
+                                    name: { en: 'Regular', ar: 'عادي' },
                                     description: {
                                       en: 'Classic everyday assortment',
                                       ar: 'تشكيلة كلاسيكية يومية',
