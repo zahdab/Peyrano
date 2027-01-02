@@ -22,18 +22,18 @@ export interface FestiveThemeConfig {
 }
 
 export const DARK_MODE_BASE_VARS = {
-  '--bg-surface': '#0A0A0C',
-  '--bg-elevated': '#141418',
-  '--bg-soft': '#1E1E24',
-  '--ink-primary': '#F5F4F0',
-  '--ink-secondary': '#C9C9D1',
-  '--ink-muted': '#8E8E99',
+  '--bg-surface': '#09090B',
+  '--bg-elevated': '#1A1A20',
+  '--bg-soft': '#26262F',
+  '--ink-primary': '#F6F5F2',
+  '--ink-secondary': '#D0D0D8',
+  '--ink-muted': '#9898A6',
   '--accent': '#D6B168',
   '--accent-hover': '#E7C888',
-  '--accent-soft': 'rgba(214, 177, 104, 0.14)',
-  '--banner-bg': '#050507',
+  '--accent-soft': 'rgba(214, 177, 104, 0.16)',
+  '--banner-bg': '#121217',
   '--banner-ink': '#E7C888',
-  '--border-subtle': 'rgba(255, 255, 255, 0.09)',
+  '--border-subtle': 'rgba(255, 255, 255, 0.14)',
 };
 
 export const FESTIVE_THEMES: Record<FestiveThemeId, FestiveThemeConfig> = {

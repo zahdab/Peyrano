@@ -266,16 +266,18 @@ export const BoxBuilder: React.FC<BoxBuilderProps> = (props) => {
   return (
     <div>
       {/* Desktop: Always-visible Clean Top Order Hub Switcher (ZERO text truncation) */}
-      <div className="hidden md:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-        <OrderHubSwitcher
-          lang={lang}
-          builders={visibleBuilders}
-          builderItemCounts={builderItemCounts}
-          unitTabs={unitTabs}
-          activeKey={activeKey}
-          onSelect={handleSelectKey}
-          variant="desktop_bar"
-        />
+      <div className="hidden md:block border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-5">
+          <OrderHubSwitcher
+            lang={lang}
+            builders={visibleBuilders}
+            builderItemCounts={builderItemCounts}
+            unitTabs={unitTabs}
+            activeKey={activeKey}
+            onSelect={handleSelectKey}
+            variant="desktop_bar"
+          />
+        </div>
       </div>
 
       {/* Mobile Screen 0: Full-Screen Readable Category Chooser (only when browsing/changing type) */}
