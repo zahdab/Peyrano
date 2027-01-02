@@ -91,18 +91,127 @@ html[dir='rtl'] .font-display {
   animation: atelierShimmer 1.5s linear infinite;
 }
 
+/* ========================================================================= */
+/* ELEGANT NOIR DARK MODE — OBSIDIAN BLACK · GRAPHITE GREYS · BRUSHED GOLD   */
+/* ========================================================================= */
+html[data-color-mode='dark'] {
+  color-scheme: dark;
+}
+
+html[data-color-mode='dark'] ::-webkit-scrollbar-track {
+  background: #0A0A0C;
+}
+
+html[data-color-mode='dark'] ::-webkit-scrollbar-thumb {
+  background: rgba(214, 177, 104, 0.34);
+}
+
+html[data-color-mode='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(231, 200, 136, 0.58);
+}
+
 html[data-color-mode='dark'] .atelier-card {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+  background-color: #141418;
+  border-color: rgba(255, 255, 255, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 4px 14px rgba(0, 0, 0, 0.5),
+    0 18px 36px -16px rgba(0, 0, 0, 0.72);
+}
+
+html[data-color-mode='dark'] .atelier-card:hover {
+  border-color: rgba(214, 177, 104, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(231, 200, 136, 0.08),
+    0 8px 22px rgba(0, 0, 0, 0.58),
+    0 24px 44px -16px rgba(0, 0, 0, 0.8);
 }
 
 html[data-color-mode='dark'] .atelier-shimmer {
   background: linear-gradient(
     110deg,
-    #241610 8%,
-    #342117 22%,
-    #241610 38%
+    #141418 8%,
+    #22222A 22%,
+    #141418 38%
   );
   background-size: 200% 100%;
+}
+
+/* Harmonize featured dark espresso surfaces into sleek obsidian/graphite noir in Dark Mode */
+html[data-color-mode='dark'] .bg-\[\#180E09\],
+html[data-color-mode='dark'] .bg-\[\#170D08\] {
+  background-color: #0E0E12 !important;
+}
+
+html[data-color-mode='dark'] .bg-\[\#120A06\] {
+  background-color: #060608 !important;
+}
+
+html[data-color-mode='dark'] .bg-\[\#1D120D\],
+html[data-color-mode='dark'] .bg-\[\#241610\],
+html[data-color-mode='dark'] .bg-\[\#1B100B\] {
+  background-color: #18181F !important;
+}
+
+html[data-color-mode='dark'] .bg-\[\#180E09\]\/85,
+html[data-color-mode='dark'] .bg-\[\#170D08\]\/85 {
+  background-color: rgba(10, 10, 14, 0.86) !important;
+}
+
+html[data-color-mode='dark'] .bg-\[\#120905\]\/55 {
+  background-color: rgba(8, 8, 12, 0.68) !important;
+}
+
+html[data-color-mode='dark'] .hover\:bg-\[\#2C1A12\]:hover,
+html[data-color-mode='dark'] .hover\:bg-\[\#2C1A11\]:hover {
+  background-color: #1F1F27 !important;
+}
+
+html[data-color-mode='dark'] .hero-noir-fade-ltr {
+  background: linear-gradient(
+    to right,
+    rgba(6, 6, 9, 0.94) 0%,
+    rgba(14, 14, 19, 0.74) 55%,
+    rgba(14, 14, 19, 0.24) 100%
+  ) !important;
+}
+
+html[data-color-mode='dark'] .hero-noir-fade-rtl {
+  background: linear-gradient(
+    to left,
+    rgba(6, 6, 9, 0.94) 0%,
+    rgba(14, 14, 19, 0.74) 55%,
+    rgba(14, 14, 19, 0.24) 100%
+  ) !important;
+}
+
+html[data-color-mode='dark'] .hero-noir-vignette {
+  background:
+    radial-gradient(ellipse 65% 85% at 85% 20%, rgba(214, 177, 104, 0.18) 0%, transparent 65%),
+    linear-gradient(to top, rgba(6, 6, 8, 0.78) 0%, transparent 48%) !important;
+}
+
+html[data-color-mode='dark'] footer {
+  color: #B4B4BE;
+  border-top-color: rgba(214, 177, 104, 0.22);
+}
+
+html[data-color-mode='dark'] footer .text-\[\#C7B8AA\] {
+  color: #9A9AA6 !important;
+}
+
+html[data-color-mode='dark'] .text-\[\#DACBBE\]\/80 {
+  color: rgba(201, 201, 209, 0.82) !important;
+}
+
+/* Keep dark-chocolate swatch dots crisply visible on graphite buttons in Dark Mode */
+html[data-color-mode='dark'] .border-black\/25,
+html[data-color-mode='dark'] .border-black\/20 {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+}
+
+html[data-color-mode='dark'] .ring-black\/20 {
+  --tw-ring-color: rgba(255, 255, 255, 0.32) !important;
 }
 
 /* Smooth entrance animation for dynamically loaded items */

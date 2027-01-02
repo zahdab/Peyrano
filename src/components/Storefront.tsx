@@ -411,17 +411,17 @@ export const Storefront: React.FC<StorefrontProps> = ({
               loading="eager"
               className="w-full h-full object-cover object-center opacity-70 scale-[1.03] saturate-[1.08]"
             />
-            {/* Directional Velvet Espresso Fade (Keeps Text Ultra-Legible While Chocolates Shine Through) */}
+            {/* Directional Velvet Espresso / Noir Obsidian Fade (Keeps Text Ultra-Legible While Chocolates Shine Through) */}
             <div
               className={`absolute inset-0 ${
                 isAr
-                  ? 'bg-gradient-to-l from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
-                  : 'bg-gradient-to-r from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
+                  ? 'hero-noir-fade-rtl bg-gradient-to-l from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
+                  : 'hero-noir-fade-ltr bg-gradient-to-r from-[#120905]/92 via-[#1A0E08]/72 to-[#1A0E08]/25'
               }`}
             />
             {/* Soft Top/Bottom Vignette + Warm Champagne Gold Ambient Glow */}
             <div
-              className="absolute inset-0"
+              className="hero-noir-vignette absolute inset-0"
               style={{
                 background:
                   'radial-gradient(ellipse 65% 85% at 85% 20%, rgba(229, 194, 130, 0.22) 0%, transparent 65%), linear-gradient(to top, rgba(16, 9, 5, 0.72) 0%, transparent 45%)',
