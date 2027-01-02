@@ -531,7 +531,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
           </div>
 
           <div
-            className={`grid grid-cols-2 gap-3 sm:gap-4 ${
+            className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${
               flagshipOrderCards.length % 3 === 0 && flagshipOrderCards.length % 4 !== 0
                 ? 'lg:grid-cols-3'
                 : 'lg:grid-cols-4'
@@ -548,7 +548,7 @@ export const Storefront: React.FC<StorefrontProps> = ({
                     : 'border border-[var(--border-subtle)] hover:border-[var(--accent)] shadow-xs hover:shadow-md'
                 }`}
               >
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1D120D]">
+                <div className="relative h-24 sm:h-32 lg:h-36 w-full overflow-hidden bg-[#1D120D]">
                   <SmartImage
                     src={card.imageUrl}
                     alt={card.title}
@@ -566,18 +566,22 @@ export const Storefront: React.FC<StorefrontProps> = ({
                   </span>
                 </div>
 
-                <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-1.5">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent)] leading-snug transition">
+                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xs sm:text-sm font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent)] leading-snug transition truncate">
                       {card.title}
                     </h3>
-                    <p className="text-[11px] sm:text-xs text-[var(--ink-muted)] mt-0.5 leading-snug line-clamp-2">
-                      {card.subtitle}
-                    </p>
+                    <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] font-extrabold text-[var(--accent)] shrink-0">
+                      <span>{card.cta}</span>
+                      <ArrowIcon className="w-3 h-3" />
+                    </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--accent)] pt-1">
+                  <p className="text-[11px] text-[var(--ink-muted)] leading-snug line-clamp-1">
+                    {card.subtitle}
+                  </p>
+                  <span className="sm:hidden inline-flex items-center gap-1 text-[11px] font-extrabold text-[var(--accent)] pt-0.5">
                     <span>{card.cta}</span>
-                    <ArrowIcon className="w-3.5 h-3.5" />
+                    <ArrowIcon className="w-3 h-3" />
                   </span>
                 </div>
               </button>
