@@ -222,10 +222,12 @@ export const RAW_PEYRANO_PRODUCTS: RawCatalogTuple[] = [
   ['swt-sw0231', 'sub-sweeties', 'Curved Lawzeye SW0231', 'لوزية مقوسة باللوز SW0231', 'Traditional Lebanese almond paste crescent topped with whole almond', 'لوزية لبنانية تقليدية من عجينة اللوز وحبات اللوز', 28, ['/media/ChatGPT_Image_Apr_24_2026_11_00_04_PM_ae7da2.webp', '/media/52_85920d.webp']],
   ['swt-sw0232', 'sub-sweeties', 'Lawzeye Ball SW0232', 'كرات اللوزية الفاخرة SW0232', 'Soft almond paste spheres crowned with roasted almond', 'كرات اللوزية الطرية مزينة بحبات اللوز المحمص', 28, ['/media/cc2_775c51.webp', '/media/55_8322b1.webp']],
 
-  // === CANDIES (13) ===
-  ['cnd-smarties', 'sub-candies', 'Smarties Chocolate Balls', 'سمارتيز كرات الشوكولا الملونة', 'Vibrant candy-coated milk chocolate dragees', 'كرات شوكولا بالحليب مغلفة بقشرة سكرية ملونة', 16, ['/media/ChatGPT_Image_Apr_25_2026_01_06_30_AM_ddb8cc.webp', '/media/R6II3374_8e3b93.webp', '/media/1_4a47a0.webp']],
-  ['cnd-almond1', 'sub-candies', 'Ivory Coated Almonds', 'لوز ملبّس كلاسيكي أبيض', 'Traditional Lebanese wedding dragees with crisp sugar shell', 'لوز ملبّس تقليدي فاخر للأعراس والضيافة', 18, ['/media/ChatGPT_Image_Apr_25_2026_01_07_23_AM_856294.webp', '/media/2_156005.webp']],
-  ['cnd-almond2', 'sub-candies', 'Pastel Coated Almonds', 'لوز ملبّس باستيل ملون', 'Assorted pastel sugar-coated roasted almonds', 'تشكيلة لوز ملبّس بألوان الباستيل الهادئة', 18, ['/media/ChatGPT_Image_Apr_25_2026_01_08_24_AM_c23ee4.webp', '/media/4_09dd8c.webp']],
+  // === MLABBAS & DRAGEES (3) ===
+  ['cnd-smarties', 'sub-mlabbas', 'Smarties Chocolate Balls', 'سمارتيز كرات الشوكولا الملونة', 'Vibrant candy-coated milk chocolate dragees', 'كرات شوكولا بالحليب مغلفة بقشرة سكرية ملونة', 16, ['/media/ChatGPT_Image_Apr_25_2026_01_06_30_AM_ddb8cc.webp', '/media/R6II3374_8e3b93.webp', '/media/1_4a47a0.webp']],
+  ['cnd-almond1', 'sub-mlabbas', 'Ivory Coated Almonds', 'لوز ملبّس كلاسيكي أبيض', 'Traditional Lebanese wedding dragees with crisp sugar shell', 'لوز ملبّس تقليدي فاخر للأعراس والضيافة', 18, ['/media/ChatGPT_Image_Apr_25_2026_01_07_23_AM_856294.webp', '/media/2_156005.webp']],
+  ['cnd-almond2', 'sub-mlabbas', 'Pastel Coated Almonds', 'لوز ملبّس باستيل ملون', 'Assorted pastel sugar-coated roasted almonds', 'تشكيلة لوز ملبّس بألوان الباستيل الهادئة', 18, ['/media/ChatGPT_Image_Apr_25_2026_01_08_24_AM_c23ee4.webp', '/media/4_09dd8c.webp']],
+
+  // === BONBONS & CANDIES (10) ===
   ['cnd-jelly', 'sub-candies', 'Jelly Fruits Assortment', 'جيلي فواكه مشكل', 'Soft fruit-flavored jelly candies dusted in fine sugar', 'حلوى الجيلي الطرية بنكهات الفواكه الطبيعية', 14, ['/media/CC18_c4c337.webp', '/media/R6II3350_2932cc.webp']],
   ['cnd-mini', 'sub-candies', 'Mini Mixed Fruit Candies', 'سكاكر صغيرة بنكهات مشكلة', 'Individually wrapped Italian-style assorted mini candies', 'سكاكر صغيرة مغلفة بنكهات الفواكه المتنوعة', 14, ['/media/cc17_5a9dfe.webp']],
   ['cnd-licorice', 'sub-candies', 'Licorice Caramel Chew', 'علكة وسكاكر عرق السوس', 'Classic aromatic licorice & caramel chew candies', 'سكاكر عرق السوس والكراميل الكلاسيكية', 15, ['/media/ChatGPT_Image_Apr_25_2026_01_13_48_AM_08edf3.webp']],

@@ -158,10 +158,10 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
   {
     id: 'builder-mlabbas',
     slug: 'mlabbas',
-    name: { en: 'Mlabbas & Dragees Box', ar: 'علبة الملبّس والسكاكر' },
-    shortName: { en: 'Mlabbas & Dragees', ar: 'ملبّس وسكاكر' },
+    name: { en: 'Mlabbas & Dragees Box', ar: 'علبة الملبّس' },
+    shortName: { en: 'Mlabbas & Dragees', ar: 'علبة الملبّس' },
     description: {
-      en: 'Traditional Lebanese wedding mlabbas & dragees — choose Chocolate Only, Almond Only, or Chocolate & Almond.',
+      en: 'Traditional Lebanese wedding mlabbas & coated dragees — choose Only Chocolate, Only Almond, or Chocolate & Almond.',
       ar: 'ملبّس الأعراس والمناسبات اللبناني الفاخر — اختر شوكولا فقط أو لوز فقط أو شوكولا ولوز.',
     },
     imageUrl: '/media/ChatGPT_Image_Apr_25_2026_01_07_23_AM_856294.webp',
@@ -172,8 +172,8 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
         id: 'chocolate_only',
         name: { en: 'Only Chocolate', ar: 'شوكولا فقط' },
         description: {
-          en: 'Candy-coated chocolate dragees, Smarties & wrapped milk bonbons',
-          ar: 'ملبّس وكرات شوكولا ملونة وبونبون الحليب الفاخر',
+          en: 'Candy-coated chocolate dragees & Smarties chocolate balls',
+          ar: 'ملبّس وكرات شوكولا ملونة بطبقة سكر مقرمشة',
         },
         pricePerKg: 16,
       },
@@ -202,6 +202,21 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     active: true,
   },
   {
+    id: 'builder-bonbons',
+    slug: 'bonbons',
+    name: { en: 'Bonbons & Candies Box', ar: 'علبة البونبون والسكاكر' },
+    shortName: { en: 'Bonbons & Candies', ar: 'بونبون وسكاكر' },
+    description: {
+      en: 'Wrapped milk bonbons, creamy toffees, chocolate eclairs, fruit jellies, Toffix chews & fresh mints.',
+      ar: 'بونبون الحليب المغلّف، توفي كريمي، إكلير بالشوكولا، جيلي الفواكه، توفيكس وسكاكر النعناع.',
+    },
+    imageUrl: '/media/CC19_858b9e.webp',
+    usesChocolateTypeTier: false,
+    fixedPricePerKg: 15,
+    sortOrder: 5,
+    active: true,
+  },
+  {
     id: 'builder-verdi',
     slug: 'verdi',
     name: { en: 'Verdi & Ashta Specialty Box', ar: 'علبة بيرانو فيردي والقشطة' },
@@ -213,7 +228,7 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     imageUrl: '/media/verde_43c149.webp',
     usesChocolateTypeTier: false,
     fixedPricePerKg: 15,
-    sortOrder: 5,
+    sortOrder: 6,
     active: true,
   },
   {
@@ -228,7 +243,7 @@ export const DEFAULT_BOX_BUILDERS: BoxBuilderConfig[] = [
     imageUrl: '/media/dsd_6f90dd.webp',
     usesChocolateTypeTier: false,
     fixedPricePerKg: 12,
-    sortOrder: 6,
+    sortOrder: 7,
     active: true,
   },
 ];
@@ -251,14 +266,17 @@ export const DEFAULT_SUBCATEGORY_BUILDER_MAP: Record<string, string> = {
   // 3. Dedicated Stuffed & Chocolate Dates Box (Stuffed $20/kg vs Dipped $15/kg)
   'sub-dates': 'builder-dates',
 
-  // 4. Dedicated Mlabbas & Dragees Box (Chocolate / Almond / Chocolate & Almond)
-  'sub-candies': 'builder-mlabbas',
+  // 4. Dedicated Mlabbas & Dragees Box (Only Chocolate / Only Almond / Chocolate & Almond)
+  'sub-mlabbas': 'builder-mlabbas',
 
-  // 5. Pistachio Verdi & Chocolate Ashta Specialty Box ($15/kg)
+  // 5. Dedicated Bonbons & Candies Box (Wrapped bonbons, toffees, fruit jellies & chews)
+  'sub-candies': 'builder-bonbons',
+
+  // 6. Pistachio Verdi & Chocolate Ashta Specialty Box ($15/kg)
   'sub-verdi': 'builder-verdi',
   'sub-ashta': 'builder-verdi',
 
-  // 6. Tarts, Cookies & Crunch Box ($12/kg)
+  // 7. Tarts, Cookies & Crunch Box ($12/kg)
   'sub-tart': 'builder-crunch',
   'sub-lotus': 'builder-crunch',
   'sub-oreo': 'builder-crunch',

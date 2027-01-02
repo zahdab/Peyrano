@@ -160,12 +160,14 @@ export const OrderHubSwitcher: React.FC<OrderHubSwitcherProps> = ({
         </div>
       )}
 
-      {/* UNIFIED EQUAL-WEIGHT CATEGORY GRID (2x4 on Mobile, 4x2 on Desktop — Zero Add-On Feel!) */}
+      {/* UNIFIED EQUAL-WEIGHT CATEGORY GRID (Balances 3x3 for 9 items or 4x2 for 8 items!) */}
       <div
         className={
           isMobileScreen
             ? 'grid grid-cols-2 gap-3'
-            : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+            : allCards.length % 3 === 0 && allCards.length % 4 !== 0
+              ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'
+              : 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
         }
       >
         {allCards.map((card) => {

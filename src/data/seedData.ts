@@ -245,13 +245,30 @@ export const INITIAL_SUBCATEGORIES: Subcategory[] = [
     sortOrder: 20,
   },
   {
+    id: 'sub-mlabbas',
+    categoryId: 'cat-heritage',
+    name: { en: 'Mlabbas & Dragees', ar: 'ملبّس الأعراس واللوز' },
+    description: {
+      en: 'Traditional Lebanese wedding coated almonds & crisp chocolate dragees',
+      ar: 'لوز ملبّس كلاسيكي أبيض وباستيل وكرات شوكولا ملبّسة للمناسبات',
+    },
+    defaultSellingMode: 'box_filling',
+    boxBuilderId: 'builder-mlabbas',
+    imageUrl: '/media/ChatGPT_Image_Apr_25_2026_01_07_23_AM_856294.webp',
+    sortOrder: 21,
+  },
+  {
     id: 'sub-candies',
     categoryId: 'cat-heritage',
-    name: { en: 'Dragees & Candies', ar: 'ملبّس وسكاكر فاخرة' },
-    description: { en: '13 classics including wedding coated almonds, fruit jellies, toffees & bonbons', ar: '13 صنفاً من اللوز الملبّس للأعراس وجيلي الفواكه والتوفي والبونبون' },
+    name: { en: 'Bonbons & Candies', ar: 'بونبون وسكاكر وجيلي' },
+    description: {
+      en: 'Wrapped milk bonbons, chocolate eclairs, creamy toffees, fruit jellies & fresh mints',
+      ar: 'بونبون الحليب المغلف، إكلير الشوكولا، التوفي الكريمي، جيلي الفواكه وسكاكر النعناع',
+    },
     defaultSellingMode: 'box_filling',
-    imageUrl: '/media/cand_217599.webp',
-    sortOrder: 21,
+    boxBuilderId: 'builder-bonbons',
+    imageUrl: '/media/CC19_858b9e.webp',
+    sortOrder: 22,
   },
   {
     id: 'sub-bars',
@@ -298,6 +315,7 @@ export const DEFAULT_PIECE_WEIGHT_BY_SUBCATEGORY: Record<string, number> = {
   'sub-malban': 35,
   'sub-marzipan': 28,
   'sub-dragge': 8,
+  'sub-mlabbas': 8,
   'sub-candies': 12,
   'sub-mixed-nuts': 11,
 };

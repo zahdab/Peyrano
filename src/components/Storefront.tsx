@@ -61,7 +61,7 @@ const OCCASION_CARDS: Array<{
   subId: string;
   weightKg: number;
 }> = [
-  { id: 'wedding', en: 'Wedding & Mlabbas', ar: 'الزفاف والملبّس', subId: 'sub-candies', weightKg: 1.5 },
+  { id: 'wedding', en: 'Wedding & Mlabbas', ar: 'الزفاف والملبّس', subId: 'sub-mlabbas', weightKg: 1.5 },
   { id: 'baby', en: 'Newborn / Mabrouk', ar: 'مولود جديد / مبروك', subId: 'sub-special', weightKg: 1 },
   { id: 'eid', en: 'Eid & Ramadan', ar: 'رمضان والعيد', subId: 'sub-dates', weightKg: 1 },
   { id: 'gifting', en: 'Luxury Gifting', ar: 'هدايا فاخرة', subId: 'sub-belgian', weightKg: 1 },
@@ -530,7 +530,13 @@ export const Storefront: React.FC<StorefrontProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div
+            className={`grid grid-cols-2 gap-3 sm:gap-4 ${
+              flagshipOrderCards.length % 3 === 0 && flagshipOrderCards.length % 4 !== 0
+                ? 'lg:grid-cols-3'
+                : 'lg:grid-cols-4'
+            }`}
+          >
             {flagshipOrderCards.map((card) => (
               <button
                 key={card.id}

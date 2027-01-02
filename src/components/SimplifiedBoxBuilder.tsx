@@ -609,6 +609,7 @@ export const SimplifiedBoxBuilder: React.FC<SimplifiedBoxBuilderProps> = ({
       'sub-sorina',
       'sub-malban',
       'sub-dates',
+      'sub-mlabbas',
       'sub-candies',
       'sub-verdi',
       'sub-ashta',
