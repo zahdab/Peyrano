@@ -229,15 +229,15 @@ export const PublicPackingFormPage: React.FC = () => {
         if (!simplified) {
           totalPieces += computeBoxTotalPieces(item.flavors, lookupProducts);
         }
-        if (item.isMshakkal) {
-          allKeys.push(`mshakkal::${item.boxId || bIdx}`);
-        } else {
+        if (item.flavors.length > 0) {
           item.flavors.forEach((f, fIdx) => {
             allKeys.push(getPackingFlavorKey(item.boxId, bIdx, f.productId, f.chocolateType, fIdx));
             if (!simplified && resolveFlavorChocolateMeta(f, lookupProducts).isCustomized) {
               modifiedCount += 1;
             }
           });
+        } else if (item.isMshakkal) {
+          allKeys.push(`mshakkal::${item.boxId || bIdx}`);
         }
       } else {
         const uIdx = unitCounter++;
@@ -662,14 +662,27 @@ export const PublicPackingFormPage: React.FC = () => {
           const actualW = item.actualWeightGrams ?? item.targetWeightGrams;
           const boxPieces = computeBoxTotalPieces(item.flavors, lookupProducts);
           const mshakkalKey = `mshakkal::${item.boxId || boxIdx}`;
-          const boxTotalChecks = item.isMshakkal ? 1 : item.flavors.length;
-          const boxChecked = item.isMshakkal
-            ? checkedSet.has(mshakkalKey)
-              ? 1
-              : 0
-            : item.flavors.filter((f, fIdx) =>
-                checkedSet.has(getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx)),
-              ).length;
+          const hasFlavorRows = item.flavors.length > 0;
+          const boxFlavorKeys = hasFlavorRows
+            ? item.flavors.map((f, fIdx) =>
+                getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx),
+              )
+            : [mshakkalKey];
+          const boxTotalChecks = boxFlavorKeys.length;
+          const boxChecked = boxFlavorKeys.filter((k) => checkedSet.has(k)).length;
+          const allBoxFlavorsChecked = boxTotalChecks > 0 && boxChecked === boxTotalChecks;
+
+          const toggleAllBoxFlavors = () => {
+            if (completedMeta) return;
+            const next = new Set(checkedSet);
+            if (allBoxFlavorsChecked) {
+              boxFlavorKeys.forEach((k) => next.delete(k));
+            } else {
+              boxFlavorKeys.forEach((k) => next.add(k));
+            }
+            setCheckedSet(next);
+            persistProgress(next, modsConfirmed, packedBy, packingNotes);
+          };
 
           return (
             <section
@@ -772,14 +785,45 @@ export const PublicPackingFormPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Chocolate Piece Rows (or 1-Tap Mshakkal House-Mix Row) */}
-              {item.isMshakkal ? (() => {
+              {/* Mixed Box Header Banner (still preserves individual checkboxes for every taste below!) */}
+              {item.isMshakkal && (
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                  <span className="font-black">
+                    {isAr
+                      ? `★ مشكّل (تشكيلة بيرانو الجاهزة) — ${formatWeight(item.targetWeightGrams, 'ar')} · ضع إشارة ✓ على كل نكهة أثناء التعبئة`
+                      : `★ MIXED BOX (House Assorted Mix) — ${formatWeight(item.targetWeightGrams, 'en')} · Check off each taste as you pack`}
+                  </span>
+                  {hasFlavorRows && (
+                    <button
+                      type="button"
+                      onClick={toggleAllBoxFlavors}
+                      className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer ${
+                        allBoxFlavorsChecked
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#180E09] text-[#E5C282] hover:bg-[#2C1A11]'
+                      }`}
+                    >
+                      {allBoxFlavorsChecked
+                        ? isAr
+                          ? 'إلغاء تحديد الكل'
+                          : 'Uncheck All'
+                        : isAr
+                          ? `تحديد جميع النكهات (${boxTotalChecks})`
+                          : `Check All (${boxTotalChecks})`}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Individual Taste Checklist Rows (Checkbox for EVERY Selected Taste!) */}
+              {!hasFlavorRows && item.isMshakkal ? (() => {
                 const isChecked = checkedSet.has(mshakkalKey);
                 return (
-                  <div className="p-4 space-y-3">
+                  <div className="p-4">
                     <div
                       onClick={() => toggleItem(mshakkalKey)}
-                      role="button"
+                      role="checkbox"
+                      aria-checked={isChecked}
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -797,7 +841,7 @@ export const PublicPackingFormPage: React.FC = () => {
                         className={`w-8 h-8 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
                           isChecked
                             ? 'bg-emerald-600 border-emerald-600 text-white'
-                            : 'border-[#C89B4F] bg-white'
+                            : 'border-stone-500 bg-white shadow-inner'
                         }`}
                       >
                         {isChecked && <Check className="w-5 h-5 stroke-[3]" />}
@@ -815,38 +859,10 @@ export const PublicPackingFormPage: React.FC = () => {
                         </p>
                       </div>
                     </div>
-
-                    {item.flavors.length > 0 && (
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-bold text-stone-500">
-                          {isAr ? 'تشكيلة مقترحة للمرجع:' : 'Suggested mix reference:'}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.flavors.map((f, fIdx) => (
-                            <span
-                              key={`${f.productId}-${fIdx}`}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 text-[11px] font-semibold text-stone-700"
-                            >
-                              {f.imageUrl && (
-                                <span className="w-4 h-4 rounded-full overflow-hidden bg-white shrink-0">
-                                  <img
-                                    src={f.imageUrl}
-                                    alt={tLoc(f.nameSnapshot, lang)}
-                                    loading="lazy"
-                                    className="w-full h-full object-cover"
-                                  />
-                                </span>
-                              )}
-                              <span>{tLoc(f.nameSnapshot, lang)}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })() : (
-              <div className="divide-y divide-stone-100">
+              <div className="divide-y divide-stone-200/80">
                 {item.flavors.map((f, fIdx) => {
                   const key = getPackingFlavorKey(item.boxId, boxIdx, f.productId, f.chocolateType, fIdx);
                   const isChecked = checkedSet.has(key);
@@ -862,7 +878,8 @@ export const PublicPackingFormPage: React.FC = () => {
                     <div
                       key={key}
                       onClick={() => toggleItem(key)}
-                      role="button"
+                      role="checkbox"
+                      aria-checked={isChecked}
                       tabIndex={0}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -872,20 +889,20 @@ export const PublicPackingFormPage: React.FC = () => {
                       }}
                       className={`p-3.5 sm:p-4 flex items-center gap-3 transition select-none cursor-pointer ${
                         isChecked
-                          ? 'bg-emerald-50/70'
+                          ? 'bg-emerald-50/75'
                           : chocMeta.isCustomized
                             ? 'bg-red-50/55 hover:bg-red-50'
                             : 'bg-white hover:bg-stone-50'
                       }`}
                     >
-                      {/* Big Touch Checkbox */}
+                      {/* Crisp High-Contrast Touch Checkbox */}
                       <div
-                        className={`w-7 h-7 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                        className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
                           isChecked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
                             : chocMeta.isCustomized
-                              ? 'border-red-500 bg-white'
-                              : 'border-stone-300 bg-white'
+                              ? 'border-red-600 bg-white shadow-inner'
+                              : 'border-stone-500 bg-white shadow-inner'
                         }`}
                       >
                         {isChecked && <Check className="w-4 h-4 stroke-[3]" />}
@@ -1013,7 +1030,8 @@ export const PublicPackingFormPage: React.FC = () => {
                   <div
                     key={key}
                     onClick={() => toggleItem(key)}
-                    role="button"
+                    role="checkbox"
+                    aria-checked={isChecked}
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -1022,14 +1040,14 @@ export const PublicPackingFormPage: React.FC = () => {
                       }
                     }}
                     className={`p-3.5 sm:p-4 flex items-center gap-3 transition select-none cursor-pointer ${
-                      isChecked ? 'bg-emerald-50/70' : 'bg-white hover:bg-stone-50'
+                      isChecked ? 'bg-emerald-50/75' : 'bg-white hover:bg-stone-50'
                     }`}
                   >
                     <div
-                      className={`w-7 h-7 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                      className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
                         isChecked
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
-                          : 'border-stone-300 bg-white'
+                          ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                          : 'border-stone-500 bg-white shadow-inner'
                       }`}
                     >
                       {isChecked && <Check className="w-4 h-4 stroke-[3]" />}
